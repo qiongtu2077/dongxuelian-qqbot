@@ -3,6 +3,7 @@
     <div><h2>全局私聊开关</h2><p class="participation-note">默认关闭。关闭后不响应私聊，也不向私聊发送任务结果和通知。</p></div>
     <label class="participation-switch"><input type="checkbox" role="switch" aria-label="全局私聊开关" :checked="policy.privateEnabled" :disabled="loading || saving || loadFailed" @change="changePrivate($event)" /><span class="participation-track" aria-hidden="true"></span></label>
   </div>
+  <JmAllowlistCard />
   <div class="card participation-card">
     <h2>每群总开关</h2>
     <p class="participation-note">未配置的群默认关闭。首次开启保留已有的主动回复、复读、视频搬运和集合设置；没有旧配置的新群默认不主动回复，开启复读并允许视频搬运、被动回复和集合。主动回复继续使用现有 AI 白名单控制。</p>
@@ -44,6 +45,7 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { addManagedGroup, fetchParticipation, importGroupNames, saveGroupName, saveParticipation } from '../api'
 import GroupDetailsDialog from './GroupDetailsDialog.vue'
+import JmAllowlistCard from './JmAllowlistCard.vue'
 import { errorMessage, messageFromData } from '../types'
 import type { MessageState, ShowAdminDialog } from '../types'
 import { isParticipationGroupId, listParticipationGroups } from '../services/participation-model'

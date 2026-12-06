@@ -11,6 +11,7 @@ const biliInput = require('./bili-input');
 const cookieFile = require('./cookie-file');
 const videoTaskQueueModule = require('./video-task-queue');
 const videoTraceModule = require('./video-trace');
+const jmExtractModule = require('./jm-extract');
 const { buildBiliKeys, extractBvId, extractBiliUrl, extractVideoBvIds, isBiliShortUrl, isBilibiliCardInput, isAllowedBiliRedirectUrl, isPrivateIpAddress, normalizeBiliP1Url, normalizeSharedText, resolveBiliShortLink, uniqueStrings, } = biliInput;
 const { clearBiliCookieHealthCache, getBiliCookieHealth, resolveBiliCookiePath, } = cookieFile;
 const name = 'local-video-sender';
@@ -1625,11 +1626,13 @@ function apply(ctx) {
     cleanupInterruptedVideoStagingDirectories(ctx);
     startVideoCacheMaintenance(ctx);
     getOrCreateVideoTaskQueue(ctx);
+    void jmExtractModule.cleanupJmWorkspace(ctx.logger('jm'));
     ctx.on?.('dispose', () => {
         videoTaskQueue?.dispose();
         videoTaskQueue = null;
         queuedVideoSessions.clear();
         videoTraceModule.clearVideoTraceState();
+        jmExtractModule.clearJmRuntimeState();
     });
     ctx.command('sendtestvideo', 'send local test video').action(() => {
         return segment.video(toFileUrl(TEST_VIDEO_FILE));
@@ -1643,6 +1646,7 @@ function apply(ctx) {
         return downloadAndSend(ctx, session, url, text || url, {}, { explicitCommand: true });
     });
     ctx.middleware((session, next) => handleStandaloneBilibiliVideoInput(ctx, session, next), true);
+    ctx.middleware((session, next) => jmExtractModule.handleJmExtractInput(ctx, session, next), true);
     ctx.middleware(async (session, next) => {
         if (isBlacklistedGroup(session))
             return next();

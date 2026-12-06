@@ -415,6 +415,10 @@ function main() {
     assert.strictEqual(participation.isParticipationGroupId('123456'), true)
     for (const id of ['', '01', '-1', '1.2', '__proto__', '1'.repeat(21)]) assert.strictEqual(participation.isParticipationGroupId(id), false)
     assert.deepStrictEqual(participation.listParticipationGroups({ version: 1, privateEnabled: false, groups: { 10002: false, 10001: true }, abusiveGroups: { 10001: true, 10003: true } }), [{ id: '10001', enabled: true, abusiveEnabled: true }, { id: '10002', enabled: false, abusiveEnabled: false }, { id: '10003', enabled: false, abusiveEnabled: true }])
+    // 私聊提取 JM 的账号边界必须与后端路由一致。
+    const jmExtract = loadService('jm-extract-model')
+    for (const id of ['100000001', '10000', '123456789012']) assert.strictEqual(jmExtract.isJmAccount(id), true)
+    for (const id of ['', '1234', '01234', '1234567890123', '10001x', ' 10001', '__proto__']) assert.strictEqual(jmExtract.isJmAccount(id), false)
     testAiModelApiModel(loadService('ai-model-api-model'))
     testCapabilityDetectionDisplay(loadService('ai-capability-display'))
     testUsageRangeModel(loadService('usage-range-model'))

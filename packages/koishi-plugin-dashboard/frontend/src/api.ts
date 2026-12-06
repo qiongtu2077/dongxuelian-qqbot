@@ -15,6 +15,7 @@ import type {
 } from './types'
 import { errorMessage } from './types'
 import type { GroupSettings, GroupSettingsResponse, ParticipationChange, ParticipationResponse } from './services/participation-model'
+import type { JmAllowlistResponse } from './services/jm-extract-model'
 import type {
   AiCapability,
   AiDiscoveryResponse,
@@ -247,6 +248,12 @@ export async function saveParticipation(change: ParticipationChange): Promise<Ap
 export async function addManagedGroup(groupId: string): Promise<ApiResult<ParticipationResponse | null>> { return post<ParticipationResponse>('/groups', { groupId }, true) }
 // 从管理列表移除群并停止该群参与。
 export async function deleteManagedGroup(groupId: string): Promise<ApiResult<ParticipationResponse | null>> { return del<ParticipationResponse>('/groups', { groupId }, true) }
+// 读取允许在私聊触发 JM 提取的账号列表，沿用管理员鉴权。
+export async function fetchJmAllowlist(): Promise<ApiResult<JmAllowlistResponse | null>> { return get<JmAllowlistResponse>('/jm-allowlist', true) }
+// 添加一个允许账号；重复添加不改变现有列表。
+export async function addJmAllowAccount(userId: string): Promise<ApiResult<JmAllowlistResponse | null>> { return post<JmAllowlistResponse>('/jm-allowlist', { userId }, true) }
+// 从允许列表移除账号，移除后该账号不再能触发提取。
+export async function removeJmAllowAccount(userId: string): Promise<ApiResult<JmAllowlistResponse | null>> { return del<JmAllowlistResponse>('/jm-allowlist', { userId }, true) }
 // 读取指定群的全部可编辑功能和可选人格。
 export async function fetchGroupSettings(groupId: string): Promise<ApiResult<GroupSettingsResponse | null>> { return get<GroupSettingsResponse>('/groups/detail?groupId=' + encodeURIComponent(groupId), true) }
 // 以单次事务保存群详情，避免多项配置只保存一部分。

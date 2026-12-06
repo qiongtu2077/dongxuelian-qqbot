@@ -26,6 +26,7 @@ const biliInput = require('./bili-input') as typeof import('./bili-input')
 const cookieFile = require('./cookie-file') as typeof import('./cookie-file')
 const videoTaskQueueModule = require('./video-task-queue') as typeof import('./video-task-queue')
 const videoTraceModule = require('./video-trace') as typeof import('./video-trace')
+const jmExtractModule = require('./jm-extract') as typeof import('./jm-extract')
 const {
   buildBiliKeys,
   extractBvId,
@@ -1908,11 +1909,13 @@ function apply(ctx: ContextLike): void {
   cleanupInterruptedVideoStagingDirectories(ctx)
   startVideoCacheMaintenance(ctx)
   getOrCreateVideoTaskQueue(ctx)
+  void jmExtractModule.cleanupJmWorkspace(ctx.logger('jm'))
   ctx.on?.('dispose', () => {
     videoTaskQueue?.dispose()
     videoTaskQueue = null
     queuedVideoSessions.clear()
     videoTraceModule.clearVideoTraceState()
+    jmExtractModule.clearJmRuntimeState()
   })
   ctx.command('sendtestvideo', 'send local test video').action(() => {
     return segment.video(toFileUrl(TEST_VIDEO_FILE))
@@ -1927,6 +1930,7 @@ function apply(ctx: ContextLike): void {
   })
 
   ctx.middleware((session, next) => handleStandaloneBilibiliVideoInput(ctx, session, next), true)
+  ctx.middleware((session, next) => jmExtractModule.handleJmExtractInput(ctx, session, next), true)
 
   ctx.middleware(async (session, next) => {
     if (isBlacklistedGroup(session)) return next()

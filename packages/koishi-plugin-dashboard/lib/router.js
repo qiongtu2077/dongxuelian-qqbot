@@ -11,10 +11,11 @@ const deployRoutes = require('./routes/deploy');
 const resourceRoutes = require('./routes/resource');
 const participationRoutes = require('./routes/participation');
 const protocolRoutes = require('./routes/protocol');
+const jmAllowlistRoutes = require('./routes/jm-allowlist');
 const exactRoutes = new Map();
 const prefixRoutes = [];
 const regexRoutes = [];
-for (const mod of [galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes, botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes]) {
+for (const mod of [galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes, botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes, jmAllowlistRoutes]) {
     if (mod.routes)
         for (const [key, handler] of Object.entries(mod.routes))
             exactRoutes.set(key, handler);

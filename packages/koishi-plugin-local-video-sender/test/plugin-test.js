@@ -988,7 +988,8 @@ async function testStandaloneMiddlewareRegistration() {
   await withIsolatedPlugin(async ({ plugin }) => {
     const ctx = makeCtx()
     plugin.apply(ctx)
-    check('plugin registers one prepended and one normal middleware', ctx.middlewares.length === 2 && ctx.middlewares[0].prepend === true && ctx.middlewares[1].prepend === false, JSON.stringify(ctx.middlewares.map(item => item.prepend)))
+    // 第二个前置中间件属于私聊 jm 提取，对视频消息只透传。
+    check('plugin registers two prepended and one normal middleware', ctx.middlewares.length === 3 && ctx.middlewares[0].prepend === true && ctx.middlewares[1].prepend === true && ctx.middlewares[2].prepend === false, JSON.stringify(ctx.middlewares.map(item => item.prepend)))
 
     for (const content of ['普通文本', 'https://example.com/video', `bvidl ${TEST_BV}`]) {
       let nextCalls = 0
@@ -1107,7 +1108,8 @@ async function testForwardedVideoBvReplies() {
     for (const fixture of fixtures) {
       const content = await adaptContent([{ type: 'video', data: fixture.data }])
       check(`${fixture.label} survives the installed OneBot adapter`, content.includes('<video') && plugin.extractBiliUrl(content) !== null, content)
-      for (const middleware of ctx.middlewares) {
+      // jm 提取中间件对视频消息只透传，这里只验证视频链路的前置和普通中间件。
+      for (const middleware of [ctx.middlewares[0], ctx.middlewares[2]]) {
         const session = makeSession({ content })
         let nextCalls = 0
         const result = await middleware.handler(session, () => { nextCalls += 1 })

@@ -115,7 +115,7 @@ async function testLogin(root) {
   fs.mkdirSync(slRoot)
   fs.writeFileSync(path.join(slRoot, 'bootstrap-password'), 'test-private-bootstrap')
   fs.writeFileSync(path.join(slRoot, 'qq.pid'), '23456')
-  fs.writeFileSync(path.join(root, 'koishi.yml'), "plugins:\n  group:basic:\n    adapter-onebot:test:\n      selfId: '532701045'\n      endpoint: ws://127.0.0.1:8080/onebot/v11/ws\n      token: private-onebot-token\n")
+  fs.writeFileSync(path.join(root, 'koishi.yml'), "plugins:\n  group:basic:\n    adapter-onebot:test:\n      selfId: '123456789'\n      endpoint: ws://127.0.0.1:8080/onebot/v11/ws\n      token: private-onebot-token\n")
   let consent = false, online = false, owner = true, saved = null, verified = false
   const requests = []
   const api = http.createServer((req, res) => {
@@ -133,8 +133,8 @@ async function testLogin(root) {
         case '/api/agreements/record-consent': assert.equal(data.version, '1234567890abcdef'); consent = true; result = { success: true }; break
         case '/api/processes': result = { list: [{ pid: 23456, status: 'loaded' }, { pid: 111, status: 'loaded' }] }; break
         case '/api/processes/23456/load': assert(consent); result = { success: true }; break
-        case '/api/qq-list': result = { list: online ? [{ uin: '532701045', nickname: 'Bot' }] : [] }; break
-        case '/api/config/532701045':
+        case '/api/qq-list': result = { list: online ? [{ uin: '123456789', nickname: 'Bot' }] : [] }; break
+        case '/api/config/123456789':
           if (req.method === 'POST') { saved = data; result = { success: true, applied: true } }
           else result = { config: { networks: {}, historySync: { enabled: false } } }
           break

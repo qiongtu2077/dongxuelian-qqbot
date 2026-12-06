@@ -6,12 +6,14 @@ jest.mock('../../../packages/koishi-plugin-dashboard/frontend/src/api', () => ({
   fetchParticipation: jest.fn(), saveParticipation: jest.fn(), fetchGroupNames: jest.fn(),
   importGroupNames: jest.fn(), saveGroupName: jest.fn(),
   addManagedGroup: jest.fn(), fetchGroupSettings: jest.fn(), saveGroupSettings: jest.fn(), deleteManagedGroup: jest.fn(),
+  fetchJmAllowlist: jest.fn(), addJmAllowAccount: jest.fn(), removeJmAllowAccount: jest.fn(),
 }))
 
 describe('群开关名称展示', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     const policy = { version: 1, privateEnabled: false, groups: { 10001: true, 10002: false }, abusiveGroups: {} }
+    dashboardApi.fetchJmAllowlist.mockResolvedValue({ ok: true, data: { ok: true, accounts: [] } })
     dashboardApi.fetchParticipation.mockResolvedValue({ ok: true, data: { ok: true, policy } })
     dashboardApi.saveParticipation.mockResolvedValue({ ok: true, data: { ok: true, policy } })
     dashboardApi.fetchGroupNames.mockResolvedValue({ ok: true, data: { ok: true, groups: { 10001: '真实测试群 <名称>' } } })

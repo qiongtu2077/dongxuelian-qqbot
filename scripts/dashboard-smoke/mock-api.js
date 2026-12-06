@@ -82,6 +82,7 @@ const mockState = {
   serverModeSource: 'resource-control/config.json',
   maintenance: false,
   participation: { version: 1, privateEnabled: false, groups: {}, abusiveGroups: {} },
+  jmAllowlist: [],
   groupSettings: {},
   groupNames: { 10001: '东雪莲测试群', 20002: '另一个测试群' },
   resourceCancelAttempts: 0,
@@ -472,6 +473,17 @@ function apiMock(method, pathname, body) {
     else if (change.kind === 'group-abusive') mockState.participation.abusiveGroups[change.groupId] = change.enabled
     else mockState.participation.groups[change.groupId] = change.enabled
     return ok({ ok: true, policy: mockState.participation, message: '参与开关已保存并生效' })
+  }
+  if (method === 'GET' && pathname === '/jm-allowlist') return ok({ ok: true, accounts: [...mockState.jmAllowlist] })
+  if (method === 'POST' && pathname === '/jm-allowlist') {
+    const id = body.body.userId
+    if (id === '99900') return ok({ ok: false, message: '模拟保存失败' })
+    if (!mockState.jmAllowlist.includes(id)) mockState.jmAllowlist.push(id)
+    return ok({ ok: true, accounts: [...mockState.jmAllowlist], message: '账号已添加' })
+  }
+  if (method === 'DELETE' && pathname === '/jm-allowlist') {
+    mockState.jmAllowlist = mockState.jmAllowlist.filter(item => item !== body.body.userId)
+    return ok({ ok: true, accounts: [...mockState.jmAllowlist], message: '账号已移除' })
   }
   if (method === 'GET' && pathname === '/qq/token') return jsonResponse({ code: 'ADMIN_REQUIRED', message: '需要管理员密码' }, 403)
   if (method === 'GET' && pathname === '/qq/ssh-info') return ok({ host: 'mock-host.invalid', user: 'mock-user' })
