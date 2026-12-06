@@ -13,7 +13,8 @@ const { getJmStripCount, renderJmPage } = require('./jm-page-image') as typeof i
 const { createJmPdfWriter } = require('./jm-pdf-writer') as typeof import('./jm-pdf-writer')
 const { isJmExtractionAllowed } = require('./jm-allowlist') as typeof import('./jm-allowlist')
 
-export const JM_TRIGGER_PATTERN = /^\s*jm\s*(\d{6,7})\s*$/i
+// 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令；jm 与数字之间不允许空白或其他符号。
+export const JM_TRIGGER_PATTERN = /^\s*jm(\d{6,7})\s*$/i
 
 const DEFAULT_MAX_PAGES = 300
 const DEFAULT_IMAGE_CONCURRENCY = 6
@@ -102,7 +103,6 @@ export function getJmWorkdir(): string {
   return path.resolve(root)
 }
 
-// 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令。
 export function parseJmTrigger(content: string): string {
   const match = String(content || '').match(JM_TRIGGER_PATTERN)
   return match ? match[1] : ''

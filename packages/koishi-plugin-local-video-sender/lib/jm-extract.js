@@ -24,7 +24,8 @@ const { createJmClient, JmApiError } = require('./jm-api-client');
 const { getJmStripCount, renderJmPage } = require('./jm-page-image');
 const { createJmPdfWriter } = require('./jm-pdf-writer');
 const { isJmExtractionAllowed } = require('./jm-allowlist');
-exports.JM_TRIGGER_PATTERN = /^\s*jm\s*(\d{6,7})\s*$/i;
+// 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令；jm 与数字之间不允许空白或其他符号。
+exports.JM_TRIGGER_PATTERN = /^\s*jm(\d{6,7})\s*$/i;
 const DEFAULT_MAX_PAGES = 300;
 const DEFAULT_IMAGE_CONCURRENCY = 6;
 const MAX_IMAGE_CONCURRENCY = 8;
@@ -51,7 +52,6 @@ function getJmWorkdir() {
     const root = process.env.JM_WORKDIR || path.join(process.env.BILI_WORKDIR || '/root/koishi-bili-downloads', 'jm-pdf');
     return path.resolve(root);
 }
-// 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令。
 function parseJmTrigger(content) {
     const match = String(content || '').match(exports.JM_TRIGGER_PATTERN);
     return match ? match[1] : '';

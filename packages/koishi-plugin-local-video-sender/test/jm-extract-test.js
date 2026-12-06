@@ -151,8 +151,8 @@ async function testTriggerAndAllowlist(tmpRoot) {
   section('trigger and allowlist')
   check('jm + 6 digits', jmExtract.parseJmTrigger('jm123456') === '123456')
   check('JM + 7 digits', jmExtract.parseJmTrigger('JM7654321') === '7654321')
-  check('space between and around', jmExtract.parseJmTrigger('  jm 1234567 \n') === '1234567')
-  for (const bad of ['jm', 'jm12345', 'jm12345678', 'jm123456 extra', 'hello jm123456', 'jm123456abc', 'xjm123456', 'jm-123456', 'jm１２３４５６', '']) {
+  check('outer whitespace tolerated', jmExtract.parseJmTrigger('  jm1234567 \n') === '1234567')
+  for (const bad of ['jm', 'jm12345', 'jm12345678', 'jm 123456', 'JM  123456', 'jm\t123456', 'jm-123456', 'jm:123456', 'jm_123456', 'jm.123456', 'jm+123456', 'ｊｍ123456', 'jm123456 extra', 'hello jm123456', 'jm123456abc', 'jm123456\n再问一下', 'xjm123456', 'jm１２３４５６', '']) {
     check(`not a trigger: ${JSON.stringify(bad)}`, jmExtract.parseJmTrigger(bad) === '')
   }
   check('private session accepted', jmExtract.isJmPrivateSession({ isDirect: true, channelId: 'private:1' }) && jmExtract.isJmPrivateSession({ channelId: 'private:1' }))
