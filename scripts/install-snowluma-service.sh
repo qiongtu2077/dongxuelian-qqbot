@@ -62,8 +62,8 @@ WorkingDirectory=$sl_dir/state
 Environment=SNOWLUMA_DIR=$sl_dir
 Environment=KOISHI_APP_DIR=$app_dir
 Environment=MALLOC_ARENA_MAX=2
-# 通过 cgroup v2 软高水位将 QQ 闲置窗口堆温和压入 zram，不触发 OOM Kill。
-MemoryHigh=280M
+# 通过 cgroup v2 软高水位将 QQ 闲置窗口堆温和压入 zram，不触发 OOM Kill，同时保留足够热工作集避免换页卡顿与 Hook 断连。
+MemoryHigh=384M
 ExecCondition=/bin/bash $sl_dir/bin/qq-protocol-gate.sh sl
 ExecStart=/bin/bash $sl_dir/bin/start-snowluma.sh
 Restart=on-failure

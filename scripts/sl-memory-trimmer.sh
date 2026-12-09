@@ -3,10 +3,11 @@
 #
 # 四道安全守卫：
 #   1. 服务与协议守卫：lian-snowluma.service 未运行时静默跳过（兼容切回 NapCat）。
-#   2. 扫码与桌面守卫：仅当 OneBot (:8080) 已监听且 VNC (:5909) 无活跃连接时才最小化窗口，绝不黑屏打断扫码。
-#   3. 冷页阈值与热集守卫：仅当 memory.current >= 215MB 且 inactive_anon >= 50MB 时触发，
-#      下探目标取 max(活跃热内存 + 48MB, 160MB)，绝不触碰热工作集或压迫 lian-koishi.service。
-#   4. 稳态水位恢复守卫：trap 保证任何信号或退出路径均将 MemoryHigh 恢复为稳态值（默认 260M），且绝不重启服务。
+#   2. 登录与桌面守卫：OneBot (:8080) 未监听时跳过窗口最小化与内存下探回收（保护启动/扫码/重连）；
+#      仅当 OneBot 已监听且 VNC (:5909) 无活跃连接时最小化仍可见的 QQ 窗口，绝不黑屏打断扫码。
+#   3. 冷页阈值与热集守卫：仅当 memory.current >= 330MB 且 inactive_anon >= 64MB 时触发，
+#      下探目标取 max(活跃热内存 + 64MB, 256MB)，绝不触碰热工作集或压迫 lian-koishi.service。
+#   4. 稳态水位恢复守卫：trap 保证任何信号或退出路径均将 MemoryHigh 恢复为稳态值（默认 384M），且绝不重启服务。
 set -eu
 
 MODE="dry-run"
@@ -20,10 +21,10 @@ done
 
 SL_SERVICE_NAME="${SL_MEMORY_TRIM_SERVICE:-lian-snowluma.service}"
 CGROUP_DIR="${SL_MEMORY_TRIM_CGROUP_DIR:-/sys/fs/cgroup/system.slice/${SL_SERVICE_NAME}}"
-STEADY_HIGH_MB="${SL_MEMORY_TRIM_STEADY_HIGH_MB:-260}"
-TRIGGER_CURRENT_MB="${SL_MEMORY_TRIM_TRIGGER_MB:-215}"
-MIN_INACTIVE_ANON_MB="${SL_MEMORY_TRIM_MIN_INACTIVE_ANON_MB:-50}"
-FLOOR_HIGH_MB="${SL_MEMORY_TRIM_FLOOR_MB:-160}"
+STEADY_HIGH_MB="${SL_MEMORY_TRIM_STEADY_HIGH_MB:-384}"
+TRIGGER_CURRENT_MB="${SL_MEMORY_TRIM_TRIGGER_MB:-330}"
+MIN_INACTIVE_ANON_MB="${SL_MEMORY_TRIM_MIN_INACTIVE_ANON_MB:-64}"
+FLOOR_HIGH_MB="${SL_MEMORY_TRIM_FLOOR_MB:-256}"
 HOLD_SEC="${SL_MEMORY_TRIM_HOLD_SEC:-2}"
 ONEBOT_PORT="${SL_MEMORY_TRIM_ONEBOT_PORT:-8080}"
 VNC_PORT="${SL_MEMORY_TRIM_VNC_PORT:-5909}"
@@ -70,7 +71,9 @@ try:
         wid = re.search(r"(0x[0-9a-fA-F]+)", line)
         geom = re.search(r"(\d+)x(\d+)\+", line)
         if wid and (not geom or int(geom.group(1)) > 20):
-            wids.append(int(wid.group(1), 16))
+            info = subprocess.check_output(["xwininfo", "-id", wid.group(1), "-display", display], text=True, errors="ignore")
+            if "Map State: IsViewable" in info:
+                wids.append(int(wid.group(1), 16))
     if wids:
         x11 = ctypes.CDLL("libX11.so.6")
         x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -111,7 +114,7 @@ hot_mb=$(((active_anon + active_file) / 1048576))
 steady_bytes=$((STEADY_HIGH_MB * 1048576))
 cur_high="$(cat "$CGROUP_DIR/memory.high" 2>/dev/null || printf 'max')"
 
-if [ "$current_mb" -lt "$TRIGGER_CURRENT_MB" ] || [ "$inactive_anon_mb" -lt "$MIN_INACTIVE_ANON_MB" ]; then
+heal_low_watermark() {
   if [ "$MODE" = "apply" ] && [ "$cur_high" != "max" ]; then
     case "$cur_high" in
       ''|*[!0-9]*) ;;
@@ -122,11 +125,21 @@ if [ "$current_mb" -lt "$TRIGGER_CURRENT_MB" ] || [ "$inactive_anon_mb" -lt "$MI
         ;;
     esac
   fi
+}
+
+if [ "$onebot_ready" -eq 0 ]; then
+  heal_low_watermark
+  echo "[sl-memory-trimmer] skip reclaim: onebot_ready=0 (startup/login protection)"
+  exit 0
+fi
+
+if [ "$current_mb" -lt "$TRIGGER_CURRENT_MB" ] || [ "$inactive_anon_mb" -lt "$MIN_INACTIVE_ANON_MB" ]; then
+  heal_low_watermark
   echo "[sl-memory-trimmer] skip reclaim: current=${current_mb}MB (trigger=${TRIGGER_CURRENT_MB}MB) inactive_anon=${inactive_anon_mb}MB (min=${MIN_INACTIVE_ANON_MB}MB)"
   exit 0
 fi
 
-target_mb=$((hot_mb + 48))
+target_mb=$((hot_mb + 64))
 if [ "$target_mb" -lt "$FLOOR_HIGH_MB" ]; then
   target_mb="$FLOOR_HIGH_MB"
 fi

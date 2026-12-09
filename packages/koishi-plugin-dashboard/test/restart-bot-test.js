@@ -92,13 +92,17 @@ function testKoishiServiceContract() {
 
   const slServiceSource = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'install-snowluma-service.sh'), 'utf8')
   assert.match(slServiceSource, /Environment=MALLOC_ARENA_MAX=2/)
-  assert.match(slServiceSource, /MemoryHigh=280M/)
+  assert.match(slServiceSource, /MemoryHigh=384M/)
 
   const slStartSource = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'start-snowluma.sh'), 'utf8')
-  assert.match(slStartSource, /export MALLOC_ARENA_MAX=2/)
-  assert.match(slStartSource, /--mute-audio/)
-  assert.match(slStartSource, /AudioServiceOutOfProcess/)
-  assert.match(slStartSource, /--max-old-space-size=128/)
+  const slStartCommands = slStartSource.split(/\r?\n/).filter(line => !line.trim().startsWith('#')).join('\n')
+  assert.match(slStartCommands, /export MALLOC_ARENA_MAX=2/)
+  assert.match(slStartCommands, /Xvfb "\$DISPLAY" -maxclients 1024 -screen 0 1024x768x24 -nolisten tcp/)
+  assert.doesNotMatch(slStartCommands, /x16\b/, '16-bit Xvfb depth breaks Electron/Skia font rendering')
+  assert.match(slStartCommands, /--mute-audio/)
+  assert.doesNotMatch(slStartCommands, /AudioServiceOutOfProcess/, 'in-process AudioService crashes QQ main process via libbugly SIGPIPE handler')
+  assert.doesNotMatch(slStartCommands, /--alsa-output-device=null/)
+  assert.match(slStartCommands, /--max-old-space-size=128/)
   assert.match(source, /systemctl daemon-reload/)
   assert.match(source, /systemctl enable "\$SERVICE_NAME"/)
 }
