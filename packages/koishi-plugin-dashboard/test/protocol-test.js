@@ -116,7 +116,7 @@ async function testLogin(root) {
   fs.writeFileSync(path.join(slRoot, 'bootstrap-password'), 'test-private-bootstrap')
   fs.writeFileSync(path.join(slRoot, 'qq.pid'), '23456')
   fs.writeFileSync(path.join(root, 'koishi.yml'), "plugins:\n  group:basic:\n    adapter-onebot:test:\n      selfId: '123456789'\n      endpoint: ws://127.0.0.1:8080/onebot/v11/ws\n      token: private-onebot-token\n")
-  let consent = false, online = false, owner = true, saved = null, verified = false
+  let consent = false, online = false, owner = true, saved = null, verified = false, activeToken = 'private-sl-session', loginCount = 0
   const requests = []
   const api = http.createServer((req, res) => {
     let body = ''
@@ -125,10 +125,14 @@ async function testLogin(root) {
       const data = body ? JSON.parse(body) : undefined
       requests.push(req.url)
       res.setHeader('Content-Type', 'application/json')
-      if (req.url !== '/api/login') assert.equal(req.headers['x-snowluma-token'], 'private-sl-session')
+      if (req.url !== '/api/login' && req.headers['x-snowluma-token'] !== activeToken) {
+        res.statusCode = 401
+        res.end(JSON.stringify({ status: 'failed', message: 'Token expired or invalid' }))
+        return
+      }
       let result
       switch (req.url) {
-        case '/api/login': assert.equal(data.password, 'test-private-bootstrap'); result = { success: true, token: 'private-sl-session', mustChangePassword: false }; break
+        case '/api/login': assert.equal(data.password, 'test-private-bootstrap'); loginCount += 1; result = { success: true, token: activeToken, mustChangePassword: false }; break
         case '/api/agreements': result = { version: '1234567890abcdef', consentRequired: !consent, documents: [] }; break
         case '/api/agreements/record-consent': assert.equal(data.version, '1234567890abcdef'); consent = true; result = { success: true }; break
         case '/api/processes': result = { list: [{ pid: 23456, status: 'loaded' }, { pid: 111, status: 'loaded' }] }; break
@@ -168,6 +172,11 @@ async function testLogin(root) {
     assert.equal(saved.networks.wsServers[0].host, '127.0.0.1')
     assert.equal(saved.networks.httpServers.length, 0)
     assert(!JSON.stringify(first).includes('private-'))
+    // 模拟 SnowLuma 服务外部重启令旧令牌失效：客户端应自动重新登录并无缝重试成功。
+    activeToken = 'private-sl-session-rotated'
+    const refreshed = await client.slLoginState()
+    assert.equal(refreshed.processes.length, 1)
+    assert.equal(loginCount, 2)
     owner = false
     assert.throws(() => client.readSlQqPid(), /不在 SnowLuma 受管服务/)
   } finally { await close(api) }

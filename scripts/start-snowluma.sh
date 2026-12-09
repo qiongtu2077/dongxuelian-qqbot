@@ -27,7 +27,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-Xvfb "$DISPLAY" -screen 0 800x600x16 -nolisten tcp &
+# 保持 24 位色深确保 Electron/Skia 正常渲染字体，并扩大客户端上限防止长期运行触发 Maximum number of clients reached。
+Xvfb "$DISPLAY" -maxclients 1024 -screen 0 1024x768x24 -nolisten tcp &
 children+=("$!")
 for _ in $(seq 1 50); do
   if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then break; fi
@@ -38,7 +39,9 @@ openbox --sm-disable &
 children+=("$!")
 x11vnc -display "$DISPLAY" -rfbport 5909 -localhost -nopw -forever -shared -noxdamage -quiet &
 children+=("$!")
-"$sl_dir/qq/opt/QQ/qq" --no-sandbox --disable-gpu --disable-dev-shm-usage --mute-audio --alsa-output-device=null --disable-features=AudioServiceOutOfProcess,Translate,BackForwardCache --user-data-dir="$HOME/.config/QQ" &
+# 禁止禁用 AudioServiceOutOfProcess：QQ 登录后 libbugly.so 会把主进程 SIGPIPE(13) 接管为致命崩溃处理器，
+# 必须保留独立 AudioService 子进程（维持 SIG_IGN），避免音频管道 EPIPE 触发主进程反复崩溃。
+"$sl_dir/qq/opt/QQ/qq" --no-sandbox --disable-gpu --disable-dev-shm-usage --mute-audio --disable-features=Translate,BackForwardCache --user-data-dir="$HOME/.config/QQ" &
 qq_pid=$!
 children+=("$qq_pid")
 printf '%s\n' "$qq_pid" > "$sl_dir/qq.pid"

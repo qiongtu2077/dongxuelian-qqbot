@@ -31,8 +31,13 @@ function requestApi(endpoint: string, body?: unknown, authenticated = true): Pro
       response.on('end', () => {
         try {
           const data = JSON.parse(text) as RecordData
-          if (response.statusCode === 401) { sessionToken = ''; sessionUntil = 0 }
-          if ((response.statusCode || 500) >= 400) throw new Error(String(data.message || `SnowLuma HTTP ${response.statusCode}`))
+          const statusCode = response.statusCode || 500
+          if (statusCode === 401) { sessionToken = ''; sessionUntil = 0 }
+          if (statusCode >= 400) {
+            const error = new Error(String(data.message || `SnowLuma HTTP ${statusCode}`)) as Error & { statusCode?: number }
+            error.statusCode = statusCode
+            throw error
+          }
           resolve(data)
         } catch (error) { reject(error) }
       })
@@ -60,20 +65,31 @@ async function ensureSession(): Promise<void> {
 /** 切换或重启后丢弃旧运行时的会话令牌。 */
 export function clearSlSession(): void { sessionToken = ''; sessionUntil = 0 }
 
+/** 发起需鉴权的 SnowLuma 请求；当服务外部重启令旧令牌失效返回 401 时自动重登并重试一次。 */
+async function requestAuthedApi(endpoint: string, body?: unknown): Promise<RecordData> {
+  await ensureSession()
+  try {
+    return await requestApi(endpoint, body, true)
+  } catch (error) {
+    if ((error as Error & { statusCode?: number })?.statusCode !== 401) throw error
+    clearSlSession()
+    await ensureSession()
+    return requestApi(endpoint, body, true)
+  }
+}
+
 /** 返回协议文本和真实会话；协议确认前不请求受限的会话接口。 */
 export async function slLoginState() {
-  await ensureSession()
-  const agreements = await requestApi('/agreements')
+  const agreements = await requestAuthedApi('/agreements')
   if (agreements.consentRequired) return { agreements, accounts: [], processes: [] }
-  const [accounts, processes] = await Promise.all([requestApi('/qq-list'), requestApi('/processes')])
+  const [accounts, processes] = await Promise.all([requestAuthedApi('/qq-list'), requestAuthedApi('/processes')])
   const pid = readSlQqPid()
   return { agreements, accounts: accounts.list, processes: (processes.list as RecordData[]).filter(item => item.pid === pid) }
 }
 
 /** 仅在用户明确点击同意后记录当前版本的官方协议。 */
 export async function acceptSlAgreements(version: string) {
-  await ensureSession()
-  return requestApi('/agreements/record-consent', { version })
+  return requestAuthedApi('/agreements/record-consent', { version })
 }
 
 // --- 当前实例接入与 OneBot 配置 ---
@@ -112,18 +128,17 @@ export function readOnebotTarget(): { selfId: string; endpoint: URL; token: stri
 
 /** 接入自己的 QQ 进程，账号匹配后配置 OneBot 并验证 Koishi 的实际连接。 */
 export async function connectSlAccount() {
-  await ensureSession()
   const pid = readSlQqPid()
-  const loaded = await requestApi(`/processes/${pid}/load`, {})
+  const loaded = await requestAuthedApi(`/processes/${pid}/load`, {})
   if (loaded.success !== true) throw new Error('SnowLuma 接入 QQ 失败，请查看服务日志')
   const { selfId, endpoint, token } = readOnebotTarget()
-  const accounts = await requestApi('/qq-list')
+  const accounts = await requestAuthedApi('/qq-list')
   if (!(accounts.list as RecordData[]).some(account => String(account.uin) === selfId)) {
     return { connected: false, message: `QQ 进程已接入，请在扫码桌面登录 ${selfId} 后再次完成连接` }
   }
-  const config = (await requestApi(`/config/${selfId}`)).config as RecordData
+  const config = (await requestAuthedApi(`/config/${selfId}`)).config as RecordData
   // 仅给该账号设置本项目的入口，避免默认监听器或其他账号占用同一端口。
-  const saved = await requestApi(`/config/${selfId}`, { ...config, networks: {
+  const saved = await requestAuthedApi(`/config/${selfId}`, { ...config, networks: {
     httpServers: [], httpClients: [], wsClients: [], wsServers: [{ name: 'lian-dashboard', host: '127.0.0.1',
       port: Number(endpoint.port), path: endpoint.pathname, role: 'Universal', accessToken: token,
       messageFormat: 'array', reportSelfMessage: false }],
