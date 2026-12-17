@@ -480,7 +480,8 @@ function apply(ctx) {
         if (inGuild && !directAt && !otherMentions && !quotedBotSelf) {
             const repeatCandidate = buildRepeatCandidate(session, plain, analyzed);
             const repeatResult = checkGroupRepeat(session, repeatCandidate, channelKey, currentUserId);
-            if (repeatResult && !SENSITIVE_KEYWORDS_RE.test(String(repeatResult.reply || ''))) {
+            // 敏感词检查仍按单行匹配，原文排版只用于发送。
+            if (repeatResult && !SENSITIVE_KEYWORDS_RE.test(normalizeText(repeatResult.reply))) {
                 ctx.logger('dongxuelian-ai').info(`repeat triggered in ${channelKey}: kind=${repeatResult.kind} keyLen=${String(repeatResult.key || '').length}`);
                 await safeSendRepeat(ctx, session, repeatResult);
                 return next();

@@ -1,6 +1,7 @@
 interface RepeatSession {
     isDirect?: boolean;
     content?: string;
+    elements?: unknown[];
     event?: {
         message?: unknown[] | {
             elements?: unknown[];

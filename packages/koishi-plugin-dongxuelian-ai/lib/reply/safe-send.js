@@ -5,6 +5,7 @@
  * 边界: 不决定随机触发，不写 conversation，由调用方负责随机/历史上下文。
  * 状态: sendFailState 为进程内风控状态，重启后重建。
  */
+const { h } = require('koishi');
 const { sendReply } = require('./reply');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
 const { readRareVoiceAudioBuffer } = require('../behavior/rare-voice');
@@ -137,6 +138,8 @@ async function handleRateLimitedSendFailure(ctx, session, error, now, resolveBot
         }
     }
 }
+// --- 群复读发送 --- //
+// 通过 OneBot 原生消息段复读 QQ 表情包。
 async function sendRepeatMface(ctx, session, payload) {
     const message = Array.isArray(payload?.message) ? payload.message : [];
     if (!message.length)
@@ -176,6 +179,7 @@ async function sendRepeatMface(ctx, session, payload) {
         return false;
     }
 }
+// 按原消息类型发送复读内容，保留文本排版并统一处理发送失败。
 async function safeSendRepeat(ctx, session, candidate) {
     const repeatCandidate = typeof candidate === 'string' ? { reply: candidate, kind: 'text' } : (candidate || {});
     if (repeatCandidate.kind === 'mface') {
@@ -183,7 +187,16 @@ async function safeSendRepeat(ctx, session, candidate) {
     }
     const reply = String(repeatCandidate.reply || '');
     try {
-        await session.send(reply);
+        const internal = asReplySession(session).bot?.internal;
+        const groupId = session.guildId || session.channelId;
+        // OneBot 编码器会裁剪首尾空白，仅在需要保留它们时直接发送文本段。
+        if (repeatCandidate.kind === 'text' && reply !== reply.trim() && !session.isDirect && groupId && internal?.sendGroupMsg) {
+            await internal.sendGroupMsg(groupId, [{ type: 'text', data: { text: reply } }]);
+        }
+        else {
+            // 原文可能包含尖括号，显式文本段可避免 Koishi 将它解析为标签。
+            await session.send(repeatCandidate.kind === 'text' ? h.text(reply) : reply);
+        }
         return true;
     }
     catch (error) {
@@ -201,6 +214,8 @@ async function safeSendRepeat(ctx, session, candidate) {
         return false;
     }
 }
+// --- 常规回复与语音发送 --- //
+// 校验回复时效和发送限制后执行常规回复。
 async function safeSendReply(ctx, session, reply, isRandom = false, resolveBot = null, sendOptions = {}, freshnessChecker = null) {
     (0, chat_turn_budget_1.assertChatTurnActive)();
     if (typeof freshnessChecker === 'function' && !freshnessChecker(isRandom, sendOptions)) {

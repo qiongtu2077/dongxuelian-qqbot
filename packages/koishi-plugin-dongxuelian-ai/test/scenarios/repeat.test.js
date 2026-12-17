@@ -1,6 +1,8 @@
 const { withScenario } = require('./_setup')
 const { checkSentIncludes, checkSentNonEmpty } = require('../helpers/assert')
+const { h } = require('koishi')
 
+// 为同一群内的不同发言人生成中间件会话。
 function userSession(makeSession, userId, content, extra = {}) {
   return makeSession({
     userId,
@@ -10,6 +12,7 @@ function userSession(makeSession, userId, content, extra = {}) {
   })
 }
 
+// 验证复读开关、原文发送、表情和连续触发限制。
 async function run(t) {
   t.section('scenario: repeat middleware')
 
@@ -21,6 +24,54 @@ async function run(t) {
     await run(userSession(makeSession, '1001', '\u8349'))
     const textRepeat = await run(userSession(makeSession, '1002', '\u8349'))
     checkSentIncludes(t, 'scenario text repeat triggers for two users', textRepeat, '\u8349')
+
+    // --- 原文排版与发送 --- //
+    const original = '原来终末地是畜牧养殖公司'
+    await run(userSession(makeSession, '1001', original))
+    // makeSession 默认只保留数组消息，创建后再设置 Koishi 的消息容器。
+    const splitSession = userSession(makeSession, '1002', original)
+    splitSession.event.message = { elements: ['原来', '终末地是', '畜牧', '养殖', '公司'].map(text => h.text(text)) }
+    const splitText = await run(splitSession)
+    t.check('adjacent text segments match unsplit text without added spaces',
+      splitText.sent.length === 1 && splitText.sent[0] === original, JSON.stringify(splitText.sent))
+
+    const layout = '第一行  保留　全角空格\r\n\r\n\t第二行\n   缩进'
+    await run(userSession(makeSession, '1001', '第一行 保留 全角空格 第二行 缩进'))
+    const multiline = await run(userSession(makeSession, '1002', layout))
+    t.check('whitespace-equivalent messages repeat the latest layout and line endings',
+      multiline.sent.length === 1 && multiline.sent[0] === layout, JSON.stringify(multiline.sent))
+
+    const parts = ['  开头', ' ', '  空格\n', '\n\t结尾  \n']
+    const raw = parts.join('')
+    const onebot = { event: { message: parts.map(text => ({ type: 'text', data: { text } })) } }
+    await run(userSession(makeSession, '1001', raw, onebot))
+    const edges = await run(userSession(makeSession, '1002', raw, onebot))
+    const [delivery] = edges.internalCalls
+    t.check('OneBot receives one exact text segment including leading and trailing whitespace',
+      edges.sent.length === 0 && edges.internalCalls.length === 1 && delivery.method === 'sendGroupMsg'
+        && delivery.groupId === '10001' && delivery.message.length === 1
+        && delivery.message[0].type === 'text' && delivery.message[0].data.text === raw,
+      JSON.stringify({ sent: edges.sent, calls: edges.internalCalls }))
+
+    const literal = '原文  <b>不加粗</b>\nA & B'
+    await run(userSession(makeSession, '1001', literal, { elements: [h.text(literal)] }))
+    const markup = await run(userSession(makeSession, '1002', literal, { elements: [h.text(literal)] }))
+    t.check('literal markup remains a single text element',
+      markup.sent.length === 1 && markup.sent[0] === String(h.text(literal)), JSON.stringify(markup.sent))
+
+    const filtered = '中国\n政府'
+    await run(userSession(makeSession, '1001', filtered))
+    const sensitive = await run(userSession(makeSession, '1002', filtered))
+    t.check('repeat still filters sensitive matches across lines',
+      !sensitive.sent.length && !sensitive.internalCalls.length, JSON.stringify(sensitive.sent))
+
+    // --- 风控与连续触发限制 --- //
+    const padded = '  发送失败不重发\n'
+    await run(userSession(makeSession, '1001', padded))
+    const failed = await run(userSession(makeSession, '1002', padded, { internalShouldFail: true }))
+    t.check('failed OneBot text repeat does not retry with trimmed content',
+      failed.sent.length === 0 && failed.internalCalls.length === 1
+        && failed.logs.some(item => item.msg.includes('repeat send failed')), JSON.stringify(failed.sent))
 
     await run(userSession(makeSession, '1018', '\u98ce\u63a7\u590d\u8bfb'))
     const rateLimitedRepeat = await run(userSession(makeSession, '1019', '\u98ce\u63a7\u590d\u8bfb', {
@@ -107,6 +158,13 @@ async function run(t) {
 
   await withScenario({}, async ({ makeSession }) => {
     const repeat = require('../../lib/behavior/repeat')
+    const lines = repeat.buildRepeatCandidate({
+      elements: [h.text('甲'), h('br'), h('br'), h.text('  乙')],
+    }, '甲 乙')
+    t.check('explicit breaks keep blank lines and indentation', lines.reply === '甲\n\n  乙', JSON.stringify(lines))
+    const blank = repeat.buildRepeatCandidate({ content: ' \n\t　' }, '')
+    t.check('whitespace-only messages cannot trigger a repeat', !blank.supported, JSON.stringify(blank))
+
     const enabled = repeat.getRepeatEnabledCache()
     const candidate = { key: 'text:pure-repeat', reply: 'pure-repeat', kind: 'text', supported: true }
 

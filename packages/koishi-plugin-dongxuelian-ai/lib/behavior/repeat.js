@@ -14,6 +14,7 @@ const MAX_REPEAT_STATE_SIZE = 5000;
 const channelRepeatState = new Map();
 let repeatEnabledCache = {};
 let repeatConfigFingerprint = '';
+// --- 复读开关与群状态 --- //
 // 按文件指纹读取复读开关，使 Web 首次启用群的默认值无需重启即可生效。
 function loadRepeatConfig() {
     try {
@@ -64,6 +65,8 @@ function setRepeatEnabled(channelKey, enabled) {
     clearRepeatState(key);
     writeJsonFileSync(REPEAT_ENABLED_FILE, repeatEnabledCache);
 }
+// --- 表情消息识别 --- //
+// 提取纯 QQ 表情序列，混有正文时交给文本分支处理。
 function extractStructuredFaceIds(session) {
     const segments = getSessionMessageSegments(session);
     if (!segments.length)
@@ -175,6 +178,33 @@ function inspectContentMfaceSegments(content = '') {
         return invalidPure ? { segments: null, invalidPure: true } : { segments, invalidPure: false };
     return { segments: null, invalidPure, };
 }
+// --- 复读候选与匹配 --- //
+// 拼回原始文本，保留各段自己的空白，不引入模型输入用的段间分隔符。
+function getRepeatText(session, plain) {
+    const message = getSessionMessageSegments(session);
+    const segments = (message.length ? message : session.elements || []);
+    if (!segments.length) {
+        // 忽略空白后正文须与解析结果一致，避免将引用、CQ 码等协议内容发回群里。
+        const content = session.content ?? '';
+        return normalizeText(content) === normalizeText(plain) ? content : plain;
+    }
+    let text = '';
+    for (const segment of segments) {
+        if (segment?.type === 'br') {
+            text += '\n';
+            continue;
+        }
+        if (segment?.type !== 'text')
+            return plain;
+        const data = getSegmentData(segment);
+        const part = data.text ?? data.content;
+        if (typeof part !== 'string')
+            return plain;
+        text += part;
+    }
+    return text;
+}
+// 用表情 ID 构造复读指纹与 Koishi 表情消息。
 function buildFaceRepeatCandidate(faceIds) {
     const ids = faceIds.map(id => String(id));
     return {
@@ -205,6 +235,7 @@ function buildUnsupportedRepeatCandidate(reason) {
         reason,
     };
 }
+// 按消息类型生成复读候选，文本只在比较指纹时压缩空白。
 function buildRepeatCandidate(session, plain, analyzed = {}) {
     const structuredFaceIds = extractStructuredFaceIds(session);
     if (structuredFaceIds)
@@ -228,16 +259,18 @@ function buildRepeatCandidate(session, plain, analyzed = {}) {
         return buildUnsupportedRepeatCandidate('embed');
     if (analyzed.hasVisual)
         return buildUnsupportedRepeatCandidate('visual');
-    const text = normalizeText(String(plain || '')).trim();
-    if (!text)
+    const reply = getRepeatText(session, plain);
+    const fingerprint = normalizeText(reply);
+    if (!fingerprint)
         return buildUnsupportedRepeatCandidate('empty');
     return {
-        key: `text:${text}`,
-        reply: text,
+        key: `text:${fingerprint}`,
+        reply,
         kind: 'text',
         supported: true,
     };
 }
+// 同一群中不同用户连续命中同一指纹时，仅跟读一次最新消息。
 function checkGroupRepeat(session, candidate, channelKey, currentUserId, now = Date.now()) {
     if (session.isDirect)
         return null;
