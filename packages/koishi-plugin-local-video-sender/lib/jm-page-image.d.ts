@@ -1,4 +1,3 @@
-export declare const JM_MAX_PAGE_EDGE = 3200;
 export interface JmPageImage {
     data: Buffer;
     width: number;

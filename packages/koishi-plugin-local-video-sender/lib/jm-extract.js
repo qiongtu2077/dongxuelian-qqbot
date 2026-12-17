@@ -22,28 +22,35 @@ const { pathToFileURL } = require('url');
 const { h } = require('koishi');
 const { createJmClient, JmApiError } = require('./jm-api-client');
 const { getJmStripCount, renderJmPage } = require('./jm-page-image');
-const { createJmPdfWriter } = require('./jm-pdf-writer');
+const { createJmPdfWriter, JmPdfSizeError } = require('./jm-pdf-writer');
 const { isJmExtractionAllowed } = require('./jm-allowlist');
 // 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令；jm 与数字之间不允许空白或其他符号。
 exports.JM_TRIGGER_PATTERN = /^\s*jm(\d{6,7})\s*$/i;
-const DEFAULT_MAX_PAGES = 300;
+const PAGE_RETRIES = 3;
 const DEFAULT_IMAGE_CONCURRENCY = 6;
 const MAX_IMAGE_CONCURRENCY = 8;
-const MAX_SKIP_RATIO = 0.05;
 const JOB_TIMEOUT_MS = 20 * 60 * 1000;
 const JOB_DIR_PATTERN = /^\d{13}-\d{6,7}$/;
 let activeJob = null;
+// --- 任务设置与错误提示 --- //
+class JmPageError extends Error {
+    // 只提示失败的页码和重试次数，隐藏图床及本机路径。
+    constructor(page) {
+        super(`第 ${page} 页重试 ${PAGE_RETRIES} 次后仍然失败，已取消本次提取`);
+    }
+}
+// 统一提取日志用的异常信息。
 function getErrorMessage(error) {
     return error instanceof Error ? error.message : String(error || '未知错误');
 }
+// 校验下载并发配置。
 function parsePositiveInt(value, fallback, min, max) {
     const parsed = Number(value);
     return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : fallback;
 }
-// 读取单次提取的页数上限和图片并发数，可通过环境变量调整并限定在安全范围内。
+// 并发数只控制同时下载的原图数量，不限制整本页数。
 function resolveJmLimits() {
     return {
-        maxPages: parsePositiveInt(process.env.JM_MAX_PAGES, DEFAULT_MAX_PAGES, 1, 2000),
         concurrency: parsePositiveInt(process.env.JM_IMAGE_CONCURRENCY, DEFAULT_IMAGE_CONCURRENCY, 1, MAX_IMAGE_CONCURRENCY),
     };
 }
@@ -65,6 +72,8 @@ function isJmPrivateSession(session) {
 function describeJmError(error, signal) {
     if (signal?.aborted)
         return '提取超时，请稍后再试';
+    if (error instanceof JmPdfSizeError || error instanceof JmPageError)
+        return error.message;
     if (error instanceof JmApiError) {
         if (error.code === 'not-found')
             return '未找到该编号，请确认是正确的禁漫编号';
@@ -97,62 +106,73 @@ function throwIfAborted(signal) {
     if (signal.aborted)
         throw signal.reason instanceof Error ? signal.reason : new Error('job aborted');
 }
-// 下载章节图片并逐页写入 PDF；少量失败页面会跳过，超过阈值则整体失败。
+// --- PDF 提取与私聊发送 --- //
+// 首次下载已在批次内并发执行，只有本页下载或解码失败时才换图床重试。
+async function renderPageWithRetries(options, task, scrambleId, first) {
+    const { client, signal, logger } = options;
+    const { page, filePath } = task;
+    const strips = getJmStripCount(scrambleId, Number(task.chapterId), task.fileName);
+    for (let attempt = 0;; attempt++) {
+        throwIfAborted(signal);
+        try {
+            let source;
+            if (attempt === 0) {
+                if (first.status === 'rejected')
+                    throw first.reason;
+                source = first.value;
+            }
+            else {
+                source = await client.downloadImage(task.chapterId, task.fileName, signal, { filePath, attempt });
+            }
+            // 只读入当前一页，避免 sharp 缓存文件句柄导致 Windows 无法覆盖或删除原图。
+            return await renderJmPage(typeof source === 'string' ? await fs.readFile(source) : source, strips);
+        }
+        catch (error) {
+            throwIfAborted(signal);
+            logger.warn(`jm page failed page=${page} attempt=${attempt + 1}: ${getErrorMessage(error)}`);
+            if (attempt === PAGE_RETRIES)
+                throw new JmPageError(page);
+        }
+    }
+}
+// 按章节顺序生成完整 PDF，任何一页失败或文件超限都中止整份提取。
 async function extractJmToPdf(options) {
-    const { client, id, pdfPath, limits, signal, logger, onPlan } = options;
+    const { client, id, pdfPath, limits, signal, onPlan } = options;
     const album = await client.getAlbum(id);
     // 传入章节编号时只提取该章节，传入本子编号时按章节顺序提取整本。
     const chapterIds = album.seriesId && album.seriesId !== album.id ? [album.id] : album.chapters.map(chapter => chapter.id);
     const scrambleId = Number(await client.getScrambleId(chapterIds[0])) || 0;
     const tasks = [];
-    let truncated = false;
     for (const chapterId of chapterIds) {
         throwIfAborted(signal);
         const images = await client.getChapterImages(chapterId);
+        if (!images.length)
+            throw new JmApiError('not-found', '该章节没有可提取的页面');
         for (const fileName of images) {
-            if (tasks.length >= limits.maxPages) {
-                truncated = true;
-                break;
-            }
-            tasks.push({ chapterId, fileName });
+            const page = tasks.length + 1;
+            tasks.push({ chapterId, fileName, page, filePath: `${pdfPath}.${page}.img` });
         }
-        if (truncated)
-            break;
     }
     if (!tasks.length)
         throw new JmApiError('not-found', '该内容没有可提取的页面');
     if (onPlan)
-        await onPlan({ pages: tasks.length, truncated });
-    const writer = await createJmPdfWriter(pdfPath);
+        await onPlan({ pages: tasks.length });
+    const writer = await createJmPdfWriter(pdfPath, limits.maxPdfBytes);
     try {
-        let skipped = 0;
-        const maxSkipped = Math.max(2, Math.ceil(tasks.length * MAX_SKIP_RATIO));
         for (let start = 0; start < tasks.length; start += limits.concurrency) {
             throwIfAborted(signal);
             const batch = tasks.slice(start, start + limits.concurrency);
-            const pages = await Promise.all(batch.map(async (task) => {
-                try {
-                    const source = await client.downloadImage(task.chapterId, task.fileName, signal);
-                    return await renderJmPage(source, getJmStripCount(scrambleId, Number(task.chapterId), task.fileName));
-                }
-                catch (error) {
-                    if (signal.aborted)
-                        throw error;
-                    logger.warn(`jm page failed chapter=${task.chapterId} file=${task.fileName}: ${getErrorMessage(error)}`);
-                    return null;
-                }
-            }));
-            for (const page of pages) {
-                if (page)
-                    await writer.addPage(page);
-                else
-                    skipped += 1;
+            // 等整批下载结束再逐页解码，避免多张大图同时展开为 RGB 像素。
+            const downloads = await Promise.allSettled(batch.map(task => client.downloadImage(task.chapterId, task.fileName, signal, { filePath: task.filePath, attempt: 0 })));
+            for (const [index, task] of batch.entries()) {
+                const image = await renderPageWithRetries(options, task, scrambleId, downloads[index]);
+                throwIfAborted(signal);
+                // 写入失败不能重试，否则会重复写入已经落盘的 PDF 对象。
+                await writer.addPage(image);
+                await fs.rm(task.filePath, { force: true });
             }
-            if (skipped > maxSkipped)
-                throw new JmApiError('unavailable', '过多页面下载失败');
         }
-        const summary = await writer.finish();
-        return { pages: summary.pages, skipped, bytes: summary.bytes, truncated };
+        return await writer.finish();
     }
     catch (error) {
         await writer.close();
@@ -187,11 +207,9 @@ async function handleJmExtractInput(ctx, session, next, deps = {}) {
             limits: deps.limits || resolveJmLimits(),
             signal: controller.signal,
             logger,
-            onPlan: plan => sendText(session, logger, plan.truncated
-                ? `正在提取 JM${id}：内容超过单次上限 ${plan.pages} 页，本次只输出前 ${plan.pages} 页，请稍候…`
-                : `正在提取 JM${id}（共 ${plan.pages} 页），请稍候…`),
+            onPlan: plan => sendText(session, logger, `正在提取 JM${id}（共 ${plan.pages} 页），请稍候…`),
         });
-        logger.info?.(`jm extract finished id=${id} pages=${result.pages} skipped=${result.skipped} bytes=${result.bytes}`);
+        logger.info?.(`jm extract finished id=${id} pages=${result.pages} bytes=${result.bytes}`);
         await session.send(h.file(pathToFileURL(pdfPath).href, { title: `JM${id}.pdf` }));
         return undefined;
     }

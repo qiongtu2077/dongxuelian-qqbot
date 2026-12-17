@@ -13,15 +13,7 @@ export interface JmFetchResponse {
     };
     text(): Promise<string>;
     arrayBuffer(): Promise<ArrayBuffer>;
-    body?: {
-        getReader(): {
-            read(): Promise<{
-                done: boolean;
-                value?: Uint8Array;
-            }>;
-            cancel(): Promise<void>;
-        };
-    } | null;
+    body?: import('node:stream/web').ReadableStream<Uint8Array> | null;
 }
 export interface JmFetchInit {
     headers: Record<string, string>;

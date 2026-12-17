@@ -5,9 +5,10 @@ exports.createJmClient = createJmClient;
 /**
  * MODULE: 禁漫移动端接口客户端。
  * 职责: 提供本子详情、章节图片列表和图片下载，编排签名、Cookie、响应解密与域名轮换重试。
- * 边界: 不还原图片、不生成 PDF、不写磁盘、不发送消息；纯函数支撑见 jm-api-support。
+ * 边界: 仅将原图写入任务指定的临时文件，不还原图片、不生成 PDF、不发送消息。
  * 状态: 进程内缓存接口 Cookie 与图床域名，记录各域名失败次数用于轮换。
  */
+const promises_1 = require("node:fs/promises");
 const support = require('./jm-api-support');
 exports.JmApiError = support.JmApiError;
 exports.JM_API_DOMAINS = ['www.cdnutc.cc', 'www.cdngwc.net', 'www.cdngwc.club', 'www.cdnutc.club'];
@@ -29,7 +30,6 @@ const API_TIMEOUT_MS = 20 * 1000;
 const IMAGE_TIMEOUT_MS = 45 * 1000;
 const COOKIE_MAX_AGE_MS = 30 * 60 * 1000;
 const MAX_API_RESPONSE_BYTES = 4 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 const MAX_DOMAIN_FAILURES = 50;
 const DEFAULT_SCRAMBLE_ID = '220980';
 // 创建禁漫客户端；依赖可注入以便测试，默认使用全局 fetch 和当前时间。
@@ -170,9 +170,11 @@ function createJmClient(options = {}) {
                 const record = support.asRecord(data);
                 if (!record || typeof record.name !== 'string')
                     throw new support.JmApiError('not-found', '未找到该章节');
-                const images = Array.isArray(record.images) ? record.images.filter((item) => typeof item === 'string' && support.JM_IMAGE_NAME_PATTERN.test(item)) : [];
-                if (!images.length)
-                    throw new support.JmApiError('invalid', '章节图片列表为空');
+                // 不能过滤掉无效页面后继续生成缺页的 PDF，整章换域名重取。
+                const images = record.images;
+                if (!Array.isArray(images) || !images.length || !images.every(item => typeof item === 'string' && support.JM_IMAGE_NAME_PATTERN.test(item))) {
+                    throw new support.JmApiError('invalid', '章节图片列表不完整');
+                }
                 return images;
             });
         },
@@ -201,49 +203,41 @@ function createJmClient(options = {}) {
             }
             throw support.toJmApiError(lastError);
         },
-        // 图床依次尝试 /setting 返回的域名和备用图床，只接受图片类型的响应。
-        async downloadImage(chapterId, fileName, signal) {
+        // 每次只请求一个图床，重试由页面处理流程统一计数，解码失败也会换图床。
+        async downloadImage(chapterId, fileName, signal, target) {
             support.assertJmId(chapterId);
             if (!support.JM_IMAGE_NAME_PATTERN.test(fileName))
                 throw new support.JmApiError('invalid', '图片文件名无效');
             const current = await ensureSession(signal);
             const hosts = [...new Set([current.imageHost, ...imageDomains].filter(Boolean))];
-            const tried = new Set();
-            let lastError = null;
-            for (let attempt = 0; attempt < hosts.length; attempt += 1) {
-                const host = pickDomain(hosts, tried);
-                tried.add(host);
-                const url = `https://${host}/media/photos/${chapterId}/${encodeURIComponent(fileName)}?v=${Math.floor(now() / 1000)}`;
-                const headers = {
-                    'user-agent': USER_AGENT,
-                    accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-                    'x-requested-with': 'com.JMComic3.app',
-                    referer: `https://${apiDomains[0]}/`,
-                    'accept-language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
-                };
-                const request = support.createRequestSignal(IMAGE_TIMEOUT_MS, signal);
-                try {
-                    const response = await fetchImpl(url, { headers, signal: request.signal, redirect: 'manual' });
-                    const bytes = await support.readLimitedBytes(response, MAX_IMAGE_BYTES);
+            const host = hosts[(target?.attempt ?? 0) % hosts.length];
+            const url = `https://${host}/media/photos/${chapterId}/${encodeURIComponent(fileName)}?v=${Math.floor(now() / 1000)}`;
+            const headers = {
+                'user-agent': USER_AGENT,
+                accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+                'x-requested-with': 'com.JMComic3.app',
+                referer: `https://${apiDomains[0]}/`,
+                'accept-language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+            };
+            const request = support.createRequestSignal(IMAGE_TIMEOUT_MS, signal);
+            try {
+                const response = await fetchImpl(url, { headers, signal: request.signal, redirect: 'manual' });
+                if (response.status !== 200 || !response.headers.get('content-type')?.toLowerCase().startsWith('image/')) {
+                    await response.body?.cancel();
                     if (response.status !== 200)
                         throw support.httpStatusError(response.status);
-                    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-                    if (!contentType.startsWith('image/') || !bytes.length)
-                        throw new support.JmApiError('invalid', '图床返回的不是图片数据');
-                    recordSuccess(host);
-                    return bytes;
+                    throw new support.JmApiError('invalid', '图床返回的不是图片数据');
                 }
-                catch (error) {
-                    if (signal?.aborted)
-                        throw error;
-                    lastError = error;
-                    recordFailure(host);
+                // 提取任务将原图流式写入临时目录，避免多张大图同时在内存中拼接。
+                if (target && response.body) {
+                    await (0, promises_1.writeFile)(target.filePath, response.body, { signal: request.signal });
+                    return target.filePath;
                 }
-                finally {
-                    request.dispose();
-                }
+                return Buffer.from(await response.arrayBuffer());
             }
-            throw support.toJmApiError(lastError);
+            finally {
+                request.dispose();
+            }
         },
     };
 }

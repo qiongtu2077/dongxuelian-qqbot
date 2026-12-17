@@ -945,7 +945,7 @@ async function testConfigAndParsing() {
     check('test video path uses env override', config.testVideoFile === path.join(tmpRoot, 'test-video.mp4'), JSON.stringify(config))
     check('file URL helper emits standard file URL', plugin.toFileUrl(path.join(tmpRoot, 'downloads', 'demo.mp4')).startsWith('file:///'))
     check('formats decimal MB with one decimal', plugin.formatDecimalMb(60_000_001) === '60.0 MB')
-    check('builds exact oversize text', plugin.buildOversizeMessage(61_250_000) === '视频文件过大（61.3 MB），请自行去 bilibili 观看。详细信息：预计大小为61250000字节，上传限制为60000000字节。错误编号：video-015。')
+    check('builds exact oversize text', plugin.buildOversizeMessage(61_250_000) === '视频文件过大，请自行去 bilibili 观看。详细信息：预计大小为 61.3 MB，超过上传上限 60.0 MB。错误编号：video-015。')
 
     const bvUrl = plugin.extractBiliUrl(`看看这个 ${TEST_BV}`)
     check('extracts BV id as canonical URL', bvUrl === TEST_URL, String(bvUrl))
@@ -1378,13 +1378,13 @@ async function testChineseUserErrorCatalog() {
       [{ id: 'video-012', retcode: 1200 }, '视频信息发送失败，请稍后再试。详细信息：封面、标题和链接消息被消息接口拒绝，返回码为1200。错误编号：video-012。'],
       [{ id: 'video-013' }, '视频信息发送失败，请稍后再试。详细信息：封面、标题和链接消息调用接口失败。错误编号：video-013。'],
       [{ id: 'video-014' }, '视频文件大小无法预估，请自行去 bilibili 观看。详细信息：所选清晰度缺少可用的文件大小、码率和时长数据。错误编号：video-014。'],
-      [{ id: 'video-015', estimatedBytes: 60_000_001 }, '视频文件过大（60.0 MB），请自行去 bilibili 观看。详细信息：预计大小为60000001字节，上传限制为60000000字节。错误编号：video-015。'],
+      [{ id: 'video-015', estimatedBytes: 60_000_001 }, '视频文件过大，请自行去 bilibili 观看。详细信息：预计大小略超上传上限 60.0 MB。错误编号：video-015。'],
       [{ id: 'video-016' }, '视频目录准备失败，请稍后再试。详细信息：本次下载的独立暂存目录创建失败。错误编号：video-016。'],
       [{ id: 'video-017' }, '视频目录准备失败，请稍后再试。详细信息：本次下载的独立暂存目录未通过安全校验。错误编号：video-017。'],
       [{ id: 'video-018' }, '视频下载失败，请稍后再试。详细信息：视频下载命令执行失败。错误编号：video-018。'],
       [{ id: 'video-019' }, '视频文件校验失败，请稍后再试。详细信息：下载结果未通过视频缓存路径安全校验。错误编号：video-019。'],
       [{ id: 'video-020' }, '视频文件校验失败，请稍后再试。详细信息：下载结果的文件信息读取失败。错误编号：video-020。'],
-      [{ id: 'video-021', actualBytes: 60_000_001 }, '视频文件过大（60.0 MB），请自行去 bilibili 观看。详细信息：实际大小为60000001字节，上传限制为60000000字节。错误编号：video-021。'],
+      [{ id: 'video-021', actualBytes: 60_000_001 }, '视频文件过大，请自行去 bilibili 观看。详细信息：实际大小略超上传上限 60.0 MB。错误编号：video-021。'],
       [{ id: 'video-022', retcode: 1200 }, '视频发送失败，请稍后再试。详细信息：视频发送请求被消息接口拒绝，返回码为1200。错误编号：video-022。'],
       [{ id: 'video-023' }, '视频发送失败，请稍后再试。详细信息：视频发送接口调用失败。错误编号：video-023。'],
       [{ id: 'video-024', retcode: 1200 }, '缓存视频信息发送失败，请稍后再试。详细信息：缓存视频的封面、标题和链接消息被消息接口拒绝，返回码为1200。错误编号：video-024。'],
@@ -1476,7 +1476,7 @@ async function testSizeGates() {
       run: async () => { runCalled = true },
     })
     check('estimated oversize returns undefined after explicit sends', oversizeResult === undefined, String(oversizeResult))
-    check('estimated oversize sends preview then exact refusal', oversizeSession.sent.length === 2 && oversizeSession.sent[0].includes('Demo Video') && oversizeSession.sent[1] === '视频文件过大（60.0 MB），请自行去 bilibili 观看。详细信息：预计大小为60000001字节，上传限制为60000000字节。错误编号：video-015。', JSON.stringify(oversizeSession.sent))
+    check('estimated oversize sends preview then exact refusal', oversizeSession.sent.length === 2 && oversizeSession.sent[0].includes('Demo Video') && oversizeSession.sent[1] === '视频文件过大，请自行去 bilibili 观看。详细信息：预计大小略超上传上限 60.0 MB。错误编号：video-015。', JSON.stringify(oversizeSession.sent))
     check('estimated oversize does not run downloader', !runCalled)
 
     await plugin.clearVideoRuntimeState()
@@ -1496,7 +1496,7 @@ async function testSizeGates() {
     await plugin.clearVideoRuntimeState()
     const postDownloadSession = makeSession({ guildId: '10003', channelId: '10003' })
     await plugin.downloadAndSend(ctx, postDownloadSession, TEST_URL, TEST_BV, makeDeps(MAX_SIZE - 1, MAX_SIZE + 1))
-    check('actual oversize blocks video upload', postDownloadSession.sent.length === 2 && postDownloadSession.sent[1] === '视频文件过大（60.0 MB），请自行去 bilibili 观看。详细信息：实际大小为60000001字节，上传限制为60000000字节。错误编号：video-021。', JSON.stringify(postDownloadSession.sent))
+    check('actual oversize blocks video upload', postDownloadSession.sent.length === 2 && postDownloadSession.sent[1] === '视频文件过大，请自行去 bilibili 观看。详细信息：实际大小略超上传上限 60.0 MB。错误编号：video-021。', JSON.stringify(postDownloadSession.sent))
     const remainingCacheFiles = fs.readdirSync(path.join(tmpRoot, 'downloads', 'cache'))
     const outputDeleteLogs = ctx.logs.filter(entry => entry.msg.includes('video output delete failed')).map(entry => entry.msg)
     check('actual oversize is deleted and not cached', plugin.getVideoCacheStatus().entries === 0 && remainingCacheFiles.length === 0, JSON.stringify({ status: plugin.getVideoCacheStatus(), remainingCacheFiles, outputDeleteLogs }))

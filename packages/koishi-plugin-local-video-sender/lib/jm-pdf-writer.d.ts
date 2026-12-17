@@ -1,3 +1,7 @@
+export declare const JM_MAX_PDF_BYTES = 500000000;
+export declare class JmPdfSizeError extends Error {
+    constructor(maxBytes: number);
+}
 export interface JmPdfPage {
     data: Buffer;
     width: number;
@@ -11,4 +15,4 @@ export interface JmPdfWriter {
     }>;
     close(): Promise<void>;
 }
-export declare function createJmPdfWriter(filePath: string): Promise<JmPdfWriter>;
+export declare function createJmPdfWriter(filePath: string, maxBytes?: number): Promise<JmPdfWriter>;

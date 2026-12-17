@@ -1,6 +1,5 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.JM_MAX_PAGE_EDGE = void 0;
 exports.getJmStripCount = getJmStripCount;
 exports.descrambleJmRows = descrambleJmRows;
 exports.renderJmPage = renderJmPage;
@@ -11,7 +10,6 @@ exports.renderJmPage = renderJmPage;
  */
 const crypto = require('crypto');
 const sharp = require('sharp');
-exports.JM_MAX_PAGE_EDGE = 3200;
 const JPEG_QUALITY = 82;
 const MIDDLE_SCRAMBLE_ID = 268850;
 const NEW_SCRAMBLE_ID = 421926;
@@ -43,16 +41,13 @@ function descrambleJmRows(source, width, height, channels, strips) {
     }
     return output;
 }
-// 解码为 RGB 像素后按需还原条带，再编码为 JPEG；超大页面等比缩小以限制内存和体积。
+// 解码为 RGB 像素后按需还原条带，再编码为 JPEG，保留原始分辨率。
 async function renderJmPage(source, strips) {
     const { data, info } = await sharp(source, { animated: false }).removeAlpha().toColorspace('srgb').raw().toBuffer({ resolveWithObject: true });
     if (info.channels !== 3)
         throw new Error(`页面像素通道异常：${info.channels}`);
     const restored = descrambleJmRows(data, info.width, info.height, info.channels, strips);
-    let pipeline = sharp(restored, { raw: { width: info.width, height: info.height, channels: info.channels } });
-    if (info.width > exports.JM_MAX_PAGE_EDGE || info.height > exports.JM_MAX_PAGE_EDGE) {
-        pipeline = pipeline.resize({ width: exports.JM_MAX_PAGE_EDGE, height: exports.JM_MAX_PAGE_EDGE, fit: 'inside', withoutEnlargement: true });
-    }
+    const pipeline = sharp(restored, { raw: { width: info.width, height: info.height, channels: info.channels } });
     const encoded = await pipeline.jpeg({ quality: JPEG_QUALITY, chromaSubsampling: '4:2:0' }).toBuffer({ resolveWithObject: true });
     return { data: encoded.data, width: encoded.info.width, height: encoded.info.height };
 }

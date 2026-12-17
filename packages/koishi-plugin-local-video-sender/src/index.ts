@@ -571,20 +571,17 @@ function buildVideoUserError(input: VideoUserErrorInput): VideoUserError {
         stage: 'preview_send_rejected',
         message: `视频信息发送失败，请稍后再试。详细信息：封面、标题和链接消息被消息接口拒绝，返回码为${Math.trunc(input.retcode)}。错误编号：video-012。`,
       }
-    case 'video-015': {
-      const estimatedBytes = Math.max(0, Math.round(safeNumber(input.estimatedBytes)))
-      return {
-        id: input.id,
-        stage: 'estimated_size_limit',
-        message: `视频文件过大（${formatDecimalMb(estimatedBytes)}），请自行去 bilibili 观看。详细信息：预计大小为${estimatedBytes}字节，上传限制为${MAX_SIZE}字节。错误编号：video-015。`,
-      }
-    }
+    case 'video-015':
     case 'video-021': {
-      const actualBytes = Math.max(0, Math.round(safeNumber(input.actualBytes)))
+      const estimated = input.id === 'video-015'
+      const size = formatDecimalMb(estimated ? input.estimatedBytes : input.actualBytes)
+      const limit = formatDecimalMb(MAX_SIZE)
+      // 刚过上限时，两者按一位小数显示会相同，改用文字说明差异。
+      const detail = size === limit ? `略超上传上限 ${limit}` : `为 ${size}，超过上传上限 ${limit}`
       return {
         id: input.id,
-        stage: 'actual_size_limit',
-        message: `视频文件过大（${formatDecimalMb(actualBytes)}），请自行去 bilibili 观看。详细信息：实际大小为${actualBytes}字节，上传限制为${MAX_SIZE}字节。错误编号：video-021。`,
+        stage: estimated ? 'estimated_size_limit' : 'actual_size_limit',
+        message: `视频文件过大，请自行去 bilibili 观看。详细信息：${estimated ? '预计' : '实际'}大小${detail}。错误编号：${input.id}。`,
       }
     }
     case 'video-022':

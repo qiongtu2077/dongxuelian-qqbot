@@ -28,7 +28,7 @@ export interface JmFetchResponse {
   headers: { get(name: string): string | null; getSetCookie?(): string[] }
   text(): Promise<string>
   arrayBuffer(): Promise<ArrayBuffer>
-  body?: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> } } | null
+  body?: import('node:stream/web').ReadableStream<Uint8Array> | null
 }
 
 export interface JmFetchInit {

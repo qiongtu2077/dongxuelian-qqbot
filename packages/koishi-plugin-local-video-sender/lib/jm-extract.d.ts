@@ -15,8 +15,8 @@ export interface JmSessionLike {
     send(message: unknown): Promise<unknown>;
 }
 export interface JmLimits {
-    maxPages: number;
     concurrency: number;
+    maxPdfBytes?: number;
 }
 export interface JmExtractDependencies {
     client?: import('./jm-api-client').JmClient;
@@ -24,7 +24,6 @@ export interface JmExtractDependencies {
 }
 export interface JmExtractPlan {
     pages: number;
-    truncated: boolean;
 }
 export interface JmExtractOptions {
     client: import('./jm-api-client').JmClient;
@@ -37,9 +36,7 @@ export interface JmExtractOptions {
 }
 export interface JmExtractResult {
     pages: number;
-    skipped: number;
     bytes: number;
-    truncated: boolean;
 }
 export declare function resolveJmLimits(): JmLimits;
 export declare function getJmWorkdir(): string;

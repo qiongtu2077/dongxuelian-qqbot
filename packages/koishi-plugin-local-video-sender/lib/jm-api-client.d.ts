@@ -7,7 +7,10 @@ export interface JmClient {
     getAlbum(id: string): Promise<JmAlbumInfo>;
     getChapterImages(chapterId: string): Promise<string[]>;
     getScrambleId(chapterId: string): Promise<string>;
-    downloadImage(chapterId: string, fileName: string, signal?: AbortSignal): Promise<Buffer>;
+    downloadImage(chapterId: string, fileName: string, signal?: AbortSignal, target?: {
+        filePath: string;
+        attempt: number;
+    }): Promise<Buffer | string>;
 }
 export interface JmClientOptions {
     fetchImpl?: JmFetch;

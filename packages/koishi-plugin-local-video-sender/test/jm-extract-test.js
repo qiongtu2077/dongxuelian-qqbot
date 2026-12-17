@@ -58,13 +58,9 @@ function makeResponse(status, body, headers = {}) {
   }
 }
 
+// 真实响应流覆盖原图落盘和重试时覆盖临时文件的路径。
 function makeImageResponse(bytes, contentType = 'image/webp') {
-  return {
-    status: 200,
-    headers: { get: name => name === 'content-type' ? contentType : null, getSetCookie: () => [] },
-    text: async () => '',
-    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  }
+  return new Response(bytes, { headers: { 'content-type': contentType } })
 }
 
 // 构造记录请求的禁漫接口替身，可指定返回残缺章节的域名。
@@ -216,9 +212,14 @@ async function testPageImage() {
   check('scrambled input alone has wrong order', ![10, 30, 50].every(y => near(sample(direct, y), sample(cleanPage, y))))
   const grey = await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 128, g: 128, b: 128 } } }).greyscale().png().toBuffer()
   const greyPage = await pageImage.renderJmPage(grey, 0)
+  const tall = await sharp({ create: { width: 8, height: 3300, channels: 3, background: '#123456' } }).png().toBuffer()
+  check('large page retains original dimensions', (await pageImage.renderJmPage(tall, 0)).height === 3300)
   check('grayscale page renders as RGB JPEG', greyPage.width === 20 && greyPage.height === 20 && (await sharp(greyPage.data).metadata()).channels === 3)
 }
 
+// --- 整份文件的大小边界 --- //
+
+// 核对 PDF 页对象、实际字节数和收尾结构的大小限制。
 async function testPdfWriter(tmpRoot) {
   section('pdf writer')
   const pdfPath = path.join(tmpRoot, 'test.pdf')
@@ -251,9 +252,27 @@ async function testPdfWriter(tmpRoot) {
   await empty.close()
   await empty.close()
   check('empty writer rejects finish and tolerates close', true)
+  check('production PDF limit is 500 MB', pdfWriter.JM_MAX_PDF_BYTES === 500_000_000
+    && jmExtract.describeJmError(new pdfWriter.JmPdfSizeError(pdfWriter.JM_MAX_PDF_BYTES)).includes('500 MB'))
+  // 使用同一份 PDF 的真实长度缩小边界，验证刚好写满和仅尾部多一字节。
+  for (const cap of [summary.bytes, summary.bytes - 1]) {
+    const dest = path.join(tmpRoot, `boundary-${cap}.pdf`)
+    const bounded = await pdfWriter.createJmPdfWriter(dest, cap)
+    for (const page of pages) await bounded.addPage({ data: page.data, width: page.info.width, height: page.info.height })
+    if (cap === summary.bytes) {
+      check('PDF exactly at limit succeeds', (await bounded.finish()).bytes === cap)
+    } else {
+      await assert.rejects(bounded.finish(), pdfWriter.JmPdfSizeError)
+      await bounded.close()
+      check('PDF trailer cannot exceed limit by one byte', fs.statSync(dest).size <= cap)
+    }
+  }
 }
 
-async function testApiClient() {
+// --- 接口与整本提取 --- //
+
+// 校验接口解析、图床响应、域名切换与取消。
+async function testApiClient(tmpRoot) {
   section('api client')
   const album = { id: '123456', name: ' 测试本子 ', series_id: '123456', series: [{ id: '123456', sort: '2' }, { id: '123457', sort: '1' }, { id: '123457', sort: '1' }] }
   const api = createFakeApi({ albums: { 123456: album }, chapters: { 123456: ['00001.webp'], 123457: ['00001.webp', '00002.webp'] }, imageBytes: Buffer.from('imgdata') })
@@ -276,6 +295,18 @@ async function testApiClient() {
   check('scramble id parsed', scrambleId === '220980')
   const bytes = await client.downloadImage('123457', '00001.webp')
   check('image downloaded from setting host first', bytes.toString() === 'imgdata' && api.requests.filter(item => item.pathname === '/media/photos/123457/00001.webp').some(item => item.host === 'img.test'))
+  // 流式读取超过旧单图上限的原图，复用同一块内存生成模拟数据。
+  const chunk = Buffer.alloc(1024 * 1024)
+  const large = apiClient.createJmClient({ apiDomains: ['a.test'], fetchImpl: async (url, init) => {
+    if (new URL(url).pathname === '/setting') return api.fetchImpl(url, init)
+    let remaining = 31
+    return new Response(new ReadableStream({
+      pull(controller) { if (remaining-- > 0) controller.enqueue(chunk); else controller.close() },
+    }), { headers: { 'content-type': 'image/webp' } })
+  } })
+  const filePath = path.join(tmpRoot, 'large.img')
+  await large.downloadImage('123457', 'large.webp', undefined, { filePath, attempt: 0 })
+  check('original over 30 MiB streams to disk', fs.statSync(filePath).size === 31 * chunk.length)
   await assert.rejects(client.downloadImage('123457', '../secret'), /图片文件名无效/)
   await assert.rejects(client.getAlbum('12'), /编号格式无效/)
   check('invalid ids rejected before any request', true)
@@ -288,6 +319,9 @@ async function testApiClient() {
   const allIncomplete = createFakeApi({ chapters: { 123456: ['00001.webp'] }, incompleteHosts: ['a.test', 'b.test', 'c.test'] })
   await assert.rejects(apiClient.createJmClient({ fetchImpl: allIncomplete.fetchImpl, apiDomains: ['a.test', 'b.test', 'c.test'], sleep: async () => {} }).getChapterImages('123456'), error => error.code === 'invalid')
   check('incomplete data on every domain fails', true)
+  const invalidPage = createFakeApi({ chapters: { 123456: ['00001.webp', '../invalid', '00003.webp'] } })
+  await assert.rejects(apiClient.createJmClient({ fetchImpl: invalidPage.fetchImpl, apiDomains: ['a.test'] }).getChapterImages('123456'), error => error.code === 'invalid')
+  check('invalid page names cannot silently shorten a chapter', true)
 
   const missing = createFakeApi({})
   const missingClient = apiClient.createJmClient({ fetchImpl: missing.fetchImpl, apiDomains: ['a.test', 'b.test'], sleep: async () => {} })
@@ -329,6 +363,7 @@ function createRecordingClient(album, chapters, options = {}) {
   }
 }
 
+// 验证整本页序、失败重试和中止行为。
 async function testExtract(tmpRoot) {
   section('extract orchestration')
   const logger = makeLogger()
@@ -338,29 +373,27 @@ async function testExtract(tmpRoot) {
   const plans = []
   const run = (client, limits, id = '100000') => jmExtract.extractJmToPdf({ client, id, pdfPath: path.join(tmpRoot, `extract-${id}-${plans.length}.pdf`), limits, signal: new AbortController().signal, logger, onPlan: plan => plans.push(plan) })
   const client = createRecordingClient(album, chapters, { bytes: image })
-  const result = await run(client, { maxPages: 10, concurrency: 2 })
-  check('whole album extracted in chapter order', result.pages === 4 && result.skipped === 0 && !result.truncated)
+  const result = await run(client, { concurrency: 2 })
+  check('whole album extracted in chapter order', result.pages === 4)
   check('images requested in page order', JSON.stringify(client.calls.filter(call => call[0] === 'image').map(call => `${call[1]}/${call[2]}`)) === JSON.stringify(['100001/00001.webp', '100001/00002.webp', '100002/00001.webp', '100002/00002.webp']))
   check('scramble id fetched once', client.calls.filter(call => call[0] === 'scramble').length === 1)
-  check('plan reported before download', plans.length === 1 && plans[0].pages === 4 && plans[0].truncated === false)
+  check('plan reported before download', plans.length === 1 && plans[0].pages === 4)
 
   const chapterClient = createRecordingClient({ id: '100002', name: '章节', seriesId: '100000', chapters: [{ id: '100002', sort: 2 }] }, chapters, { bytes: image })
-  const chapterResult = await run(chapterClient, { maxPages: 10, concurrency: 2 }, '100002')
+  const chapterResult = await run(chapterClient, { concurrency: 2 }, '100002')
   check('chapter id extracts only that chapter', chapterResult.pages === 2 && JSON.stringify(chapterClient.calls.filter(call => call[0] === 'chapter')) === JSON.stringify([['chapter', '100002']]))
 
-  const truncatedClient = createRecordingClient(album, chapters, { bytes: image })
-  const truncated = await run(truncatedClient, { maxPages: 3, concurrency: 2 })
-  check('page limit truncates output', truncated.pages === 3 && truncated.truncated === true && plans[plans.length - 1].truncated === true && truncatedClient.calls.filter(call => call[0] === 'chapter').length === 2 && truncatedClient.calls.filter(call => call[0] === 'image').length === 3)
-
-  const many = { 100001: Array.from({ length: 10 }, (_, index) => `${String(index + 1).padStart(5, '0')}.webp`) }
+  const many = { 100001: Array.from({ length: 301 }, (_, index) => `${String(index + 1).padStart(5, '0')}.webp`) }
   const single = { id: '100000', name: '本子', seriesId: '100000', chapters: [{ id: '100001', sort: 1 }] }
-  const tolerant = await run(createRecordingClient(single, many, { bytes: image, failFiles: ['00002.webp', '00005.webp'] }), { maxPages: 10, concurrency: 3 })
-  check('few failed pages are skipped', tolerant.pages === 8 && tolerant.skipped === 2 && logger.logs.some(entry => entry.level === 'warn' && /jm page failed/.test(entry.text)))
-  await assert.rejects(run(createRecordingClient(single, many, { bytes: image, failFiles: ['00002.webp', '00005.webp', '00008.webp'] }), { maxPages: 10, concurrency: 3 }), /过多页面下载失败/)
-  check('too many failed pages abort the job', true)
-  await assert.rejects(run(createRecordingClient(single, { 100001: [] }, { bytes: image }), { maxPages: 10, concurrency: 2 }), error => error.code === 'not-found')
+  const limits = { concurrency: 3 }
+  const full = await run(createRecordingClient(single, many, { bytes: image }), limits)
+  check('all 301 pages are included', full.pages === 301 && plans.at(-1).pages === 301)
+  const broken = createRecordingClient(single, many, { bytes: image, failFiles: ['00002.webp'] })
+  await assert.rejects(run(broken, limits), /第 2 页重试 3 次/)
+  check('failed page gets four attempts total and stops later batches',
+    broken.calls.filter(call => call[2] === '00002.webp').length === 4 && !broken.calls.some(call => call[2] === '00004.webp'))
+  await assert.rejects(run(createRecordingClient(single, { 100001: [] }, { bytes: image }), limits), error => error.code === 'not-found')
   check('album without pages is not found', true)
-  const limits = { maxPages: 10, concurrency: 2 }
   const aborted = new AbortController()
   aborted.abort()
   await assert.rejects(jmExtract.extractJmToPdf({ client, id: '100000', pdfPath: path.join(tmpRoot, 'aborted.pdf'), limits, signal: aborted.signal, logger }), /abort/)
@@ -368,13 +401,14 @@ async function testExtract(tmpRoot) {
   check('error hints hide internals', jmExtract.describeJmError(new apiClient.JmApiError('not-found', 'x')).includes('未找到') && jmExtract.describeJmError(new apiClient.JmApiError('blocked', 'secret')).includes('拒绝') && !jmExtract.describeJmError(new Error('secret token')).includes('secret') && jmExtract.describeJmError(new Error('x'), aborted.signal).includes('超时') && jmExtract.describeJmError({ code: 'PARTICIPATION_DISABLED' }).includes('私聊总开关'))
 }
 
+// 验证私聊入口仅发送完整且未超限的文件，并在任务结束后清理目录。
 async function testHandler(tmpRoot) {
   section('private chat handler')
   const album = { id: '1495881', name: '章节', series_id: '477089', series: [{ id: '477089', sort: '1' }, { id: '1495881', sort: '140' }] }
   const chapters = { 1495881: ['00001.webp', '00002.webp', '00003.webp'] }
   const image = await sharp({ create: { width: 16, height: 24, channels: 3, background: '#445566' } }).webp().toBuffer()
   const api = createFakeApi({ albums: { 1495881: album }, chapters, imageBytes: image })
-  const deps = { client: apiClient.createJmClient({ fetchImpl: api.fetchImpl, apiDomains: ['a.test'], imageDomains: ['img.test'], sleep: async () => {} }), limits: { maxPages: 10, concurrency: 2 } }
+  const deps = { client: apiClient.createJmClient({ fetchImpl: api.fetchImpl, apiDomains: ['a.test'], imageDomains: ['img.test'], sleep: async () => {} }), limits: { concurrency: 2 } }
   const logger = makeLogger()
   const ctx = { logger: () => logger }
   // 触发账号完全来自控制台名单，测试前先把两个测试账号写入名单。
@@ -395,6 +429,38 @@ async function testHandler(tmpRoot) {
   check('pdf sent as file element', !!file && file.type === 'file' && file.attrs.title === 'JM1495881.pdf' && fs.existsSync(pdfPath) === false)
   check('file existed when sent and job reported', JSON.stringify(fileStateAtSend) === '[true]' && nextCalls === 0 && logger.logs.some(entry => entry.level === 'info' && /pages=3/.test(entry.text)))
   check('job directory removed after send', fs.readdirSync(process.env.JM_WORKDIR).length === 0)
+
+  // 第 2 页先遇到网络错误和损坏图片，直到最后一次重试才成功。
+  for (const recover of [true, false]) {
+    const hosts = []
+    const client = apiClient.createJmClient({
+      apiDomains: ['a.test'], imageDomains: ['b.test', 'c.test', 'd.test', 'e.test'],
+      // 记录每次实际请求的图床，防止单页重试与客户端重试叠加。
+      async fetchImpl(url, init) {
+        const parsed = new URL(url)
+        if (!parsed.pathname.endsWith('/00002.webp')) return api.fetchImpl(url, init)
+        hosts.push(parsed.host)
+        if (hosts.length === 1) throw new Error('network down')
+        return makeImageResponse(recover && hosts.length === 4 ? image : Buffer.from('corrupt'))
+      },
+    })
+    const retry = makeSession({ content: 'jm1495881' })
+    const previousFirstPage = api.requests.filter(r => r.pathname.endsWith('/00001.webp')).length
+    await jmExtract.handleJmExtractInput(ctx, retry, () => 'passed', { ...deps, client })
+    check('retry rotates hosts exactly three times without redownloading successful pages',
+      hosts.join(',') === 'img.test,b.test,c.test,d.test'
+        && api.requests.filter(r => r.pathname.endsWith('/00001.webp')).length === previousFirstPage + 1)
+    if (recover) check('last retry succeeds and sends PDF', retry.sent[1]?.type === 'file')
+    else check('missing page rejects the entire file and reports its number',
+      retry.sent.length === 2 && String(retry.sent[1]).includes('第 2 页重试 3 次') && !fs.readdirSync(process.env.JM_WORKDIR).length)
+  }
+  const oversized = makeSession({ content: 'jm1495881' })
+  const before = api.requests.filter(item => item.pathname.startsWith('/media/')).length
+  await jmExtract.handleJmExtractInput(ctx, oversized, () => 'passed', { ...deps, limits: { concurrency: 1, maxPdfBytes: 200 } })
+  check('oversize stops after one page without sending or retrying, then clears workspace',
+    oversized.sent.length === 2 && String(oversized.sent[1]).includes('PDF 大小超过')
+      && api.requests.filter(item => item.pathname.startsWith('/media/')).length === before + 1
+      && !fs.readdirSync(process.env.JM_WORKDIR).length)
 
   for (const [label, override] of [
     ['group chat', { isDirect: false, guildId: '10001', channelId: '10001' }],
@@ -503,16 +569,14 @@ async function main() {
     await testTriggerAndAllowlist(tmpRoot)
     await testPageImage()
     await testPdfWriter(tmpRoot)
-    await testApiClient()
+    await testApiClient(tmpRoot)
     await testExtract(tmpRoot)
     await testHandler(tmpRoot)
     await testPluginWiring()
-    process.env.JM_MAX_PAGES = '4000'
+    process.env.JM_MAX_PAGES = '1'
     process.env.JM_IMAGE_CONCURRENCY = '99'
     const limits = jmExtract.resolveJmLimits()
-    check('out of range limits fall back to defaults', limits.maxPages === 300 && limits.concurrency === 6, JSON.stringify(limits))
-    process.env.JM_MAX_PAGES = '50'
-    check('page limit override honoured', jmExtract.resolveJmLimits().maxPages === 50)
+    check('legacy page limit ignored and concurrency still bounded', !('maxPages' in limits) && limits.concurrency === 6, JSON.stringify(limits))
     console.log(`\n=== jm-extract summary ===`)
     console.log(`passed: ${passed}, failed: ${failed}`)
     if (failed) process.exitCode = 1
