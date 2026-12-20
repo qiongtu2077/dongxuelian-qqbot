@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DATA_DIR, MAINTENANCE_FILE } = require('../core/constants');
+const runtime_1 = require("../diagnostics/message-trace/runtime");
 const { readLockMeta } = require('../resource-gate/gate');
 const { ensureDir, nowIso, readJsonFile, removePath, writeJsonAtomic } = require('../resource-common/files');
 const { readResourceActivityLease } = require('./resource-activity-lease');
@@ -192,6 +193,12 @@ function readResourceSnapshot() {
     };
     if (buildSnapshotStableKey(previous) !== buildSnapshotStableKey(snapshot)) {
         writeJsonAtomic(SCHEDULER_STATE_FILE, snapshot);
+        if (previous?.resourceState !== resourceState) {
+            if (resourceState === 'red')
+                (0, runtime_1.recordRuntime)('resource.critical', 'memory');
+            else if (previous?.resourceState === 'red')
+                (0, runtime_1.recordRuntime)('resource.available', 'memory');
+        }
     }
     return snapshot;
 }

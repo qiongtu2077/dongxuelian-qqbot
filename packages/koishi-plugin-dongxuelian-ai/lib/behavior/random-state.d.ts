@@ -1,5 +1,6 @@
 interface PendingRandomEntry {
     timer?: NodeJS.Timeout;
+    endTrace?: (reason: string) => void;
     [key: string]: unknown;
 }
 interface RandomSendContext {

@@ -8,6 +8,8 @@ const { json, collectBody, getErrorMessage } = utils;
 const protocol_runtime_1 = require("../protocol-runtime");
 const snowluma_client_1 = require("../snowluma-client");
 const sl_desktop_1 = require("../sl-desktop");
+const management_runtime_1 = require("koishi-plugin-dongxuelian-ai/lib/public/management-runtime");
+const { recordRuntime } = (0, management_runtime_1.loadManagementModule)('diagnostics.runtimeEvents');
 /** 将异步 API 失败映射为可见响应，禁止吞掉启动或登录失败。 */
 function respond(res, operation) {
     operation().then(result => json(res, { ok: true, ...result }))
@@ -27,7 +29,11 @@ function postSwitch(req, res) {
             if (provider !== 'napcat' && provider !== 'sl')
                 throw new Error('协议只能是 napcat 或 sl');
             (0, snowluma_client_1.clearSlSession)();
-            const status = await (0, protocol_runtime_1.switchProtocol)(provider);
+            const status = await (0, protocol_runtime_1.switchProtocol)(provider).catch(error => {
+                recordRuntime('protocol.switch_failed', provider);
+                throw error;
+            });
+            recordRuntime('protocol.switched', provider);
             return { status, message: `${provider === 'sl' ? 'SnowLuma' : 'NapCat'} 已启动，另一协议已停止；请完成登录` };
         });
     });

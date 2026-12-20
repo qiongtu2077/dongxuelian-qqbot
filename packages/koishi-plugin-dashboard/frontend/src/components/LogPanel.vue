@@ -3,7 +3,7 @@
     <div class="card log-toolbar">
       <div class="toolbar-head">
         <div>
-          <h2>日志中心</h2>
+          <h2>原始日志</h2>
           <div class="meta">{{ entries.length }} / {{ total }} 行<span v-if="refreshing" class="meta-dot">刷新中</span></div>
         </div>
         <div class="toolbar-actions">
@@ -121,10 +121,15 @@ export default {
       { id: 'D', label: '调试' },
     ]
     let timer: ReturnType<typeof setTimeout> | null = null
-    let logsLoading = false
+    let active = false
+    let current: AbortController | undefined
+    let configRead: AbortController | undefined
 
     async function loadConfig() {
-      const res = await fetchLoggingConfig()
+      configRead?.abort()
+      const request = configRead = new AbortController()
+      const res = await fetchLoggingConfig(request.signal)
+      if (request.signal.aborted || savingDebug.value) return
       const data = asRecord(res.data)
       const config = asRecord(data.config)
       if (res.ok && data.config) debugEnabled.value = !!config.enabled
@@ -153,8 +158,9 @@ export default {
     }
 
     async function loadLogs(options: LoadLogsOptions = {}) {
-      if (logsLoading) return
-      logsLoading = true
+      if (!active || document.hidden || (current && !options.reset)) return
+      current?.abort()
+      const request = current = new AbortController()
       const reset = !!options.reset
       const incremental = !reset && loaded.value && lastFilterKey.value
       loading.value = reset || !loaded.value
@@ -168,8 +174,10 @@ export default {
           errorsOnly: errorsOnly.value ? 1 : '',
           since: incremental ? lastId.value : '',
           filterKey: incremental ? lastFilterKey.value : '',
-        })
+        }, request.signal)
+        if (request.signal.aborted) return
         if (res.ok) {
+          if (message.value?.type === 'err') message.value = null
           const data = asRecord(res.data)
           const nextEntries = normalizeEntries(data.entries)
           const newEntries = normalizeEntries(data.newEntries)
@@ -195,9 +203,11 @@ export default {
           message.value = { type: 'err', text: messageFromData(res.data, '日志读取失败') }
         }
       } finally {
-        logsLoading = false
-        loading.value = false
-        refreshing.value = false
+        if (current === request) {
+          current = undefined
+          loading.value = false
+          refreshing.value = false
+        }
       }
     }
 
@@ -223,10 +233,12 @@ export default {
     async function saveDebugToggle() {
       if (savingDebug.value) return
       savingDebug.value = true
+      configRead?.abort()
       const desired = !!debugEnabled.value
       const doSave = async () => {
         const res = await saveLoggingConfig({ enabled: desired })
         if (res.code === 'ADMIN_REQUIRED') {
+          debugEnabled.value = !desired
           if (showAdminDialog) showAdminDialog('修改调试日志开关需要管理员密码', doSave)
           return
         }
@@ -255,20 +267,43 @@ export default {
 
     function startTimer() {
       stopTimer()
+      if (!active || document.hidden || !autoRefresh.value) return
       timer = setTimeout(async () => {
-        if (autoRefresh.value) {
-          await loadLogs()
-          startTimer()
-        }
+        await loadLogs()
+        startTimer()
       }, refreshDelay.value)
     }
     function stopTimer() { if (timer) clearTimeout(timer); timer = null }
-
-    watch(autoRefresh, enabled => { if (enabled) { loadLogs(); startTimer() } else stopTimer() })
-    onMounted(() => { loadConfig(); loadLogs({ reset: true }); startTimer(); scrollLogsToBottom() })
-    onActivated(() => { startTimer(); scrollLogsToBottom() })
-    onDeactivated(stopTimer)
-    onUnmounted(stopTimer)
+    function suspend() {
+      stopTimer()
+      current?.abort()
+      configRead?.abort()
+      current = undefined
+      loading.value = refreshing.value = false
+    }
+    function visibility() {
+      if (document.hidden) return suspend()
+      void loadConfig()
+      if (!loaded.value || autoRefresh.value) void loadLogs({reset:!loaded.value})
+      startTimer()
+      scrollLogsToBottom()
+    }
+    function activate() {
+      if (active) return
+      active = true
+      document.addEventListener('visibilitychange', visibility)
+      visibility()
+    }
+    function deactivate() {
+      active = false
+      document.removeEventListener('visibilitychange', visibility)
+      suspend()
+    }
+    watch(autoRefresh, enabled => { if (enabled) { void loadLogs(); startTimer() } else stopTimer() })
+    onMounted(activate)
+    onActivated(activate)
+    onDeactivated(deactivate)
+    onUnmounted(deactivate)
 
     return { entries, total, loading, refreshing, message, limit, limits, limitOptions, moduleFilter, moduleOptions, query, errorsOnly, autoRefresh, debugEnabled, levels, levelOptions, logListRef, loadLogs, resetAndLoadLogs, toggleLevel, saveDebugToggle, copyResults }
   }

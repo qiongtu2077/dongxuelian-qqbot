@@ -7,6 +7,7 @@
  */
 const { TTS_TEMP_DIR } = require('../../core/constants');
 const chat_turn_budget_1 = require("../../lifecycle/chat-turn-budget");
+const send_1 = require("../../diagnostics/message-trace/send");
 const { resolveCapabilityRuntimeSteps } = require('../../core/ai-capability-config');
 const { notifyCapabilityStepFailure } = require('../../core/capability-failure-notifier');
 const { ModelRequestError, assertModelResponseOk, buildModelFailureNotice, getFailedModelUsage, createDiagnosticRequestId, recordModelDiagnostic } = require('../../core/request-diagnostics');
@@ -403,7 +404,7 @@ async function sendVoiceMessage(session, audioBuf, options = {}) {
         if (options.diagnostics && typeof options.diagnostics === 'object') {
             options.diagnostics.lastSend = { method: 'file', mimeType, bytes: audioBuf.length, file: path.basename(tempFile) };
         }
-        const receipt = await (0, chat_turn_budget_1.sendWithChatTurn)(() => session.send(h.audio(src)));
+        const receipt = await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => session.send(h.audio(src)), options.traceKind || 'reply'));
         // 只保存平台返回的消息 ID，避免把音频段或媒体地址写入诊断。
         if (options.diagnostics?.lastSend) {
             options.diagnostics.lastSend.messageIds = Array.isArray(receipt) ? receipt.filter(id => typeof id === 'string') : [];

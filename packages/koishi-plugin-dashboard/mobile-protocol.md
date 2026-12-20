@@ -1,0 +1,46 @@
+# 莲莲控制台设备协议 1
+
+本契约供安卓客户端和受信控制台共用。所有路径以 `/dashboard/api/mobile/` 为前缀。请求体使用 UTF-8 JSON。配对码、迁移凭据、签名和令牌只在指定通道内传送，不写网址、日志、分析事件或剪贴板历史。首次核对使用本机或受信通道提供的完整服务器证书 SHA-256 指纹，表示为 64 个小写十六进制字符。不得在核对前提交凭据。换证停连复核，换实例须重新配对。
+
+## 签名和标识
+
+- `publicKey` 是规范 DER SubjectPublicKeyInfo 的标准 Base64，保留所需填充，不换行。设备编号 `deviceId` 是这段 **Base64 文本** 的 SHA-256 小写十六进制。设备名不参与身份判断。
+- 手机用系统密钥库签名。普通设备支持 P-256 的 SHA256withECDSA（DER 签名）及 RSA-2048、3072 或 4096 的 SHA256withRSA。旧手机使用原 RSA-2048 密钥。对下表中数组进行紧凑 JSON 编码，保持顺序、数字类型和字符串原值，不转义斜杠，签署 UTF-8 字节。签名字段 `signature` 用标准 Base64 表示裸签名，不包含 SSH 封装。
+- 服务端时间和截止时间均为 Unix 毫秒整数。签名中的截止时间严格使用服务端返回值。客户端收到非预期版本、实例、地址或指纹时停止操作。
+
+| 用途 | 签名数组，未加引号的名称指对应字段值 |
+|---|---|
+| 配对 | `[1,"lianboard","pair",instanceId,pairingId,expiresAt,fingerprint,deviceId,code]` |
+| 登录 | `[1,"lianboard","login",instanceId,deviceId,id,nonce,expiresAt,fingerprint]` |
+| 旧设备证明 | `[1,"lianboard","migration",instanceId,deviceId,id,nonce,expiresAt,fingerprint,address]` |
+| 迁移兑换 | `[1,"lianboard","migrate",instanceId,pairingId,expiresAt,fingerprint,deviceId,code]` |
+
+## 配对、恢复与撤销
+
+1. 受信页面 `POST pairings` 提交 `address` 和可选的 `name`，需要管理员权限。读取返回的 `pairing`。扫码和粘贴使用同一份对象。手输可通过 `GET info` 获得实例、协议与指纹，仍需独立核对。配对信息含 `protocol, minClientProtocol, instanceId, name, address, fingerprint, validTo, pairingId, code, expiresAt`。需保留精确截止时间，不能使用界面本地化字符串签名。
+   手动输入只需地址和一次性码。先取得 `GET info` 并核对证书，随后向 `POST pairing-info` 发送 `protocol, instanceId, fingerprint, confirmFingerprint: true, code`。响应提供 `pairingId, expiresAt` 及服务器身份，不回显一次性码，也不消费配对资格。仅普通有效待用码可查询，此接口与配对共享失败锁定。
+2. 通过 HTTPS 向 `POST pair` 发送 `protocol, instanceId, fingerprint, confirmFingerprint: true, pairingId, code, publicKey, signature`，可附加 `name, version`。普通配对码有效十分钟。返回 `deviceId, instanceId, protocol, token, expiresAt`。签名不通过、过期、已取消、设备超限或实例不符时不签发会话。
+3. `recover: true` 仅证明同一设备已登记，不含会话。用 `POST challenge` 提交 `instanceId, deviceId`，核实响应中实例、设备、用途、指纹及截止时间。向 `POST authenticate` 发送 `instanceId, deviceId, challengeId, signature` 和可选的 `version`，其中 `challengeId` 取前一步的 `id`。一分钟内只能使用一次，重启后重新申请。
+4. 使用 `Authorization: Bearer <token>`。设备会话有效一天，同一设备重新登录后旧会话失效。管理员复核最长十五分钟，改密或重置后须重新复核。设备可直接 `POST unbind` 提交空对象，成功后清除本机资料、缓存及提醒。其他设备的撤销只允许管理员执行。五分钟内失败十次锁定来源十五分钟。
+
+## 已绑定旧设备的迁移
+
+1. 服务端默认关闭迁移，显式配置见根目录部署教程第 7 节。旧客户端在专用 SSH 入口使用原有受信来源配置的 Host 和 Origin。普通回环、代理及公网入口均不能签发迁移资格。
+2. 旧通道 `POST migration/challenge` 提交 `publicKey`，返回 `id, nonce, expiresAt, purpose, deviceId, instanceId, fingerprint, address` 等字段。旧授权必须唯一匹配当前绑定名额、强制命令及同一公钥。待用配对身份不具备资格。
+3. 核对地址和完整指纹，旧通道 `POST migration/authorize` 提交 `challengeId, publicKey, fingerprint, confirmFingerprint: true, signature`。挑战有效一分钟且单次消费。成功取得带 `purpose: "migrate"` 的两分钟资格，字段同配对信息。相同设备新资格替换之前未用的资格。
+4. 再次核对实际证书后向 HTTPS `POST migrate` 提交与普通配对相同的字段，使用迁移兑换签名数组。服务端重新读取原授权、核对服务器身份并在同一注册表事务中登记。普通配对码与迁移资格不可混用。未确认新连接前保留原登录，不自动删改旧授权。
+5. 回包丢失按上文同密钥重新登录。若旧手机已登记或被撤销，不签发新的迁移资格。切换另一部手机应独立走完流程，不能复用第一部的凭据。私人过渡包在第七阶段实现。
+
+## 运行边界
+
+- 受信来源可查看设备。签发或取消配对、撤销他机、调整设备上限及修改追踪配置要求复核。普通受信网页提交管理员密码后使用管理令牌，手机复核仅提升本会话权限。本机部署器沿用原有本地模式。
+- 第一次生成身份前设置 `DASHBOARD_MOBILE_PUBLIC_ORIGIN`。首次签发将该地址的主机加入证书备用名称。已有证书不会随地址变更自动重签。使用标准主机名校验的客户端仅能访问证书覆盖的地址，地址与指纹都要核对。
+- 在途挑战仅在当前进程内有效。持久化目录为 `DONGXUELIAN_AI_DATA_DIR/lianboard-devices/`，证书私钥、注册表、待用凭据摘要均不随发布包、备份或回滚覆盖。
+- 正常签名核对和持久化失败应分别提示。遇到锁定请等待，遇到文件损坏或服务错误保留原资料交由维护者处理，不自动重新生成密钥。
+- 本地复测使用仓库根目录的 `npm run test:mobile`。测试数据全部临时生成，不需真实服务器、手机或管理员口令。
+
+## 可选的独立验证
+
+- 二维码复核使用单独的本地测试工具。将 `jsqr@1.4.0` 安装在临时目录，把该目录的 `node_modules` 加入本次进程的 `NODE_PATH`，运行 `node scripts/dashboard-mobile-smoke.js --decode-qr`。检查桌面、窄屏两个实际渲染结果与模拟剪贴板的完整内容一致。不会调用外部二维码服务，客户端不依赖解码工具。
+- 安卓协议探针需要已授权并连上调试桥的本机模拟器。设置 `LIAN_TEST_ADB` 为调试桥路径，`LIAN_TEST_SERIAL` 为该实例的 `127.0.0.1:端口`，`JAVA_HOME` 为 JDK 17 目录，`LIAN_TEST_ANDROID_JAR` 和 `LIAN_TEST_D8_JAR` 为安卓平台及编译器的 jar 路径。执行 `node packages/koishi-plugin-dashboard/test/android/mobile-probe.js`。探针只操作本次随机映射、临时字节码与隔离目录。
+- 这项测试在 Android 运行时使用临时 P-256 密钥，检查错误指纹拒绝、正确配对、响应丢失、重新签名登录、重放、权限、提醒和解绑。真实手机的摄像头扫描、硬件密钥持久化、移动数据可达性及过渡安装包仍需分别实测。

@@ -8,6 +8,7 @@
  */
 const path = require('path')
 import { ChatTurnBudget, currentChatTurn, assertChatTurnActive, runWithChatTurn } from './lifecycle/chat-turn-budget'
+import { traceEvent } from './diagnostics/message-trace/context'
 const {
   TEST_MODE_FILE, HOSTILE_MODE_FILE,
   REQUEST_TIMEOUT,
@@ -653,6 +654,13 @@ async function prepareChatIdentityStage(session: ChatSessionLike, userText: stri
   }
 }
 
+// 只有直接返回的读取失败提示才标为通知；包含真实回答的部分材料说明沿用正常回复。
+function mediaFailureNotice(options: ChatRunOptions, notice: string): string {
+  if (options.meta) options.meta.traceKind = 'notice'
+  traceEvent('reply.notice', { reason: 'media_failed' })
+  return notice
+}
+
 // 为当前聊天轮次取得图片所有权，并在任何成功、失败或提前返回路径释放。
 async function executeChatModelStage(input: ExecuteChatModelStageOptions): Promise<ChatResult> {
   if (input.options.isImageReplyFresh && !input.options.isImageReplyFresh()) return ''
@@ -664,11 +672,13 @@ async function executeChatModelStage(input: ExecuteChatModelStageOptions): Promi
       const proof = await readExplicitImageEvidence(targets, input.cleanInput, { canContinue: input.options.isImageReplyFresh, signal: input.options.signal, turn: currentChatTurn() })
       assertChatTurnActive()
       if (input.options.isImageReplyFresh?.() === false) return ''
-      if (proof.results.some(item => item.state === 'cancelled') || Date.now() >= proof.deadline) return proof.notice || '本轮图片读取已结束，但未在截止时间内完成回答。'
+      if (proof.results.some(item => item.state === 'cancelled') || Date.now() >= proof.deadline) {
+        return mediaFailureNotice(input.options, proof.notice || '本轮图片读取已结束，但未在截止时间内完成回答。')
+      }
       // 转发里的原图读齐后，才能把正文和图片当作同一份材料回答。
       const forwardImages = proof.results.filter(item => item.target.aliases.some(alias => alias.group === 'forwarded'))
       if (forwardImages.some(item => item.state !== 'read' && item.state !== 'reused')) {
-        return proof.notice || '这份消息记录里的图片没读全，请稍后再问。'
+        return mediaFailureNotice(input.options, proof.notice || '这份消息记录里的图片没读全，请稍后再问。')
       }
       const imageFocus = forwardImages.length
         ? '解释这份消息记录时，同时依据转发正文和图片里与问题有关的内容，并说明它们之间的联系。'
@@ -695,8 +705,8 @@ async function executeChatModelStage(input: ExecuteChatModelStageOptions): Promi
     }
   }
   const imageTurn = await prepareImageTurn(input.session, { question: input.cleanInput, randomTriggered: input.isRandomTriggered })
-  if (imageTurn.status === 'pending') return '这张图片正在处理中，请稍后再问。'
-  if (imageTurn.status === 'unavailable') return '这张图片已过期或无法定位，请重新发送需要查看的图片。'
+  if (imageTurn.status === 'pending') return mediaFailureNotice(input.options, '这张图片正在处理中，请稍后再问。')
+  if (imageTurn.status === 'unavailable') return mediaFailureNotice(input.options, '这张图片已过期或无法定位，请重新发送需要查看的图片。')
   if (imageTurn.status === 'reused') input.messages.push({ role: 'system', content: `[选定图片已有客观摘要] ${imageTurn.analysis}。仅依据已知事实回答；需要摘要之外的小字、完整文字或细节时使用 analyze_historical_image 并设置 force=true。` })
   try {
     return await executeOwnedChatModelStage(input, imageTurn)
@@ -771,7 +781,7 @@ async function executeOwnedChatModelStage(input: ExecuteChatModelStageOptions, i
       inaccessibleReply: '图片无法访问，换个图试试？',
       identifyFailReply: '图片识别失败，换个图试试？',
     })
-    if (!visionResult.ok) return visionResult.reply || ''
+    if (!visionResult.ok) return mediaFailureNotice(options, visionResult.reply || '')
     visionContext = visionResult.visionContext || null
     wasVisionRequest = true
   } else {
@@ -907,7 +917,7 @@ async function chat(session: ChatSessionLike, userText: string, ctx: ChatContext
     } finally { await turn.drain(); options.signal?.removeEventListener('abort', cancel); turn.finish() }
   }
   assertChatTurnActive()
-  if (currentChatTurn()?.forwardUnavailable) return '这份消息记录暂时无法读取，请重新发送；未读到的内容无法确认。'
+  if (currentChatTurn()?.forwardUnavailable) return mediaFailureNotice(options, '这份消息记录暂时无法读取，请重新发送；未读到的内容无法确认。')
   const identity = await prepareChatIdentityStage(session, userText, ctx, options)
   if (identity.earlyReply !== null) return identity.earlyReply
   const {

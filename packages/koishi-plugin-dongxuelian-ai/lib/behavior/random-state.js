@@ -133,6 +133,7 @@ function cancelPendingRandom(channelKey, reason = '') {
         return false;
     if (pending.timer)
         clearTimeout(pending.timer);
+    pending.endTrace?.('random_replaced');
     channelPendingRandom.delete(key);
     return true;
 }
@@ -141,6 +142,7 @@ function clearRandomPendingState() {
     for (const [, entry] of channelPendingRandom) {
         if (entry && entry.timer)
             clearTimeout(entry.timer);
+        entry.endTrace?.('disposed');
     }
     channelPendingRandom.clear();
     channelMessageVersions.clear();

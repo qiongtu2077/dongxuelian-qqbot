@@ -21,6 +21,11 @@ interface IndexContext {
     middleware(handler: (session: IndexSession, next: () => unknown | Promise<unknown>) => unknown | Promise<unknown>): unknown;
     on(event: 'ready' | 'dispose', handler: () => unknown): void;
     on(event: 'bot-connect', handler: (bot: import('./lifecycle/participation-guard').GuardBot) => void): void;
+    on(event: 'bot-status-updated', handler: (bot: {
+        platform?: string;
+        selfId?: string;
+        status?: number;
+    }) => void): void;
 }
 interface IndexSession {
     _forwardImageMessages?: Array<{

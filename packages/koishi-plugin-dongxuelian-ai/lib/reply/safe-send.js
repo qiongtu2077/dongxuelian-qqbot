@@ -8,6 +8,8 @@
 const { h } = require('koishi');
 const { sendReply } = require('./reply');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
+const context_1 = require("../diagnostics/message-trace/context");
+const send_1 = require("../diagnostics/message-trace/send");
 const { readRareVoiceAudioBuffer } = require('../behavior/rare-voice');
 const { logRareVoiceEvent } = require('../diagnostics/rare-voice-diagnostics');
 const { classifySendError, sanitizeForRateLimit, sleepForRateLimitRetry, getCachedPlatformMuteStatus, markPlatformMute, clearPlatformMute, checkPlatformMuteStatus, } = require('./send-guard');
@@ -34,7 +36,9 @@ function asSafeSendBasicSession(session) {
 function asReplySession(session) {
     return session;
 }
+// 过期随机回复未提交，单独记录跳过原因。
 function logStaleRandomSkip(ctx, stage, options = {}) {
+    (0, context_1.traceEvent)('send.blocked', { kind: options.traceKind || 'reply', reason: 'stale_random' });
     try {
         ctx.logger('dongxuelian-ai').info(`random reply stale skipped at ${stage}: channel=${options.randomFreshness?.channelKey || ''}`);
     }
@@ -152,7 +156,7 @@ async function sendRepeatMface(ctx, session, payload) {
             const sendPrivateMsg = internal?.sendPrivateMsg;
             if (typeof sendPrivateMsg !== 'function' || !replySession.userId)
                 throw new Error('missing private onebot internal send for mface repeat');
-            await sendPrivateMsg.call(internal, replySession.userId, message);
+            await (0, send_1.observeSend)(() => sendPrivateMsg.call(internal, replySession.userId, message), 'reply', 1, true);
         }
         else {
             const internal = replySession.bot?.internal;
@@ -160,7 +164,7 @@ async function sendRepeatMface(ctx, session, payload) {
             const targetGroupId = replySession.guildId || replySession.channelId;
             if (typeof sendGroupMsg !== 'function' || !targetGroupId)
                 throw new Error('missing group onebot internal send for mface repeat');
-            await sendGroupMsg.call(internal, targetGroupId, message);
+            await (0, send_1.observeSend)(() => sendGroupMsg.call(internal, targetGroupId, message), 'reply', 1, true);
         }
         return true;
     }
@@ -188,14 +192,17 @@ async function safeSendRepeat(ctx, session, candidate) {
     const reply = String(repeatCandidate.reply || '');
     try {
         const internal = asReplySession(session).bot?.internal;
+        const sendGroupMsg = internal?.sendGroupMsg;
         const groupId = session.guildId || session.channelId;
         // OneBot 编码器会裁剪首尾空白，仅在需要保留它们时直接发送文本段。
-        if (repeatCandidate.kind === 'text' && reply !== reply.trim() && !session.isDirect && groupId && internal?.sendGroupMsg) {
-            await internal.sendGroupMsg(groupId, [{ type: 'text', data: { text: reply } }]);
+        if (repeatCandidate.kind === 'text' && reply !== reply.trim() && !session.isDirect && groupId && sendGroupMsg) {
+            const message = [{ type: 'text', data: { text: reply } }];
+            await (0, send_1.observeSend)(() => sendGroupMsg.call(internal, groupId, message), 'reply', 1, true);
         }
         else {
             // 原文可能包含尖括号，显式文本段可避免 Koishi 将它解析为标签。
-            await session.send(repeatCandidate.kind === 'text' ? h.text(reply) : reply);
+            const message = repeatCandidate.kind === 'text' ? h.text(reply) : reply;
+            await (0, send_1.observeSend)(() => session.send(message), 'reply');
         }
         return true;
     }
@@ -224,11 +231,15 @@ async function safeSendReply(ctx, session, reply, isRandom = false, resolveBot =
     }
     const now = Date.now();
     const allowRestrictedFallback = sendOptions.allowRestrictedFallback === true;
-    if (isSafeSendRestricted(ctx, session, 'safeSendReply', now, allowRestrictedFallback))
+    const kind = sendOptions.traceKind || 'reply';
+    if (isSafeSendRestricted(ctx, session, 'safeSendReply', now, allowRestrictedFallback)) {
+        (0, context_1.traceEvent)('send.blocked', { kind, reason: 'restricted' });
         return;
+    }
     if (now < sendFailState.restrictedUntil && (allowRestrictedFallback || isDirectAtBot(asSafeSendBasicSession(session))) && !hasAdminPermission(asSafeSendBasicSession(session))) {
         try {
-            await (0, chat_turn_budget_1.sendWithChatTurn)(() => session.send('我被盯上了，有内鬼终止交易'));
+            (0, context_1.traceEvent)('send.blocked', { kind, reason: 'restricted' });
+            await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => session.send('我被盯上了，有内鬼终止交易'), 'notice'));
             return;
         }
         catch (error) {
@@ -238,11 +249,13 @@ async function safeSendReply(ctx, session, reply, isRandom = false, resolveBot =
     }
     const cachedMute = getCachedPlatformMuteStatus(session, now);
     if (cachedMute.muted) {
+        (0, context_1.traceEvent)('send.blocked', { kind, reason: 'muted' });
         logPlatformMute(ctx, cachedMute);
         return;
     }
     const activeMute = await checkPlatformMuteStatus(session);
     if (activeMute.muted) {
+        (0, context_1.traceEvent)('send.blocked', { kind, reason: 'muted' });
         const marked = markPlatformMute(session, activeMute);
         logPlatformMute(ctx, marked);
         return;
@@ -297,6 +310,8 @@ async function safeSendRareVoice(ctx, session, options = {}) {
     try {
         if (!canSendDuringSafeSendWindow(ctx, session, 'safeSendRareVoice')) {
             const allowRestrictedFallback = options.allowRestrictedFallback ?? isDirectAtBot(asSafeSendBasicSession(session));
+            if (!allowRestrictedFallback)
+                (0, context_1.traceEvent)('send.blocked', { kind: options.traceKind || 'reply', reason: 'restricted' });
             logRareVoiceEvent(ctx, session, { stage: 'send_result', reason: 'send_restricted', sent: false,
                 handled: !allowRestrictedFallback, elapsedMs: Date.now() - startedAt });
             return !allowRestrictedFallback;
@@ -332,7 +347,7 @@ async function safeSendRareVoice(ctx, session, options = {}) {
             return false;
         }
         const diagnostics = {};
-        const sent = await sendVoiceMessage(session, audioBuf, { diagnostics });
+        const sent = await sendVoiceMessage(session, audioBuf, { diagnostics, traceKind: options.traceKind || 'reply' });
         logRareVoiceEvent(ctx, session, { stage: 'send_result', reason: sent ? 'send_resolved' : 'send_failed', sent,
             bytes: audioBuf.length, elapsedMs: Date.now() - startedAt,
             messageIds: Array.isArray(diagnostics.lastSend?.messageIds) ? diagnostics.lastSend.messageIds : [],

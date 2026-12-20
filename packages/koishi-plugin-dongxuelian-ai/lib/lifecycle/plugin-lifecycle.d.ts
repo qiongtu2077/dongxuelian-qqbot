@@ -28,6 +28,11 @@ interface LifecycleContext {
     bots?: LifecycleBotLike[];
     bot?: LifecycleBotLike | null;
     on(event: 'ready' | 'dispose', handler: () => unknown): void;
+    on(event: 'bot-status-updated', handler: (bot: {
+        platform?: string;
+        selfId?: string;
+        status?: number;
+    }) => void): void;
     logger(name: string): LifecycleLoggerLike;
 }
 interface LifecycleAgentEngine {

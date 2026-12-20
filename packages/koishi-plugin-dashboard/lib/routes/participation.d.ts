@@ -1,5 +1,6 @@
 /** 参与开关管理：管理员鉴权、首次启用默认值和多文件原子事务。 */
 import type { IncomingMessage, ServerResponse } from 'http';
+export declare function readSavedGroupNames(): Record<string, string>;
 declare function handleManageGroup(req: IncomingMessage, res: ServerResponse): void;
 declare function handleGetGroupSettings(req: IncomingMessage, res: ServerResponse): void;
 declare function handlePutGroupSettings(req: IncomingMessage, res: ServerResponse): void;

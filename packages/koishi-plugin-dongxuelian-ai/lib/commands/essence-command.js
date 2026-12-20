@@ -1,6 +1,7 @@
 "use strict";
 /** 群精华排行榜：按消息作者统计当前群精华，在一条合并转发中展示全部排名。 */
 const { handled } = require('./command-result');
+const { observeSend } = require('../diagnostics/message-trace/send');
 const inFlight = new Set();
 const cooldownUntil = new Map();
 const COOLDOWN_MS = 60000;
@@ -74,7 +75,7 @@ async function handleEssenceCommand(session, ctx, now = Date.now()) {
         }));
         stage = '发送群精华排行榜';
         // 保留方法接收者，适配器依赖 this；文本消息段避免昵称被解析为 CQ 码。
-        await internal.sendGroupForwardMsg(groupId, nodes);
+        await observeSend(() => internal.sendGroupForwardMsg(groupId, nodes), 'command', 1, true);
         return handled();
     }
     catch (error) {

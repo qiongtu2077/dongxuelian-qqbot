@@ -39,7 +39,8 @@ LOG_FILE="\$APP_DIR/koishi.log"
 cd "\$APP_DIR"
 export KOISHI_DIR="\$APP_DIR"
 export DONGXUELIAN_AI_DATA_DIR="$DATA_DIR"
-export DASHBOARD_HOST="$DASHBOARD_HOST"
+# 保留安装时的默认地址，允许服务管理员显式收紧原有明文入口。
+export DASHBOARD_HOST="\${DASHBOARD_HOST:-$DASHBOARD_HOST}"
 export DASHBOARD_PORT="$DASHBOARD_PORT"
 export NODE_PATH="\$APP_DIR/node_modules"
 if [ -f "\$APP_DIR/.lian-releases/current/scripts/seal-data-dir.sh" ]; then

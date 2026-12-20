@@ -1,0 +1,26 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+declare function migrationOperation(req: IncomingMessage, res: ServerResponse, path: string): void;
+declare function publicOperation(req: IncomingMessage, res: ServerResponse, path: string): void;
+declare function deviceList(req: IncomingMessage, res: ServerResponse): void;
+declare function managePairing(req: IncomingMessage, res: ServerResponse): void;
+declare function changeDevice(req: IncomingMessage, res: ServerResponse, path: string): void;
+declare function logoutMobile(req: IncomingMessage, res: ServerResponse): void;
+export declare const routes: {
+    'POST /dashboard/api/mobile/logout': typeof logoutMobile;
+    'GET /dashboard/api/mobile/info': typeof publicOperation;
+    'POST /dashboard/api/mobile/pairing-info': typeof publicOperation;
+    'POST /dashboard/api/mobile/pair': typeof publicOperation;
+    'POST /dashboard/api/mobile/migrate': typeof publicOperation;
+    'POST /dashboard/api/mobile/migration/challenge': typeof migrationOperation;
+    'POST /dashboard/api/mobile/migration/authorize': typeof migrationOperation;
+    'POST /dashboard/api/mobile/challenge': typeof publicOperation;
+    'POST /dashboard/api/mobile/authenticate': typeof publicOperation;
+    'GET /dashboard/api/mobile/devices': typeof deviceList;
+    'POST /dashboard/api/mobile/revoke': typeof changeDevice;
+    'POST /dashboard/api/mobile/unbind': typeof changeDevice;
+    'PUT /dashboard/api/mobile/policy': typeof changeDevice;
+    'GET /dashboard/api/mobile/pairings': typeof managePairing;
+    'POST /dashboard/api/mobile/pairings': typeof managePairing;
+    'DELETE /dashboard/api/mobile/pairings': typeof managePairing;
+};
+export {};

@@ -126,14 +126,22 @@ async function run() {
   // 删除保护枚举不能复用1000条或20000条的管理展示上限。
   const template = JSON.parse(fs.readFileSync(writeTask('template-agent', 'pending', 'other', {}, 'agent_task')))
   const agentDir = path.dirname(paths.getTaskFile('pending', 'agent_task', template.id))
-  for (let index = 0; index < 20005; index++) fs.writeFileSync(path.join(agentDir, 'other-' + index + '.json'), JSON.stringify({ ...template, id: 'other-' + index }))
+  const others = Array.from({ length: 20005 }, (_, index) => 'other-' + index)
+  for (let start = 0; start < others.length; start += 32) {
+    await Promise.all(others.slice(start, start + 32).map(id =>
+      fs.promises.writeFile(path.join(agentDir, id + '.json'), JSON.stringify({ ...template, id }))))
+  }
+  assert.equal(fs.readdirSync(agentDir).filter(name => name.startsWith('other-')).length, 20005)
   const beyondFile = writeRecord('after-20k', 'after-20k-needed', old)
   const beyondTask = writeTask('zz-after-20k', 'pending', 'after-20k')
   assert.equal(store.listActiveDailyReportTasks().some(task => task.id === 'zz-after-20k'), true)
   await records.cleanupReportRecords({ now: noon, maxFiles: 1 })
   assert.deepEqual(ids(beyondFile), ['after-20k-needed'])
   fs.unlinkSync(beyondTask)
-  for (const file of fs.readdirSync(agentDir)) fs.unlinkSync(path.join(agentDir, file))
+  const files = fs.readdirSync(agentDir)
+  for (let start = 0; start < files.length; start += 32) {
+    await Promise.all(files.slice(start, start + 32).map(file => fs.promises.unlink(path.join(agentDir, file))))
+  }
 
   const schedulers = require('koishi-plugin-dongxuelian-ai/lib/lifecycle/startup-schedulers')
   assert.equal(schedulers.getNextShanghaiNoonDelayMs(noon - 1000), 1000)

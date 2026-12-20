@@ -6,8 +6,11 @@
  */
 const { isSessionParticipationEnabled, isOneBotActionAllowed } = require('../core/participation-policy') as typeof import('../core/participation-policy')
 import type { ParticipationSession } from '../core/participation-policy'
+import { countDisabledMessage } from '../diagnostics/message-trace/context'
+import { recordRuntime } from '../diagnostics/message-trace/runtime'
 
 export interface GuardBot {
+  selfId?: string
   platform?: string
   dispatch?: (session: ParticipationSession) => unknown
   internal?: object | null
@@ -50,11 +53,20 @@ export function installParticipationGuard(ctx: GuardContext): void {
     const internal = bot.internal
     if (!dispatch || !internal) throw new Error('OneBot 参与策略安装失败：适配器未初始化')
     const guardedInternal = guardInternal(internal)
+    let policyInvalid = false
     // 在事件进入各插件之前阻止消息、群通知及私聊，不产生拒绝提示。
-    const guardedDispatch = function (this: GuardBot, session: ParticipationSession): unknown {
+    const guardedDispatch = function (this: GuardBot, session: ParticipationSession & { type?: string; userId?: string; selfId?: string }): unknown {
       try {
-        if (!isSessionParticipationEnabled(session)) return
+        const allowed = isSessionParticipationEnabled(session)
+        if (policyInvalid) recordRuntime('config.valid','participation')
+        policyInvalid = false
+        if (!allowed) {
+          if (session.type === 'message' && session.userId && session.userId !== (session.selfId || this.selfId)) countDisabledMessage()
+          return
+        }
       } catch (error) {
+        if (!policyInvalid) recordRuntime('config.invalid','participation')
+        policyInvalid = true
         ctx.logger('participation').warn(`参与策略读取失败，已阻止会话：${(error as Error).message}`)
         return
       }

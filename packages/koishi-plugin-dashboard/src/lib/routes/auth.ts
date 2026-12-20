@@ -2,6 +2,8 @@
 
 import type { IncomingMessage, ServerResponse } from 'http'
 import { hasTrustedDashboardAccess } from '../trusted-access'
+import { isMobileRequest, dashboardRequestToken } from '../mobile-transport'
+import { mobileSession, elevateMobileSession, mobileLoginLimited, recordMobileLogin } from '../mobile-auth'
 
 const fs = require('fs') as typeof import('fs')
 const {
@@ -27,6 +29,8 @@ const {
   generateResetToken,
   resetDashboardCredentials,
   rotateSessionSecret,
+  mobileAdminStamp,
+  hasMobileAdmin,
   safeCompare,
   verifyPassword,
   hashPassword,
@@ -50,9 +54,22 @@ function parseBody(body: string): AuthBody {
   return parsed && typeof parsed === 'object' ? parsed : {}
 }
 
+// 设备注册表损坏时拒绝公网口令校验，不绕过持久锁定，也不妨碍本机恢复入口。
+function rejectMobileLogin(req: IncomingMessage, res: ServerResponse, ip: string): boolean {
+  if (!isMobileRequest(req)) return false
+  try {
+    if (!mobileLoginLimited(ip)) return false
+    json(res,{ok:false,code:'LOGIN_LOCKED',message:'连续验证失败，请稍后再试'},429)
+  } catch {
+    json(res,{ok:false,code:'DEVICE_STORE_UNAVAILABLE',message:'设备认证暂不可用'},503)
+  }
+  return true
+}
+
 // Handles access-password login and returns a normal dashboard token.
 function handleLogin(req: IncomingMessage, res: ServerResponse): void {
   const loginIp = getRemoteAddress(req)
+  if (rejectMobileLogin(req,res,loginIp)) return
   if (!isLocalAuthBypass(req) && isLoginRateLimited(loginIp)) {
     return json(res, { ok: false, message: 'too many login attempts; please try again later' }, 429)
   }
@@ -74,10 +91,16 @@ function handleLogin(req: IncomingMessage, res: ServerResponse): void {
         if (match) {
           return removeLegacyAccessPasswordAfterUpgrade(accessRecord, password).then(() => {
             clearLoginFails(loginIp)
-            return json(res, { ok: true, token: createToken() })
+            const token=createToken()
+            if(isMobileRequest(req)) {
+              recordMobileLogin('web.login',loginIp,true)
+              res.setHeader('Set-Cookie',`lian_web=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800`)
+            }
+            return json(res, { ok: true, token })
           })
         }
         recordLoginFailure(loginIp)
+        if(isMobileRequest(req)) recordMobileLogin('web.login',loginIp,false)
         log('login failed')
         return json(res, { ok: false, message: 'password is incorrect' }, 401)
       }).catch(() => {
@@ -93,6 +116,7 @@ function handleLogin(req: IncomingMessage, res: ServerResponse): void {
 function handleAdminVerify(req: IncomingMessage, res: ServerResponse): void {
   const loginIp = getRemoteAddress(req)
   if (isLocalAuthBypass(req)) return json(res, { ok: true, token: createAdminToken() })
+  if (rejectMobileLogin(req,res,loginIp)) return
   if (isLoginRateLimited(loginIp)) {
     return json(res, { ok: false, message: 'too many authentication attempts; please try again later' }, 429)
   }
@@ -101,12 +125,31 @@ function handleAdminVerify(req: IncomingMessage, res: ServerResponse): void {
       const { password: rawPassword } = parseBody(body)
       const password = String(rawPassword || '')
       const stored = getAdminPassword()
+      const initialDevice=mobileSession(req)
+      // 异步校验期间若发生改密，旧密码不得取得新一轮管理员权限。
+      const stamp = initialDevice ? mobileAdminStamp(initialDevice.session) : ''
       verifyPassword(password, stored, ADMIN_PWD_FILE).then((match: boolean) => {
+        if (initialDevice && mobileSession(req)?.session.hash!==initialDevice.session.hash) {
+          return json(res,{ok:false,code:'DEVICE_REVOKED',message:'设备授权已经失效'},401)
+        }
         if (match) {
           clearLoginFails(loginIp)
+          if(isMobileRequest(req)) {
+            const device=mobileSession(req)
+            if(device) {
+              if (!safeCompare(stamp, mobileAdminStamp(device.session))) {
+                return json(res,{ok:false,code:'ADMIN_REQUIRED',message:'凭据已变更，请重新验证管理员密码'},403)
+              }
+              elevateMobileSession(req,stamp)
+              recordMobileLogin('device.admin',loginIp,true,device.device.id)
+              return json(res,{ok:true,device:true,expiresAt:Math.min(device.session.expiresAt,Date.now()+15*60000)})
+            }
+            recordMobileLogin('web.admin',loginIp,true)
+          }
           return json(res, { ok: true, token: createAdminToken() })
         }
         recordLoginFailure(loginIp)
+        if(isMobileRequest(req)) recordMobileLogin('admin.failed',loginIp,false)
         return json(res, { ok: false, message: 'admin password is incorrect', code: 'ADMIN_PASSWORD_INCORRECT' }, 403)
       }).catch(() => {
         return json(res, { ok: false, message: 'internal authentication error' }, 500)
@@ -164,6 +207,7 @@ function handleChangePassword(req: IncomingMessage, res: ServerResponse): void {
 
 // Resets password files using the filesystem reset token.
 function handleResetPassword(req: IncomingMessage, res: ServerResponse): void {
+  if(isMobileRequest(req)) return json(res,{ok:false,message:'密码恢复只允许本机入口'},403)
   if (isLocalAuthBypass(req)) {
     return json(res, { ok: false, message: 'password login is disabled in local deployer mode', code: 'AUTH_DISABLED_LOCAL' }, 400)
   }
@@ -190,6 +234,16 @@ function handleResetPassword(req: IncomingMessage, res: ServerResponse): void {
 
 // Enforces normal access-token authentication for dashboard API routes.
 function authMiddleware(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  if(isMobileRequest(req)) {
+    try {
+      if(mobileSession(req) || validateToken(dashboardRequestToken(req))) return true
+      json(res,{ok:false,code:'AUTH_REQUIRED',message:'需要登录或配对设备'},401)
+    } catch {json(res,{ok:false,message:'设备认证暂不可用'},503)}
+    return false
+  }
+  // 已登录的受信来源可以提交管理员密码，仍由 handleAdminVerify 校验、限频和签发令牌。
+  if (req.method === 'POST' && pathname === '/dashboard/api/admin/verify' &&
+      hasTrustedDashboardAccess(req,'/dashboard/api/auth/session')) return true
   const isPublicGalleryImage = pathname.startsWith('/dashboard/api/gallery/image/') && req.method === 'GET'
   const isPublicReleaseStatus = pathname === '/dashboard/api/release-status' && req.method === 'GET'
   if (pathname.startsWith('/dashboard/api/') && !isPublicGalleryImage && !isPublicReleaseStatus && !isLocalAuthBypass(req) && !hasTrustedDashboardAccess(req, pathname)) {
@@ -207,13 +261,15 @@ function authMiddleware(req: IncomingMessage, res: ServerResponse, pathname: str
 /** 返回实际请求已经具有的权限，不签发凭据，不泄露配置或客户地址。 */
 function handleSession(req: IncomingMessage, res: ServerResponse): void {
   res.setHeader('Cache-Control', 'private, no-store')
-  const local = isLocalAuthBypass(req)
-  const source = hasTrustedDashboardAccess(req, '/dashboard/api/auth/session')
-  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
-  const access = !!(local || source || validateToken(token))
-  const admin = access && !!(local || source || validateAdminToken(req.headers['x-admin-token']))
-  const mode = local ? 'local' : source ? 'source' : access ? 'password' : 'anonymous'
-  json(res, { ok: true, access, admin, mode })
+  try {
+    const local = isLocalAuthBypass(req)
+    const source = hasTrustedDashboardAccess(req, '/dashboard/api/auth/session')
+    const device = mobileSession(req)
+    const access = !!(local || source || device || validateToken(dashboardRequestToken(req)))
+    const admin = device ? hasMobileAdmin(device.session) : access && !!(local || source || validateAdminToken(req.headers['x-admin-token']))
+    const mode = device ? 'device' : local ? 'local' : source ? 'source' : access ? 'password' : 'anonymous'
+    json(res, { ok: true, access, admin, mode, ...(isMobileRequest(req) ? {secureEntry:true} : {}) })
+  } catch {json(res,{ok:false,message:'设备认证暂不可用'},503)}
 }
 
 const routes: Record<string, RouteHandler> = {

@@ -39,6 +39,17 @@ PACKAGE_NAME="$(node -e "const p=require(process.argv[1]); if(!p.name) process.e
 PACKAGE_VERSION="$(node -e "const p=require(process.argv[1]); console.log(p.version || '0.0.0')" "$SRC/package.json")"
 DEST="$NODE_MODULES_DIR/$PACKAGE_NAME"
 
+# 旧插件目录可能还保存运行数据，必须在替换目标或复制整包前停止。
+for data_path in "$SRC/data" "$DEST/data"; do
+  if [ ! -L "$data_path" ] && { [ -e "$data_path/message-trace" ] || [ -e "$data_path/message-trace-config.json" ] || [ -e "$data_path/lianboard-devices" ]; }; then
+    echo "Refusing to replace a package containing message trace data" >&2
+    exit 1
+  fi
+done
+case "$(realpath -m "$DATA_DIR")/" in
+  "$(realpath -m "$DEST")/"*) echo "Refusing to replace the runtime data directory" >&2; exit 1 ;;
+esac
+
 mkdir -p "$NODE_MODULES_DIR"
 case "$DEST" in
   "$NODE_MODULES_DIR"/*) rm -rf "$DEST" ;;

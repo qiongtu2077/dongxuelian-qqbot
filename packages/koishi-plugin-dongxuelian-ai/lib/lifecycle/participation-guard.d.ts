@@ -1,5 +1,6 @@
 import type { ParticipationSession } from '../core/participation-policy';
 export interface GuardBot {
+    selfId?: string;
     platform?: string;
     dispatch?: (session: ParticipationSession) => unknown;
     internal?: object | null;

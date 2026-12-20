@@ -5,6 +5,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'http'
 import { startSshListener } from './lib/ssh-listener'
+import { startMobileListener } from './lib/mobile-listener'
 
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
@@ -215,6 +216,8 @@ if (require.main === module) {
   installSlDesktop(server)
   const tunnel = startSshListener(handleDashboardRequest)
   if (tunnel) installSlDesktop(tunnel)
+  const mobile = startMobileListener(handleDashboardRequest)
+  if (mobile) installSlDesktop(mobile)
   ensureInitialCredentials()
   if (shouldGenerateResetTokenOnStartup() && !getResetToken()) generateResetToken()
 
@@ -241,6 +244,7 @@ if (require.main === module) {
   function shutdown() {
     log('shutting down')
     tunnel?.close()
+    mobile?.close()
     server.close()
     process.exit(0)
   }

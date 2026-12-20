@@ -43,6 +43,10 @@ function testPublicRuntimeContract() {
   assert.strictEqual(typeof management.loadManagementModule('daily.reportAnalysis').createReportAnalysisDiagnostics, 'function')
   assert.strictEqual(typeof management.loadManagementModule('core.api').freezeChatRoute, 'function')
   assert.strictEqual(typeof management.loadManagementModule('core.participationPolicy').readParticipationPolicy, 'function')
+  assert.strictEqual(typeof management.loadManagementModule('diagnostics.messageTraceConfig').readMessageTraceConfig, 'function')
+  assert.strictEqual(typeof management.loadManagementModule('diagnostics.runtimeEvents').readRuntimeEvents, 'function')
+  assert.strictEqual(typeof management.loadManagementModule('diagnostics.messageTrace').queryMessageTraces, 'function')
+  assert.strictEqual(typeof management.loadManagementModule('diagnostics.messageTrace').queryTraceOverview, 'function')
   assert.throws(() => management.loadManagementModule('core/private-file'), /unknown management module/)
 }
 

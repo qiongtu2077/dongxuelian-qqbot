@@ -1,4 +1,7 @@
 'use strict';
+const management_runtime_1 = require("koishi-plugin-dongxuelian-ai/lib/public/management-runtime");
+const { recordRuntime } = (0, management_runtime_1.loadManagementModule)('diagnostics.runtimeEvents');
+const { DATA_DIR } = require('./paths');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -208,8 +211,12 @@ function executeConfigTransaction(options) {
         options.hooks?.beforeStage?.('committed');
         journal.state = 'committed';
         writeJournal(journalPath, journal);
+        if (dataDir === DATA_DIR)
+            recordRuntime('config.saved', 'settings');
     }
     catch (error) {
+        if (dataDir === DATA_DIR)
+            recordRuntime('config.failed', 'settings');
         if (!journal) {
             try {
                 if (fs.existsSync(transactionDir))

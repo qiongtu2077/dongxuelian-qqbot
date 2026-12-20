@@ -7,6 +7,8 @@ const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const crypto = require('crypto') as typeof import('crypto')
 import { createTaskSummaryCache, findDiagnosticTaskFiles, indexTaskFileAliases } from '../../resource-common/task-summary-cache'
+import { traceEvent } from '../../diagnostics/message-trace/context'
+import { observeMedia } from '../../diagnostics/message-trace/runtime'
 const { DATA_DIR } = require('../../core/constants') as typeof import('../../core/constants')
 const {
   appendJsonlEvent,
@@ -183,6 +185,7 @@ function ensureMediaDirs(): void {
 // 写入 S6 事件。
 function writeMediaEvent(event: string, data: Record<string, unknown> = {}): void {
   appendJsonlEvent(mediaEventFile(), { event, ...data })
+  observeMedia(event, data.kind, data.taskId)
 }
 
 // 在媒体任务 JSON 边界验证队列 DTO，避免宽泛对象进入队列状态机。
@@ -773,11 +776,13 @@ function enqueueMediaTask(input: MediaTaskInput): EnqueueMediaTaskResult {
   const cachedResult = cached?.result as Record<string, unknown> | undefined
   const reusable = cached && (!isImageTask || (cachedResult?.ok === true && Date.parse(String(cached.expiresAt || '')) > Date.now()))
   if (reusable) {
+    traceEvent('media.cache', {target:input.kind})
     writeMediaEvent('media_cache_reused', { kind: input.kind, channelKey: input.channelKey, messageId: input.messageId, urlHash: hash })
     return { reused: true, cache: cacheIndex[hash], urlHash: hash }
   }
   const existing = findExistingMediaTask(hash, input.kind)
   if (existing) {
+    traceEvent('media.task',{taskId:existing.id, target:existing.kind,reason:'deduplicated'})
     writeMediaEvent('media_task_deduped', { taskId: existing.id, kind: existing.kind, urlHash: hash })
     return { reused: false, existing, urlHash: hash }
   }
@@ -799,6 +804,7 @@ function enqueueMediaTask(input: MediaTaskInput): EnqueueMediaTaskResult {
   writeJsonAtomic(path.join(mediaKindDir(input.kind), `${task.id}.json`), task)
   invalidatePendingMediaProbeCache()
   const dropped = enforceMediaQueueLimit(input.kind)
+  traceEvent('media.task',{taskId:task.id,target:task.kind})
   writeMediaEvent('media_task_created', { taskId: task.id, kind: task.kind, channelKey: task.channelKey, messageId: task.messageId, dropped })
   return task
 }

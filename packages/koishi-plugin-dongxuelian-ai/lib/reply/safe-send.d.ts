@@ -40,6 +40,7 @@ interface SafeSendSessionLike {
     send(message: unknown): Promise<unknown> | unknown;
 }
 interface SendOptions {
+    traceKind?: 'reply' | 'notice' | 'command';
     noQuote?: boolean;
     noReplyTo?: boolean;
     forceQuote?: boolean;
@@ -59,6 +60,7 @@ interface SendOptions {
     [key: string]: unknown;
 }
 interface SafeSendRareVoiceOptions {
+    traceKind?: 'reply' | 'notice';
     allowRestrictedFallback?: boolean;
 }
 interface RepeatMfaceMessageSegment {

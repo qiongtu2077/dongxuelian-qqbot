@@ -9,16 +9,18 @@ import utils = require('./utils')
 const { isRequestSiteTrusted } = auth
 const { getRemoteAddress } = utils
 import { protocolStatus, slRoot } from './protocol-runtime'
+import { mobileSession } from './mobile-auth'
+import { onMobileRevoked } from './mobile-transport'
 const { WebSocketServer, WebSocket } = require('ws') as typeof import('ws')
 const prefix = '/dashboard/sl-desktop/'
-const tickets = new Map<string, { ip: string; expires: number }>()
+const tickets = new Map<string, { ip: string; expires: number;deviceId?:string }>()
 
 /** 签发 45 秒内可使用一次的票据，过期票据在签发和使用时清理。 */
 export function desktopTicket(req: http.IncomingMessage): string {
   for (const [key, value] of tickets) if (value.expires < Date.now()) tickets.delete(key)
   if (tickets.size >= 32) throw new Error('扫码桌面打开次数过多，请稍后重试')
   const ticket = crypto.randomBytes(32).toString('hex')
-  tickets.set(ticket, { ip: getRemoteAddress(req), expires: Date.now() + 45000 })
+  tickets.set(ticket, { ip: getRemoteAddress(req), expires: Date.now() + 45000,deviceId:mobileSession(req)?.device.id })
   return ticket
 }
 
@@ -28,7 +30,9 @@ async function authorizeDesktop(req: http.IncomingMessage, url: URL): Promise<bo
   const ticket = tickets.get(key)
   tickets.delete(key)
   if (!ticket || ticket.expires < Date.now() || ticket.ip !== getRemoteAddress(req) || !isRequestSiteTrusted(req)) return false
+  if(ticket.deviceId && mobileSession(req)?.device.id!==ticket.deviceId) return false
   const status = await protocolStatus()
+  if(ticket.deviceId && mobileSession(req)?.device.id!==ticket.deviceId) return false
   return status.selected === 'sl' && status.sl?.state === 'active' && !status.switching
 }
 
@@ -82,7 +86,10 @@ export function installSlDesktop(server: http.Server): void {
         const tcp = net.connect({ host: '127.0.0.1', port: 5909 })
         const deadline = setTimeout(() => ws.close(1000, '扫码会话已到期'), 15 * 60 * 1000)
         /** 两端统一回收，防止切换或页面关闭后保留后台连接。 */
-        const cleanup = () => { clearTimeout(deadline); tcp.destroy(); ws.terminate() }
+        let revoke: (()=>void) | undefined
+        const cleanup = () => { revoke?.(); clearTimeout(deadline); tcp.destroy(); ws.terminate() }
+        const device=mobileSession(req)
+        if(device) revoke=onMobileRevoked(device.device.id,cleanup)
         tcp.setNoDelay(true)
         tcp.setTimeout(60000, cleanup)
         tcp.on('data', chunk => {

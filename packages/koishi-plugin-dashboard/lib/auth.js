@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const trusted_access_1 = require("./trusted-access");
+const mobile_transport_1 = require("./mobile-transport");
+const mobile_auth_1 = require("./mobile-auth");
 const bcrypt = require('bcryptjs');
 const { json, log, getRemoteAddress, isLoopbackAddress, getErrorMessage } = require('./utils');
 const { ADMIN_PWD_FILE, ACCESS_PWD_FILE, LEGACY_ACCESS_PWD_FILE, RESET_TOKEN_FILE, SESSION_SECRET_FILE, PASSWORD, ADMIN_PASSWORD, isGlobalLocalMode } = require('./paths');
@@ -171,6 +173,14 @@ function rotateSessionSecret() {
     writeSecretFile(SESSION_SECRET_FILE, generated);
     return generated;
 }
+// 将设备复核绑定到本次设备会话和当前凭据版本，沿用改密与重置已有的密钥轮换。
+function mobileAdminStamp(session) {
+    return crypto.createHmac('sha256', getSessionSecret()).update('mobile-admin:' + session.hash).digest('hex');
+}
+// 状态查询和管理操作使用同一判定，旧版会话缺少复核标记时仍可普通登录。
+function hasMobileAdmin(session) {
+    return session.adminUntil > Date.now() && !!session.adminStamp && safeCompare(session.adminStamp, mobileAdminStamp(session));
+}
 // Creates a short structured HMAC token for a token scope.
 function createScopedToken(scope) {
     const ts = Date.now().toString(36);
@@ -274,15 +284,30 @@ function rejectCrossSiteRequest(req, res) {
 }
 // Allows local deployer auth bypass only for trusted loopback requests.
 function isLocalAuthBypass(req) {
-    if (!req)
+    if (!req || (0, mobile_transport_1.isMobileRequest)(req))
         return false;
     if (!isGlobalLocalMode())
         return false;
     return isLoopbackAddress(getRemoteAddress(req)) && isRequestSiteTrusted(req);
 }
-// Requires a valid admin token unless local trusted bypass is active.
-function requireAdmin(req, res) {
-    if (isLocalAuthBypass(req) || (0, trusted_access_1.hasTrustedDashboardAccess)(req, new URL(req.url || '/', 'http://localhost').pathname))
+// 已授权的手机使用限时复核。设备授权及隐私写入不能仅靠受信来源获得管理员权限。
+function requireAdmin(req, res, mode = 'normal') {
+    try {
+        const mobile = (0, mobile_auth_1.mobileSession)(req);
+        if (mobile) {
+            if (hasMobileAdmin(mobile.session))
+                return true;
+            json(res, { ok: false, message: '需要管理员密码复核', code: 'ADMIN_REQUIRED' }, 403);
+            return false;
+        }
+    }
+    catch {
+        json(res, { ok: false, message: '设备认证暂不可用' }, 503);
+        return false;
+    }
+    if (isLocalAuthBypass(req))
+        return true;
+    if (mode === 'normal' && (0, trusted_access_1.hasTrustedDashboardAccess)(req, new URL(req.url || '/', 'http://localhost').pathname))
         return true;
     const token = (req.headers['x-admin-token'] || '').trim();
     if (!token || !validateAdminToken(token)) {
@@ -358,6 +383,8 @@ module.exports = {
     resetDashboardCredentials,
     getSessionSecret,
     rotateSessionSecret,
+    mobileAdminStamp,
+    hasMobileAdmin,
     createToken,
     validateToken,
     createAdminToken,

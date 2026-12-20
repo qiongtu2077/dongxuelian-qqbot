@@ -1,4 +1,4 @@
-import { addManagedGroup, deleteManagedGroup, detectAiModelCapabilities, fetchAiModelApiConfig, fetchGroupSettings, fetchResourceStatus, rebuildFrontend, rebuildFrontendStatus, saveGroupSettings, updateSelfId, verifyAdmin } from '../../../packages/koishi-plugin-dashboard/frontend/src/api'
+import { acknowledgeIncident, fetchLogCenter, fetchLogs, saveTraceConfig, addManagedGroup, deleteManagedGroup, detectAiModelCapabilities, fetchAiModelApiConfig, fetchGroupSettings, fetchResourceStatus, rebuildFrontend, rebuildFrontendStatus, saveGroupSettings, updateSelfId, verifyAdmin } from '../../../packages/koishi-plugin-dashboard/frontend/src/api'
 
 // 创建足以模拟浏览器 fetch Response 的响应对象。
 function response(status, data) {
@@ -58,6 +58,22 @@ describe('主控制台 API 请求封装', () => {
       ['/dashboard/api/groups', 'DELETE', JSON.stringify({ groupId: '10001' })],
     ])
     for (const [, options] of global.fetch.mock.calls) expect(options.headers).toEqual(expect.objectContaining({ Authorization: 'Bearer access-token', 'X-Admin-Token': 'admin-token' }))
+  })
+
+  test('追踪筛选、知悉、全局预览和原始日志均保留管理员权限', async () => {
+    localStorage.setItem('dashboard_token','access-token')
+    localStorage.setItem('dashboard_server_token',JSON.stringify({token:'admin-token',expires:Date.now()+60000}))
+    global.fetch.mockResolvedValue(response(200,{ok:true}))
+    await fetchLogs({levels:['I','E'],since:10})
+    await fetchLogCenter('list',{sender:'a&b',status:'failed',all:0,reason:''})
+    await acknowledgeIncident('abc')
+    await saveTraceConfig({enabled:true,preview:true,confirmPreview:true})
+    expect(global.fetch.mock.calls.map(([url,options])=>[url,options.method || 'GET'])).toEqual([
+      ['/dashboard/api/bot/activity?levels=I%2CE&since=10','GET'],
+      ['/dashboard/api/message-trace/list?sender=a%26b&status=failed&all=0','GET'],
+      ['/dashboard/api/message-trace/known','POST'],['/dashboard/api/message-trace/config','PUT'],
+    ])
+    for (const [,options] of global.fetch.mock.calls) expect(options.headers).toMatchObject({Authorization:'Bearer access-token','X-Admin-Token':'admin-token'})
   })
 
   test('访问令牌失效时清理登录状态并派发统一事件', async () => {

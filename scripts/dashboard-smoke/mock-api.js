@@ -491,6 +491,13 @@ function apiMock(method, pathname, body) {
   if (method === 'PUT' && pathname === '/qq/selfid') return jsonResponse({ code: 'ADMIN_REQUIRED', message: '需要管理员密码' }, 403)
   if (method === 'GET' && pathname === '/throttle') return ok({ maxPerMinute: 20 })
 
+  if (method === 'GET' && pathname === '/message-trace/config') return ok({config:{enabled:true,preview:false}})
+  if (method === 'GET' && pathname === '/message-trace/today') return ok({today:{received:1,replied:1,failed:0,partial:0,unknown:0,averageMs:320}})
+  if (method === 'GET' && pathname === '/message-trace/list') return ok({
+    page:1,limit:50,total:1,filters:{},anonymousDays:[],removed:0,dropped:0,timeZone:'Asia/Shanghai',window:{from:0,to:Date.now()},
+    items:[{id:'sample',at:Date.now(),typeLabels:['文本'],channelLabel:'模拟群',reasonLabel:'模拟追踪记录',status:'replied',statusLabel:'已回复',elapsedMs:320}],
+  })
+  if (method === 'GET' && pathname === '/mobile/devices') return ok({maxDevices:10,canPair:false,devices:[],audits:[]})
   if (method === 'GET' && pathname === '/logging') return ok({ config: { enabled: false } })
   if (method === 'PUT' && pathname === '/logging') return writeOk('logging saved')
   if (method === 'GET' && pathname === '/bot/activity') return ok({

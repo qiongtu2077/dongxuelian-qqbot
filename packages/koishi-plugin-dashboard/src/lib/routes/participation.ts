@@ -28,7 +28,7 @@ let groupNameImportQueue: Promise<void> = Promise.resolve()
 // --- 群名导入与手动备注 ---
 
 // 只读取本地保存的群名；空字符串也表示已经导入，刷新时不再查询 QQ。
-function readSavedGroupNames(): Record<string, string> {
+export function readSavedGroupNames(): Record<string, string> {
   const value = readFeatureFile(GROUP_NAMES_FILE, {})
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('已保存群名格式无效')
   for (const [id, name] of Object.entries(value)) {

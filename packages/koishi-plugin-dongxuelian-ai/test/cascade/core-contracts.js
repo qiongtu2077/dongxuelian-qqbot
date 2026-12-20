@@ -38,7 +38,13 @@ async function runCoreContracts(context) {
   check('runtime admin id lookup works', modules.runtimeConfig.isAdminUserId('100000000'))
 
   section('4. syntax and duplicate function scan')
+  const traceFiles = ['config', 'context', 'privacy', 'query', 'result', 'retention', 'runtime', 'process-state', 'segments', 'send', 'storage', 'turn', 'types']
+    .map(name => 'diagnostics/message-trace/' + name + '.js')
+  traceFiles.push('../../koishi-plugin-dashboard/lib/routes/message-trace.js', '../../koishi-plugin-dashboard/lib/deploy-trace-protection.js',
+    '../../koishi-plugin-dashboard/lib/routes/trace-query.js', '../../koishi-plugin-dashboard/lib/trace-language.js',
+    ...['trace-signals','trace-incidents','trace-receipts','routes/trace-incidents','mobile-state','mobile-identity','mobile-legacy','mobile-transport','mobile-auth','mobile-listener','routes/mobile'].map(name=>'../../koishi-plugin-dashboard/lib/'+name+'.js'))
   const syntaxFiles = [
+    ...traceFiles.map(file => path.resolve(LIB, file)),
     path.join(LIB, 'core', 'participation-policy.js'),
     path.join(LIB, 'lifecycle', 'participation-guard.js'),
     path.join(LIB, 'lifecycle', 'sl-onebot-reconnect.js'),
@@ -246,6 +252,7 @@ async function runCoreContracts(context) {
   duplicateScanFiles.push('core/model-thinking.js')
   duplicateScanFiles.push('../../koishi-plugin-dashboard/lib/routes/participation.js')
   duplicateScanFiles.push('../../koishi-plugin-dashboard/lib/group-directory.js')
+  duplicateScanFiles.push(...traceFiles)
   duplicateScanFiles.push('diagnostics/rare-voice-diagnostics.js')
   duplicateScanFiles.push('message/forward-images.js', 'media/image/image-source.js', 'media/image/image-request.js', 'media/image/image-turn.js', 'media/image/image-random-demand.js', 'media/image/image-manifest.js', 'core/image-content.js', 'media/image/image-batch.js')
   duplicateScanFiles.push('lifecycle/chat-turn-budget.js', 'lifecycle/chat-turn-execution.js')

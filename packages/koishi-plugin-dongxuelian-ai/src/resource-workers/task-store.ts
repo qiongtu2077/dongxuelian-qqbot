@@ -6,6 +6,7 @@
 const fs = require('fs') as typeof import('fs')
 const path = require('path')
 import { createTaskSummaryCache, findDiagnosticTaskFiles, indexTaskFileAliases } from '../resource-common/task-summary-cache'
+import { traceEvent } from '../diagnostics/message-trace/context'
 const { isFixedReportExecutionKind } = require('../resource-common/resource-task-kinds') as typeof import('../resource-common/resource-task-kinds')
 const {
   appendJsonlEvent,
@@ -192,6 +193,8 @@ function submitResourceTask(input: SubmitTaskInput): ResourceTask {
     notify: redactRecord(input.notify || { target: 'none', status: 'pending' }),
   }
   writeJsonAtomic(getTaskFile('pending', task.kind, task.id), task)
+  traceEvent('resource.task', { taskId: task.id, target: task.kind })
+  if (task.kind === 'agent_task') traceEvent('route.handoff', { target:'agent', taskId:task.id })
   writeWorkerEvent('task_created', { taskId: task.id, kind: task.kind, source: task.source, channelKey: task.channelKey, priority: task.priority })
   return task
 }

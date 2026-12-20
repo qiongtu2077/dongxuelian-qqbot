@@ -4,6 +4,8 @@ exports.GithubPreviewRuntime = void 0;
 exports.acquireGithubResources = acquireGithubResources;
 const models_1 = require("./models");
 const settings_1 = require("./settings");
+const context_1 = require("../diagnostics/message-trace/context");
+const send_1 = require("../diagnostics/message-trace/send");
 const path = require("path");
 const input_1 = require("./input");
 const repositories_1 = require("./repositories");
@@ -145,7 +147,7 @@ class GithubPreviewRuntime {
         if (this.queue.length >= models_1.GITHUB_LIMITS.maxQueued)
             return 'GitHub 查询队列已满，请稍后重试。';
         await new Promise(finish => {
-            const job = { group, session, targets: selected, version: this.settings.version(group), controller: new AbortController(), finish, overflow: targets.length > models_1.GITHUB_LIMITS.maxTargets };
+            const job = { trace: (0, context_1.currentMessageTrace)(), group, session, targets: selected, version: this.settings.version(group), controller: new AbortController(), finish, overflow: targets.length > models_1.GITHUB_LIMITS.maxTargets };
             job.timer = setTimeout(() => {
                 const index = this.queue.indexOf(job);
                 if (index < 0)
@@ -224,7 +226,10 @@ class GithubPreviewRuntime {
             return;
         let timer;
         try {
-            await Promise.race([job.session.send(content), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('GitHub 消息发送结果未知')), Math.max(1, context.deadline - Date.now())); })]);
+            await (0, context_1.runWithMessageTrace)(job.trace, () => (0, send_1.observeSend)(() => Promise.race([
+                job.session.send(content),
+                new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('GitHub 消息发送结果未知')), Math.max(1, context.deadline - Date.now())); }),
+            ]), 'command'));
         }
         catch (error) {
             this.deps.log('github-preview send_failed_or_unknown: ' + error.name);

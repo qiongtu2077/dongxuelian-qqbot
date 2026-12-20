@@ -2,6 +2,18 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 export interface ModelTimeBudget { deadline: number; primaryMs: number; fallbackMs: number; fallbackReserveMs: number }
+export type ModelTraceCode = 'model.attempt' | 'model.success' | 'model.failure' | 'model.empty' | 'model.fallback'
+export type ModelTraceFields = {
+  requestId: string
+  purpose: 'chat' | 'vision' | 'topic_switch' | 'identity_judge' | 'retaliation_score'
+  provider: string
+  model: string
+  attempt: number
+  fallback: boolean
+  elapsedMs?: number
+  reason?: string
+}
+
 export interface ModelRequestContext {
   signal: AbortSignal
   deadline: number
@@ -11,6 +23,8 @@ export interface ModelRequestContext {
   extendTextFallback(): void
   own<T>(promise: Promise<T>): Promise<T>
   event(name: string, detail?: Record<string, string | number | boolean | null | undefined>): void
+  // 上层只注入脱敏事件的观察接口，底层不加载消息追踪或生命周期模块。
+  traceModel?(code: ModelTraceCode, fields: ModelTraceFields): void
 }
 const modelRequestScope = new AsyncLocalStorage<ModelRequestContext | undefined>()
 

@@ -4,6 +4,7 @@
  * 边界: 不绕过 Agent 队列、不直接改 Dashboard 配置、不支持秒级高频任务。
  * 状态: timers / runtime（模块级定时器，配置落盘）。
  */
+import { recordRuntime } from '../diagnostics/message-trace/runtime'
 const fsp = require('fs/promises')
 const path = require('path')
 const { DATA_DIR } = require('../core/constants') as typeof import('../core/constants')
@@ -503,6 +504,7 @@ async function runCronNow(id: string): Promise<CronRunResult> {
     result = error instanceof Error ? error.message : String(error)
   }
   const finishedAt = Date.now()
+  if (cron.type === 'text') recordRuntime(ok ? 'push.reminder' : 'push.reminder_failed', 'reminder')
   let nextCron = cron.mode === 'once'
     ? { ...cron, lastRunAt: finishedAt, enabled: false, status: ok ? 'done' : 'failed' }
     : { ...cron, lastRunAt: finishedAt, nextRunAt: getNextRunAt(cron.schedule, finishedAt) }

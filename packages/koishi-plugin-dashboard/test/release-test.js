@@ -237,6 +237,8 @@ function testReleaseManifest(tempRoot) {
   }
   for (const item of manifest.files) {
     assert(!item.path.startsWith('data/'), `data file entered release: ${item.path}`)
+    assert(!item.path.includes('/data/message-trace'), 'message trace data must not enter releases')
+    assert(!item.path.includes('/data/lianboard-devices'), 'device identity must not enter releases')
     assert(!/bilibili-cookies|key\.txt|deploy-config\.json/i.test(item.path), `sensitive file entered release: ${item.path}`)
   }
 
@@ -270,6 +272,13 @@ function prepareVersionedApp(tempRoot, name, releases, includeCurrent = true) {
   const oldDir = path.join(releaseRoot, releases.oldRelease.manifest.releaseId)
   const nextDir = path.join(releaseRoot, releases.newRelease.manifest.releaseId + '.next')
   fs.mkdirSync(path.join(appDir, 'data', 'deploy-tasks'), { recursive: true })
+  fs.mkdirSync(path.join(appDir, 'data', 'message-trace'), { recursive: true })
+  fs.writeFileSync(path.join(appDir, 'data', 'message-trace', 'fixture.jsonl'), 'test-trace')
+  fs.writeFileSync(path.join(appDir, 'data', 'message-trace-config.json'), 'test-settings')
+  fs.mkdirSync(path.join(appDir,'data/lianboard-devices/identity'),{recursive:true})
+  for(const name of ['identity/private.pem','identity/certificate.pem','identity/instance.json','registry.json']) {
+    fs.writeFileSync(path.join(appDir,'data/lianboard-devices',name),'identity-fixture:'+name)
+  }
   fs.cpSync(releases.oldRelease.releaseDir, oldDir, { recursive: true })
   fs.cpSync(releases.newRelease.releaseDir, nextDir, { recursive: true })
   const oldManifest = releases.oldRelease.manifest
@@ -360,6 +369,15 @@ function assertActivationOrder(log, releaseId, expectCleanup = true) {
   else assert.strictEqual(cleanup, -1, 'failed stability verification must not clean old releases')
 }
 
+// 确认升级和回滚都保留共享目录中的追踪与管理设置。
+function assertTracePreserved(app) {
+  assert.strictEqual(fs.readFileSync(path.join(app.appDir, 'data/message-trace/fixture.jsonl'), 'utf8'), 'test-trace')
+  assert.strictEqual(fs.readFileSync(path.join(app.appDir, 'data/message-trace-config.json'), 'utf8'), 'test-settings')
+  for(const name of ['identity/private.pem','identity/certificate.pem','identity/instance.json','registry.json']) {
+    assert.strictEqual(fs.readFileSync(path.join(app.appDir,'data/lianboard-devices',name),'utf8'),'identity-fixture:'+name)
+  }
+}
+
 // Verifies successful switching, failure rollback, and first migration from physical paths.
 function testActivationScenarios(tempRoot, releases) {
   const fakeBin = createFakeCommands(tempRoot)
@@ -384,6 +402,7 @@ function testActivationScenarios(tempRoot, releases) {
   assert.strictEqual(successResult.manifestHash, releases.newRelease.manifest.manifestHash)
   assert.strictEqual(fs.existsSync(path.join(successApp.appDir, '.lian-releases', 'deploy.lock')), false)
   assertActivationOrder(readActivationCommandLog(successApp.appDir), newId)
+  assertTracePreserved(successApp)
 
   // 默认发布仍要求连接；显式离线发布允许未登录，但不放宽应用健康失败后的回滚。
   const offlineApp = prepareVersionedApp(tempRoot, 'activation-offline-allowed', releases)
@@ -432,6 +451,7 @@ function testActivationScenarios(tempRoot, releases) {
   assert.strictEqual(failureResult.stage, 'restart_dashboard')
   assert.strictEqual(failureResult.rolledBack, true)
   assert.strictEqual(failureResult.rollbackState, 'success')
+  assertTracePreserved(rollbackApp)
   assert.match(failureResult.error, /exit 42/)
   assert.strictEqual(fs.existsSync(path.join(rollbackApp.appDir, '.lian-releases', 'deploy.lock')), false)
 
@@ -505,8 +525,23 @@ function testActivationScenarios(tempRoot, releases) {
   assert.match(cleanupFailed.stderr, /cleanup failed; verified release remains active/)
 
   const migrationApp = prepareVersionedApp(tempRoot, 'activation-migration', releases, false)
+  const staleTrace = path.join(migrationApp.appDir, 'packages/koishi-plugin-dongxuelian-ai/data/message-trace-config.json')
+  fs.writeFileSync(staleTrace, 'legacy-settings')
+  const refused = runActivation(migrationApp, newId, fakeBin)
+  assert.notStrictEqual(refused.status, 0)
+  assert.match(refused.stderr, /message trace data/)
+  assert.strictEqual(fs.readFileSync(staleTrace, 'utf8'), 'legacy-settings')
+  fs.unlinkSync(staleTrace)
+  const staleDevice=path.join(path.dirname(staleTrace),'lianboard-devices')
+  fs.mkdirSync(staleDevice)
+  fs.writeFileSync(path.join(staleDevice,'registry.json'),'legacy-device')
+  const identityRefused=runActivation(migrationApp,newId,fakeBin)
+  assert.notStrictEqual(identityRefused.status,0)
+  assert.strictEqual(fs.readFileSync(path.join(staleDevice,'registry.json'),'utf8'),'legacy-device')
+  fs.rmSync(staleDevice,{recursive:true,force:true})
   const migrated = runActivation(migrationApp, newId, fakeBin)
   assert.strictEqual(migrated.status, 0, migrated.stderr || migrated.stdout)
+  assertTracePreserved(migrationApp)
   assert.strictEqual(activeReleaseId(migrationApp.appDir), newId)
   const dashboardPath = toBashPath(path.join(migrationApp.appDir, 'packages', 'koishi-plugin-dashboard'))
   const symlinkCheck = runBash(`test -L ${shellQuote(dashboardPath)}`)

@@ -1,5 +1,6 @@
 /** 聊天入口的预算接线与单次失败提示，不持有业务队列或重新实现消息路由。 */
 import { existsSync } from 'node:fs'
+import { hasSendReceipt } from '../diagnostics/message-trace/send'
 import { ChatTurnBudget, outsideChatTurn } from './chat-turn-budget'
 const { enqueueForChannel } = require('./channel-task-queue') as typeof import('./channel-task-queue')
 import { isSessionAllowedByPolicy, isSessionParticipationEnabled, readParticipationPolicy } from '../core/participation-policy'
@@ -50,11 +51,17 @@ export function submitChatTurn(turn: ChatTurnBudget, session: TurnSession, fn: (
           : turn.imagesTotal > turn.imagesRead ? `本轮图片读取超时，仍有${turn.imagesTotal - turn.imagesRead}张未读完，请稍后再试。` : '请求超时了，一会再来。'
       let timer: ReturnType<typeof setTimeout> | undefined
       turn.event('settlement_send_start')
+      turn.trace?.event('send.submit',{kind:'notice',reason})
       try {
         // 平台发送没有可验证的取消接口；到期只记录结果未知，绝不重发。
-        await Promise.race([Promise.resolve(session.send(message)).then(() => turn.event('settlement_send_result')),
+        const receipt = await Promise.race([Promise.resolve(session.send(message)).then(value => { turn.event('settlement_send_result'); return value }),
           new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('send_result_unknown')), turn.sendWindow()) })])
-      } catch { turn.event('settlement_send_unknown') }
+        const confirmed = hasSendReceipt(receipt)
+        turn.trace?.event(confirmed ? 'send.confirmed' : 'send.unknown',{kind:'notice',reason})
+      } catch {
+        turn.event('settlement_send_unknown')
+        turn.trace?.event('send.unknown',{kind:'notice',reason})
+      }
       finally { clearTimeout(timer) }
     }),
   })

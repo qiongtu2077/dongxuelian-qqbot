@@ -212,7 +212,10 @@ async function runRepositoryGuards(context) {
   check('dashboard agent panel exposes session and stats lists', dashboardAgentPanelSrc.includes('fetchAgentSessions') && dashboardAgentPanelSrc.includes('最近工具调用'))
   const dashboardSensitiveAdminApiSnippets = [
     "return get('/deploy/config', true)",
-    "return get('/bot/activity' + suffix, true)",
+    "return get('/bot/activity' + logParams(params), true, 10000, signal)",
+    "return get<T>('/message-trace/' + view + logParams(params), true, 15000, signal)",
+    "return put('/message-trace/config',data,true)",
+    "return post('/message-trace/known',{id},true)",
     "return get<AiModelApiConfigResponse>('/ai-model-api/config', true)",
     "return post<AiDiscoveryResponse>('/ai-model-api/discover', { providerId, apiKey }, true, 20000)",
     "return put<AiPriorityResponse>('/ai-model-api/priority', { capability, steps }, true)",

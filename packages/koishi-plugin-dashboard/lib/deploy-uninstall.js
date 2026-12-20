@@ -1,4 +1,5 @@
 'use strict';
+const deploy_trace_protection_1 = require("./deploy-trace-protection");
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -93,10 +94,13 @@ function uniqueTargets(targets) {
 function normalizeTargetInput(item) {
     return typeof item === 'string' ? { fullPath: item } : item;
 }
+// 追踪记录只由保留策略清理，即使勾选全部用户数据也不把它列为目标。
 function createUninstallItem(key, label, reason, paths, options = {}) {
     const targets = uniqueTargets(paths.map(item => {
         const input = normalizeTargetInput(item);
         const fullPath = path.resolve(input.fullPath);
+        if ((0, deploy_trace_protection_1.touchesMessageTrace)(fullPath))
+            return null;
         const summary = summarizePath(fullPath);
         if (!summary.exists)
             return null;
@@ -219,7 +223,10 @@ function assertSafeExternalNapcatDeletePath(filePath) {
     if (!inspected.exists || (!inspected.found && inspected.status !== 'partial'))
         throw new Error('路径无法验证为 NapCat 安装目录');
 }
+// 在删除前重新核实物理路径，防止预览后目录被重新指向追踪数据。
 function assertSafeUninstallTarget(target) {
+    if ((0, deploy_trace_protection_1.touchesMessageTrace)(target.fullPath))
+        throw new Error('卸载不能删除消息追踪记录或配置');
     if (target.scope === 'externalNapcat')
         return assertSafeExternalNapcatDeletePath(target.fullPath);
     return assertSafeProjectDeletePath(target.fullPath);

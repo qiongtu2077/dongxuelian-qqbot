@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
+const runtime_1 = require("../diagnostics/message-trace/runtime");
 const { h } = require('koishi');
 const { listTerminalTasksForNotification, updateTaskNotifyStatus, updateDailyReportDeliveryProgress } = require('./task-store');
 const { getTaskResultDir } = require('./task-paths');
@@ -237,10 +238,12 @@ function createDailyReportSender(options = {}) {
             }
             catch (error) {
                 // 调用已开始却没有可落盘回执：明确未知，下一次仅重试未确认段。
+                (0, runtime_1.recordRuntime)('push.report_unknown', 'report');
                 updateDailyReportDeliveryProgress(task, { ...progress, pendingSegment: index, confirmedSegments: index, state: 'unknown' });
                 throw new Error(`日报发送结果未知（第 ${index + 1}/${segments.length} 段），已确认段不会重发：${getNotifierErrorMessage(error)}`);
             }
         }
+        (0, runtime_1.recordRuntime)(failure ? 'push.report_notice' : 'push.report', 'report');
         if (logger)
             logger.info(`daily report notified: task=${task.id}, mode=${mode}, segments=${segments.length}`);
         return true;

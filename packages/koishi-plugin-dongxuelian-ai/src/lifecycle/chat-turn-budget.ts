@@ -3,6 +3,8 @@
  * 不发送消息、不修改历史、不读取模型配置。独立后台任务必须显式退出本轮作用域。
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { currentMessageTrace, runWithMessageTrace, traceEvent } from '../diagnostics/message-trace/context'
+import { observeTurn } from '../diagnostics/message-trace/turn'
 import { randomUUID } from 'node:crypto'
 import { runWithModelRequestContext, outsideModelRequestContext } from '../core/model-request-context'
 import type { ModelTimeBudget } from '../core/model-request-context'
@@ -22,6 +24,8 @@ const activeStages = new Map<TurnStage, { turn: ChatTurnBudget; exited: Promise<
 
 export class ChatTurnBudget {
   readonly id = randomUUID()
+  readonly trace: ReturnType<typeof currentMessageTrace> = currentMessageTrace()
+  readonly traceModel = this.trace ? traceEvent : undefined
   readonly controller = new AbortController()
   readonly createdAt = Date.now()
   readonly signal = this.controller.signal
@@ -47,6 +51,7 @@ export class ChatTurnBudget {
   // 建立唯一身份；不在无须聊天的入口留下计时器或全局记录。
   constructor(readonly identity: TurnIdentity, private readonly log?: (event: TurnEvent) => void, validity?: () => boolean) {
     this.random = identity.random === true
+    if (this.trace) this.trace.row.turnId = this.id
     this.validity = validity
   }
 
@@ -189,6 +194,7 @@ export class ChatTurnBudget {
 
   // 只记录身份和时间摘要；日志故障不得影响取消与资源释放。
   event(event: string, detail: TurnEvent = {}): void {
+    if (this.trace) observeTurn(this,event,detail)
     try { this.log?.({ event, turnId: this.id, channelKey: this.identity.channelKey, messageId: this.identity.messageId || '',
       tier: this.recordImages ? 'record_images' : 'normal', random: this.random, stage: this.stage, reason: this.reason,
       preprocessMs: this.preprocessMs, queueMs: this.queuedAt === null ? 0 : (this.startedAt ?? Date.now()) - this.queuedAt,
@@ -212,10 +218,14 @@ export async function cancelChatTurnStages(): Promise<void> {
 }
 
 // 运行明确绑定的聊天任务，使辅助模型、工具和发送共用同一身份。
-export function runWithChatTurn<T>(turn: ChatTurnBudget, fn: () => T): T { return turnScope.run(turn, () => runWithModelRequestContext(turn, fn)) }
+export function runWithChatTurn<T>(turn: ChatTurnBudget, fn: () => T): T {
+  return runWithMessageTrace(turn.trace, () => turnScope.run(turn, () => runWithModelRequestContext(turn, fn)))
+}
 
 // 正式接受的独立后台任务使用自身预算；调用前必须完成本轮有效性检查。
-export function outsideChatTurn<T>(fn: () => T): T { return turnScope.run(undefined, () => outsideModelRequestContext(fn)) }
+export function outsideChatTurn<T>(fn: () => T): T {
+  return runWithMessageTrace(undefined, () => turnScope.run(undefined, () => outsideModelRequestContext(fn)))
+}
 
 // 读取当前显式任务作用域；未进入频道聊天的业务不受聊天预算影响。
 export function currentChatTurn(): ChatTurnBudget | undefined { return turnScope.getStore() }

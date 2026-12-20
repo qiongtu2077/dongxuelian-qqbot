@@ -5,6 +5,7 @@
  * 接近 300 行，新增逻辑须谨慎。
  */
 const path = require('path')
+const { observeSend } = require('./diagnostics/message-trace/send') as typeof import('./diagnostics/message-trace/send')
 const {
   DATA_DIR,
   SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE,
@@ -304,10 +305,10 @@ async function handleOperationalCommandDomain(session: HandlerSession, ctx: Hand
     let forwardOk = false
     const internalBot = session.bot?.internal
     if (typeof internalBot?.sendGroupForwardMsg === 'function') {
-      try { forwardOk = !!(await internalBot.sendGroupForwardMsg.call(internalBot, groupId, nodes)) } catch { forwardOk = false }
+      try { forwardOk = !!(await observeSend(() => internalBot.sendGroupForwardMsg!(groupId, nodes), 'command', 1, true)) } catch { forwardOk = false }
     }
     if (!forwardOk) {
-      try { forwardOk = !!(await sendForwardMsg(groupId, nodes)) } catch { /* fall through */ }
+      try { forwardOk = !!(await observeSend(() => sendForwardMsg(groupId, nodes), 'command', 1, true)) } catch { /* fall through */ }
     }
     if (forwardOk) return handled()
 

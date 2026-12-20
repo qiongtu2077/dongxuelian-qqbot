@@ -5,6 +5,8 @@ import * as dashboardApi from '../../../packages/koishi-plugin-dashboard/fronten
 jest.mock('../../../packages/koishi-plugin-dashboard/frontend/src/api', () => ({
   changePassword: jest.fn(),
   clearDashboardSession: jest.fn(),
+  fetchMobile: jest.fn().mockResolvedValue({ok:true,data:{maxDevices:10,canPair:false,devices:[],audits:[]}}),
+  isAdminRequired: jest.fn(response=>response?.code==='ADMIN_REQUIRED'),
 }))
 
 // Mounts the browser settings view with the supplied administrator dialog.

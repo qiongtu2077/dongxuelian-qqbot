@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const task_summary_cache_1 = require("../resource-common/task-summary-cache");
+const context_1 = require("../diagnostics/message-trace/context");
 const { isFixedReportExecutionKind } = require('../resource-common/resource-task-kinds');
 const { appendJsonlEvent, ensureDir, isProcessAlive, listJsonFiles, nowIso, readJsonFile, removePath, renameFileAtomic, sanitizeId, writeJsonAtomic, } = require('../resource-common/files');
 const { redactSensitiveData, redactSensitiveText } = require('../core/redactor');
@@ -116,6 +117,9 @@ function submitResourceTask(input) {
         notify: redactRecord(input.notify || { target: 'none', status: 'pending' }),
     };
     writeJsonAtomic(getTaskFile('pending', task.kind, task.id), task);
+    (0, context_1.traceEvent)('resource.task', { taskId: task.id, target: task.kind });
+    if (task.kind === 'agent_task')
+        (0, context_1.traceEvent)('route.handoff', { target: 'agent', taskId: task.id });
     writeWorkerEvent('task_created', { taskId: task.id, kind: task.kind, source: task.source, channelKey: task.channelKey, priority: task.priority });
     return task;
 }

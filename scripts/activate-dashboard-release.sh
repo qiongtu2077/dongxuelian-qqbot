@@ -43,6 +43,26 @@ esac
 
 PACKAGES="agent-console koishi-plugin-dashboard koishi-plugin-dongxuelian-ai koishi-plugin-dongxuelian-help koishi-plugin-group-name-at koishi-plugin-defense koishi-plugin-local-video-sender koishi-plugin-group-leave-notice koishi-plugin-dongxuelian-poke koishi-plugin-pet-bridge koishi-plugin-daily-report"
 
+# 共享数据必须独立于版本回收及整目录替换。首次迁移前也不允许旧追踪文件进入回滚副本。
+data_root="$(realpath -m "$DATA_DIR")"
+case "$data_root/" in
+  "$(realpath -m "$RELEASE_ROOT")/"*) echo 'runtime data must stay outside immutable releases' >&2; exit 2 ;;
+esac
+if [ ! -L "$CURRENT_LINK" ]; then
+  for base in packages node_modules; do
+    for package_name in $PACKAGES; do
+      source_dir="$APP_DIR/$base/$package_name"
+      case "$data_root/" in
+        "$(realpath -m "$source_dir")/"*) echo 'runtime data overlaps a managed package' >&2; exit 2 ;;
+      esac
+      if [ ! -L "$source_dir/data" ] && { [ -e "$source_dir/data/message-trace" ] || [ -e "$source_dir/data/message-trace-config.json" ] || [ -e "$source_dir/data/lianboard-devices" ]; }; then
+        echo 'message trace data must be moved out of the legacy package before migration' >&2
+        exit 2
+      fi
+    done
+  done
+fi
+
 # Writes only release metadata and a bounded error string to the durable progress file.
 write_result() {
   state="$1"

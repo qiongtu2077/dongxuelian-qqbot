@@ -8,6 +8,7 @@ const { readResourceSnapshot } = require('../resource-scheduler/resource-snapsho
 const { getResourceGateStatus } = require('../resource-gate/gate') as typeof import('../resource-gate/gate')
 const { AI_CAPABILITIES, loadCapabilityConfigSync, getProviderCatalogEntry, isProviderKeyConfigured } = require('../core/ai-capability-config') as typeof import('../core/ai-capability-config')
 const { runTextConnectivityCheck } = require('../diagnostics/model-connectivity') as typeof import('../diagnostics/model-connectivity')
+const { observeSend } = require('../diagnostics/message-trace/send') as typeof import('../diagnostics/message-trace/send')
 const { formatRecentModelDiagnostic } = require('../core/request-diagnostics') as typeof import('../core/request-diagnostics')
 const { loadRuntimeSettings, getRandomTriggerBaseRate, getRandomWhitelistStatus } = require('../behavior/runtime-settings') as typeof import('../behavior/runtime-settings')
 const { getGroupPersona } = require('../persona/persona') as typeof import('../persona/persona')
@@ -166,7 +167,7 @@ async function buildStatusCommandReply(session: StatusSession, checkConnectivity
   const sender = groupId ? internal?.sendGroupForwardMsg : internal?.sendPrivateForwardMsg
   if (target && typeof sender === 'function') {
     const nodes = [{ type: 'node', data: { name: '东雪莲pro', uin: String(session.selfId || session.bot?.selfId || '10000'), content: text } }]
-    try { if (await sender.call(internal, target, nodes)) return undefined } catch { /* 记录发送失败时保留可读状态回复。 */ }
+    try { if (await observeSend(() => sender.call(internal, target, nodes), 'command', 1, true)) return undefined } catch { /* 记录发送失败时保留可读状态回复。 */ }
   }
   return text
 }

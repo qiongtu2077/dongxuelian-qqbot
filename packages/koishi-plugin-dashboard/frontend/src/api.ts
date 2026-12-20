@@ -167,7 +167,8 @@ async function postPlain<T = unknown>(path: string, data: unknown): Promise<ApiR
 export interface DashboardSession {
   access: boolean
   admin: boolean
-  mode: 'source' | 'local' | 'password' | 'anonymous'
+  mode: 'source' | 'local' | 'password' | 'anonymous' | 'device'
+  secureEntry?: boolean
 }
 
 /** 自检只读取权限，退出抑制通过当前标签页的请求头生效。 */
@@ -177,6 +178,13 @@ export async function readDashboardSession(signal?: AbortSignal) {
 
 export async function login(password: string): Promise<ApiResult<ApiMessageData>> { return postPlain<ApiMessageData>('/login', { password }) }
 export async function verifyAdmin(password: string): Promise<ApiResult<ApiMessageData | null>> { return post<ApiMessageData>('/admin/verify', { password }) }
+export function logoutSecureEntry() {return post('/mobile/logout',{})}
+export function fetchMobile<T>(resource:'devices'|'pairings',signal?:AbortSignal) {return get<T>('/mobile/'+resource,true,10000,signal)}
+export function issueMobilePairing(address:string,name:string) {return post('/mobile/pairings',{address,name},true)}
+export function cancelMobilePairing(id:string) {return del('/mobile/pairings',{id},true)}
+export function revokeMobile(id:string) {return post('/mobile/revoke',{id},true)}
+export function setMobileLimit(maxDevices:number) {return put('/mobile/policy',{maxDevices},true)}
+export function unbindMobile() {return post('/mobile/unbind',{})}
 export async function changePassword(type: string, oldPassword: string, newPassword: string): Promise<ApiResult<ApiMessageData | null>> { return put<ApiMessageData>('/auth/password', { type, oldPassword, newPassword }, true) }
 export async function resetPassword(resetToken: string): Promise<ApiResult<ApiMessageData>> { return postPlain<ApiMessageData>('/auth/reset-password', { resetToken }) }
 export { setAdminToken, getAdminToken, clearAdminToken, clearDashboardSession }
@@ -276,17 +284,25 @@ export async function fetchAdminIds() { return get('/admin-ids', true) }
 export async function updateAdminIds(ids: string[]) { return put('/admin-ids', { ids }, true) }
 export async function fetchThrottle() { return get('/throttle') }
 export async function saveThrottle(data: unknown) { return put('/throttle', data, true) }
-export async function fetchLogs(params: Record<string, unknown> = {}) {
+function logParams(params: Record<string, unknown>) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue
     if (Array.isArray(value)) query.set(key, value.join(','))
     else query.set(key, String(value))
   }
-  const suffix = query.toString() ? '?' + query.toString() : ''
-  return get('/bot/activity' + suffix, true)
+  const encoded = query.toString()
+  return encoded ? '?' + encoded : ''
 }
-export async function fetchLoggingConfig() { return get('/logging') }
+export function fetchLogs(params: Record<string, unknown> = {}, signal?: AbortSignal) {
+  return get('/bot/activity' + logParams(params), true, 10000, signal)
+}
+export function fetchLogCenter<T>(view: 'list'|'detail'|'copy'|'today'|'activity'|'incidents'|'incident'|'config', params: Record<string,unknown>, signal?:AbortSignal) {
+  return get<T>('/message-trace/' + view + logParams(params), true, 15000, signal)
+}
+export function saveTraceConfig(data:{enabled:boolean;preview:boolean;confirmPreview:boolean}) { return put('/message-trace/config',data,true) }
+export function acknowledgeIncident(id:string) { return post('/message-trace/known',{id},true) }
+export async function fetchLoggingConfig(signal?:AbortSignal) { return get('/logging',false,10000,signal) }
 export async function saveLoggingConfig(data: unknown) { return put('/logging', data, true) }
 export async function fetchAgentConfig() { return get('/agent/config', true) }
 export async function saveAgentConfig(data: unknown) { return put('/agent/config', data, true) }

@@ -39,6 +39,7 @@ interface SendResultLike {
     };
 }
 interface SendReplyOptions {
+    traceKind?: 'reply' | 'notice' | 'command';
     noQuote?: boolean;
     noReplyTo?: boolean;
     forceQuote?: boolean;

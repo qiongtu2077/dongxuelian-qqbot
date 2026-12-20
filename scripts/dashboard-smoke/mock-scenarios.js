@@ -659,6 +659,8 @@ async function runClicks(page) {
   await waitForText(page, '访问密码')
 
   await clickSidebarTab(page, '日志中心')
+  await waitForText(page, '模拟追踪记录')
+  await clickText(page, '原始日志')
   await waitForText(page, 'mock log line')
 
   await clickSidebarTab(page, '终端控制')

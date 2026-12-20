@@ -6,6 +6,7 @@
  * ========================================================================== */
 const fsSync = require('fs')
 import { cancelChatTurnStages } from './chat-turn-budget'
+import { recordRuntime } from '../diagnostics/message-trace/runtime'
 const { openGroupSceneWrites, closeGroupSceneWrites } = require('../routing/group-scene-index') as typeof import('../routing/group-scene-index')
 const { clearTopicSwitchLocks } = require('../chat/chat-topic-switch') as typeof import('../chat/chat-topic-switch')
 const path = require('path')
@@ -127,6 +128,7 @@ interface LifecycleContext {
   bots?: LifecycleBotLike[]
   bot?: LifecycleBotLike | null
   on(event: 'ready' | 'dispose', handler: () => unknown): void
+  on(event: 'bot-status-updated', handler: (bot: { platform?:string; selfId?:string; status?:number }) => void): void
   logger(name: string): LifecycleLoggerLike
 }
 
@@ -333,6 +335,17 @@ function registerPluginLifecycle(ctx: LifecycleContext, options: PluginLifecycle
     }
   }
 
+  const disconnecting = new WeakSet<object>()
+  ctx.on('bot-status-updated', bot => {
+    if (bot.platform !== 'onebot') return
+    // Satori 的主动停止依次发送 DISCONNECT、OFFLINE，不能当作意外掉线。
+    if (bot.status === 3) { disconnecting.add(bot); return }
+    const stopped = disconnecting.delete(bot)
+    if (bot.status === 0) recordRuntime(stopped ? 'protocol.stopped' : 'protocol.offline','onebot',bot.selfId)
+    else if (bot.status === 1) recordRuntime('protocol.online','onebot',bot.selfId)
+    else if (bot.status === 2 || bot.status === 4) recordRuntime('protocol.connecting','onebot',bot.selfId)
+  })
+
   ctx.on('ready', async () => {
     const recovery = discardInterruptedRuntimeState()
     const gate = recovery.gate as { lockRemoved?: boolean, ticketsRemoved?: number }
@@ -372,6 +385,7 @@ function registerPluginLifecycle(ctx: LifecycleContext, options: PluginLifecycle
     await runResultNotifierOnce()
     registerTaskCompletedCallback(onTaskCompleted)
     startDoneWatcher()
+    recordRuntime('service.ready','bot')
     ctx.logger('dongxuelian-ai').info(`dongxuelian-ai ${PLUGIN_VERSION} loaded`)
   })
 
@@ -416,6 +430,7 @@ function registerPluginLifecycle(ctx: LifecycleContext, options: PluginLifecycle
     clearLocateSnapshots()
     clearRandomPendingState()
     clearStartupSchedulers()
+    recordRuntime('service.disposed','bot')
     try {
       await stopOwnedWorkerProcesses()
     } catch (error) {

@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const task_summary_cache_1 = require("../../resource-common/task-summary-cache");
+const context_1 = require("../../diagnostics/message-trace/context");
+const runtime_1 = require("../../diagnostics/message-trace/runtime");
 const { DATA_DIR } = require('../../core/constants');
 const { appendJsonlEvent, ensureDir, listJsonFiles, isProcessAlive, nowIso, readJsonFile, removePath, sanitizeId, writeJsonAtomic, } = require('../../resource-common/files');
 const { redactSensitiveText } = require('../../core/redactor');
@@ -62,6 +64,7 @@ function ensureMediaDirs() {
 // 写入 S6 事件。
 function writeMediaEvent(event, data = {}) {
     appendJsonlEvent(mediaEventFile(), { event, ...data });
+    (0, runtime_1.observeMedia)(event, data.kind, data.taskId);
 }
 // 在媒体任务 JSON 边界验证队列 DTO，避免宽泛对象进入队列状态机。
 function parseMediaTask(value) {
@@ -661,11 +664,13 @@ function enqueueMediaTask(input) {
     const cachedResult = cached?.result;
     const reusable = cached && (!isImageTask || (cachedResult?.ok === true && Date.parse(String(cached.expiresAt || '')) > Date.now()));
     if (reusable) {
+        (0, context_1.traceEvent)('media.cache', { target: input.kind });
         writeMediaEvent('media_cache_reused', { kind: input.kind, channelKey: input.channelKey, messageId: input.messageId, urlHash: hash });
         return { reused: true, cache: cacheIndex[hash], urlHash: hash };
     }
     const existing = findExistingMediaTask(hash, input.kind);
     if (existing) {
+        (0, context_1.traceEvent)('media.task', { taskId: existing.id, target: existing.kind, reason: 'deduplicated' });
         writeMediaEvent('media_task_deduped', { taskId: existing.id, kind: existing.kind, urlHash: hash });
         return { reused: false, existing, urlHash: hash };
     }
@@ -687,6 +692,7 @@ function enqueueMediaTask(input) {
     writeJsonAtomic(path.join(mediaKindDir(input.kind), `${task.id}.json`), task);
     invalidatePendingMediaProbeCache();
     const dropped = enforceMediaQueueLimit(input.kind);
+    (0, context_1.traceEvent)('media.task', { taskId: task.id, target: task.kind });
     writeMediaEvent('media_task_created', { taskId: task.id, kind: task.kind, channelKey: task.channelKey, messageId: task.messageId, dropped });
     return task;
 }

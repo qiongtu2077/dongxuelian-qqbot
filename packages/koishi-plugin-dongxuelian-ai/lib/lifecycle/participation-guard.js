@@ -9,6 +9,8 @@ exports.installParticipationGuard = installParticipationGuard;
  * 状态: 每个安装实例保存还原记录，插件卸载时恢复原对象。
  */
 const { isSessionParticipationEnabled, isOneBotActionAllowed } = require('../core/participation-policy');
+const context_1 = require("../diagnostics/message-trace/context");
+const runtime_1 = require("../diagnostics/message-trace/runtime");
 // 表示总开关阻止发送，调用方会走已有取消或失败清理路径。
 class ParticipationDisabledError extends Error {
     constructor() {
@@ -45,13 +47,24 @@ function installParticipationGuard(ctx) {
         if (!dispatch || !internal)
             throw new Error('OneBot 参与策略安装失败：适配器未初始化');
         const guardedInternal = guardInternal(internal);
+        let policyInvalid = false;
         // 在事件进入各插件之前阻止消息、群通知及私聊，不产生拒绝提示。
         const guardedDispatch = function (session) {
             try {
-                if (!isSessionParticipationEnabled(session))
+                const allowed = isSessionParticipationEnabled(session);
+                if (policyInvalid)
+                    (0, runtime_1.recordRuntime)('config.valid', 'participation');
+                policyInvalid = false;
+                if (!allowed) {
+                    if (session.type === 'message' && session.userId && session.userId !== (session.selfId || this.selfId))
+                        (0, context_1.countDisabledMessage)();
                     return;
+                }
             }
             catch (error) {
+                if (!policyInvalid)
+                    (0, runtime_1.recordRuntime)('config.invalid', 'participation');
+                policyInvalid = true;
                 ctx.logger('participation').warn(`参与策略读取失败，已阻止会话：${error.message}`);
                 return;
             }

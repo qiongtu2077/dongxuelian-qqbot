@@ -1,4 +1,5 @@
 'use strict';
+const deploy_trace_protection_1 = require("./deploy-trace-protection");
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -86,11 +87,14 @@ function ensureWritableDir(dir) {
     fs.writeFileSync(probe, 'ok', 'utf8');
     fs.unlinkSync(probe);
 }
+// 将打包资源同步至工作区，禁止整体替换或复制包含追踪数据的目录。
 function copyWorkspaceResource(sourceRoot, targetRoot, relativePath, options = {}) {
     const source = path.join(sourceRoot, relativePath);
     const target = path.join(targetRoot, relativePath);
     if (!fs.existsSync(source))
         return false;
+    if ((0, deploy_trace_protection_1.touchesMessageTrace)(source) || (0, deploy_trace_protection_1.touchesMessageTrace)(target))
+        throw new Error('部署资源与消息追踪路径重叠');
     if (options.replace)
         fs.rmSync(target, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -492,18 +496,26 @@ function readLocalDeployManifest() {
         return { version: 1, files: [] };
     }
 }
+// 仅备份受部署器管理的普通配置，排除追踪及其开关。
 function backupLocalDeployFile(filePath, rel, timestamp) {
+    if ((0, deploy_trace_protection_1.touchesMessageTrace)(filePath))
+        return '';
     if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile())
         return '';
     const backupRel = path.posix.join('data', 'backups', 'dashboard-local-deploy', String(timestamp), rel.replace(/[<>:"|?*]/g, '_'));
     const backupPath = resolveProjectRel(backupRel);
+    if ((0, deploy_trace_protection_1.touchesMessageTrace)(backupPath))
+        throw new Error('部署备份与消息追踪路径重叠');
     fs.mkdirSync(path.dirname(backupPath), { recursive: true });
     fs.copyFileSync(filePath, backupPath);
     return backupRel;
 }
+// 写入本地部署配置并记录变更，追踪路径必须在读取旧内容之前拒绝。
 function writeTrackedLocalFile(rel, content, options, timestamp) {
     const cfg = options || {};
     const filePath = resolveProjectRel(rel);
+    if ((0, deploy_trace_protection_1.touchesMessageTrace)(filePath))
+        throw new Error('部署不能覆盖消息追踪记录或配置');
     const text = String(content);
     const existed = fs.existsSync(filePath);
     const beforeHash = existed ? fileSha256(filePath) : '';
@@ -603,6 +615,7 @@ function buildLocalReadyCheck() {
     const basicReady = checks.node && checks.npm && checks.dependencies && checks.localConfig && checks.napcatInstalled && checks.napcatStarted && checks.onebotPort && checks.koishiStarted;
     return { ok: true, blocked: false, localDeployTarget: target, basicReady, fullyReady: basicReady && checks.aiKey, checks, node: nodeInfo, npm: npmInfo, dependencies, localConfig, napcat, koishi, aiKey, dashboardUrl: `http://127.0.0.1:${PORT}/dashboard/`, koishiUrl: 'http://127.0.0.1:' + resolveKoishiListenPort() + '/', napcatUrl: 'http://127.0.0.1:' + resolveNapcatWebuiListenPort() + '/', message: basicReady ? (aiKey.configured ? '本地部署已完成，AI Key 已配置' : '基础部署已完成，AI Key 未配置，AI 回复暂不可用') : '本地部署尚未完全就绪，请查看未通过的检查项' };
 }
+// 先按实际数据根识别追踪记录，再处理旧清单的摘要和删除策略。
 function buildLocalConfigPreview() {
     const manifest = readLocalDeployManifest();
     const files = [];
@@ -621,6 +634,10 @@ function buildLocalConfigPreview() {
         }
         catch (e) {
             files.push({ path: item.path, action: 'error', reason: getErrorMessage(e) });
+            continue;
+        }
+        if ((0, deploy_trace_protection_1.touchesMessageTrace)(filePath)) {
+            files.push({ path: item.path, action: 'keep', reason: '消息追踪由机器人按保留期限清理' });
             continue;
         }
         let stat = null;
@@ -648,7 +665,7 @@ function buildLocalConfigPreview() {
         files.push({ path: item.path, action: 'delete', size: stat.size, reason: item.reason || '本工具生成的本地部署配置', sha256: currentHash });
     }
     const protectedPaths = ['runtime/napcat', 'runtime/downloads', 'data/ai-openai-key.txt', 'data/ai-deepseek-key.txt', 'data/ai-dashscope-key.txt', 'data/user-profiles', 'runtime/logs'].filter(rel => fs.existsSync(resolveProjectRel(rel))).map(rel => ({ path: rel, action: 'keep', reason: '用户数据或运行时文件默认保留' }));
-    return { ok: true, files, protected: protectedPaths, manifest: { exists: fs.existsSync(LOCAL_DEPLOY_MANIFEST_FILE), path: toProjectRel(LOCAL_DEPLOY_MANIFEST_FILE) } };
+    return { ok: true, files, protected: [...protectedPaths, ...(0, deploy_trace_protection_1.protectedTraceEntries)()], manifest: { exists: fs.existsSync(LOCAL_DEPLOY_MANIFEST_FILE), path: toProjectRel(LOCAL_DEPLOY_MANIFEST_FILE) } };
 }
 function deleteLocalConfigFiles() {
     const preview = buildLocalConfigPreview();

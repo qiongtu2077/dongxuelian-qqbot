@@ -1,4 +1,6 @@
 'use strict';
+const management_runtime_1 = require("koishi-plugin-dongxuelian-ai/lib/public/management-runtime");
+const { recordRuntime } = (0, management_runtime_1.loadManagementModule)('diagnostics.runtimeEvents');
 const fs = require('fs');
 const path = require('path');
 const { exec, execSync } = require('child_process');
@@ -162,11 +164,15 @@ function handlePostBotStart(req, res) {
     if (!requireAdmin(req, res))
         return;
     const restartScript = path.join(KOISHI_DIR, 'restart.sh');
-    if (!fs.existsSync(restartScript))
+    if (!fs.existsSync(restartScript)) {
+        recordRuntime('service.start_failed', 'bot');
         return json(res, { ok: false, message: '启动脚本不存在，请检查部署目录' }, 400);
+    }
     exec(`bash "${restartScript.replace(/\\/g, '/')}"`, { maxBuffer: 512 * 1024 }, (err) => {
-        if (err)
+        if (err) {
+            recordRuntime('service.start_failed', 'bot');
             log('start bot failed: ' + err.message);
+        }
     });
     return json(res, { ok: true, message: '启动命令已发送' });
 }
@@ -178,6 +184,7 @@ function handlePostBotStop(req, res) {
         return json(res, { ok: true, message: '已停止所有 koishi 进程' });
     }
     catch (e) {
+        recordRuntime('service.stop_failed', 'bot');
         return json(res, { ok: false, message: getErrorMessage(e) });
     }
 }
@@ -198,6 +205,8 @@ function handlePutMaintenance(req, res) {
                     fs.unlinkSync(f);
                 }
                 catch { /* non-critical: stale token cleanup */ }
+            if (fs.existsSync(f) === !!enabled)
+                recordRuntime(enabled ? 'maintenance.enabled' : 'maintenance.disabled', 'maintenance');
             return json(res, { ok: true, message: enabled ? '维护模式已开启' : '维护模式已关闭' });
         }
         catch (e) {
@@ -226,6 +235,7 @@ function handlePutThrottle(req, res) {
             const f = path.join(DATA_DIR, 'ai-throttle-config.json');
             fs.writeFileSync(f + '.tmp', JSON.stringify({ maxPerMinute: data.maxPerMinute }, null, 2), 'utf8');
             fs.renameSync(f + '.tmp', f);
+            recordRuntime('config.saved', 'throttle');
             json(res, { ok: true, message: '节流配置已更新' });
         }
         catch (e) {

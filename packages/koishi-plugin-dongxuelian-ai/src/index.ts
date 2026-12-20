@@ -20,6 +20,9 @@
  * - 新增函数超过 50 行 → 独立模块。
  * ========================================================================== */
 const fs = require('fs/promises')
+const { installMessageTraces, traceMiddleware, traceEvent, traceMessageType, deferMessageTrace } =
+  require('./diagnostics/message-trace/context') as typeof import('./diagnostics/message-trace/context')
+const { observeSend } = require('./diagnostics/message-trace/send') as typeof import('./diagnostics/message-trace/send')
 const satoriCore = require('@satorijs/core')
 const KoishiSession = satoriCore.Session
 const KoishiBot = satoriCore.Bot
@@ -220,6 +223,7 @@ interface IndexContext {
   middleware(handler: (session: IndexSession, next: () => unknown | Promise<unknown>) => unknown | Promise<unknown>): unknown
   on(event: 'ready' | 'dispose', handler: () => unknown): void
   on(event: 'bot-connect', handler: (bot: import('./lifecycle/participation-guard').GuardBot) => void): void
+  on(event: 'bot-status-updated', handler: (bot: { platform?:string; selfId?:string; status?:number }) => void): void
 }
 
 interface IndexSession {
@@ -257,6 +261,7 @@ interface IndexSession {
 }
 
 interface IndexChatMeta {
+  traceKind?: 'notice'
   rareConfirmed?: boolean
   randomReplyMode?: string
   [key: string]: unknown
@@ -290,6 +295,7 @@ interface IndexIncomingAnalysis {
 }
 
 interface IndexRandomSendOptions {
+  traceKind?: 'reply' | 'notice' | 'command'
   randomFreshness?: {
     channelKey: string
     triggerMessageVersion: number
@@ -434,6 +440,7 @@ function safeSendReplyWithFreshness(
 function shouldDropQueuedBotWork(ctx: IndexContext, channelKey: string, commandType: BotCommandType, label: string): boolean {
   const { directive } = decideEntryDirective(commandType)
   if (directive.action === 'pass') return false
+  traceEvent('rule.cancel',{reason:'resource_changed'})
   cancelPendingRandom(channelKey, `queued-${directive.action}`)
   logDebug(ctx, 'bot-mode', `drop queued work label=${label} channel=${channelKey} command=${commandType} action=${directive.action} reason=${directive.reason}`)
   return true
@@ -489,8 +496,9 @@ function apply(ctx: IndexContext): void {
   ctx.on('dispose', resetCapabilityFailureNotifier)
   ctx.on('dispose', flushTokenUsage)
   registerPluginLifecycle(ctx, { agentEngine, configureAgentQueue, chat, retellAgentResult })
+  ctx.on('dispose', installMessageTraces(reason => ctx.logger('message-trace').warn(reason)))
 
-  ctx.middleware(async (session, next) => {
+  ctx.middleware(traceMiddleware<IndexSession>(async (session, next) => {
     const content = session.content || ''
     const selfId = String(session.selfId || session.bot?.selfId || '')
     const resolveBot = createBotResolver(ctx, session)
@@ -500,14 +508,18 @@ function apply(ctx: IndexContext): void {
     try {
       await fs.access(MAINTENANCE_FILE)
       // 维护期间仍允许低成本状态查询，由同一状态模块解释当前限制。
-      if (isStatusCommand(normalizeText(stripMentions(content)))) return buildStatusCommandReply(session, /^AI状态$/i.test(normalizeText(stripMentions(content))))
+      if (isStatusCommand(normalizeText(stripMentions(content)))) {
+        traceEvent('command.handled',{target:'maintenance_status'})
+        return buildStatusCommandReply(session, /^AI状态$/i.test(normalizeText(stripMentions(content))))
+      }
+      traceEvent('rule.block',{reason:'maintenance'})
       if (!session.isDirect && !isDirectAtBot(session)) return next()
       if (!session.isDirect) {
         bumpExplicitInteractionVersion(getChannelKey(session))
         cancelPendingRandom(getChannelKey(session), 'maintenance-explicit')
       }
       const mt = (await fs.readFile(MAINTENANCE_FILE, 'utf8')).trim() || '优化中'
-      await session.send(mt).catch(ignoreIndexSendFailure)
+      await observeSend(() => session.send(mt),'notice').catch(ignoreIndexSendFailure)
       return
     } catch { /* non-critical: absence of maintenance flag is the normal path */ }
 
@@ -532,6 +544,7 @@ function apply(ctx: IndexContext): void {
 
     const entryTurn = createChatTurn(channelKey, session, ctx)
     const forwardSummaryText = await resolveForwardSummary(session, content, ctx, { turn: entryTurn })
+    traceMessageType(analyzed,!!forwardSummaryText)
 
     const armedEventDump = getArmedEventDump(getChannelKey(session))
     if (armedEventDump) {
@@ -539,15 +552,18 @@ function apply(ctx: IndexContext): void {
         const dumpPath = await dumpSessionEvent(session, analyzed, plain, memoryText)
         clearArmedEventDump(getChannelKey(session))
         ctx.logger('dongxuelian-ai').info(`captured raw session event: ${dumpPath}`)
-        await session.send(`已抓到原始事件：${dumpPath}`).catch(ignoreIndexSendFailure)
+        await observeSend(() => session.send(`已抓到原始事件：${dumpPath}`), 'command').catch(ignoreIndexSendFailure)
       } catch (error) {
         clearArmedEventDump(getChannelKey(session))
         ctx.logger('dongxuelian-ai').warn(`event dump failed: ${getIndexErrorMessage(error)}`)
-        await session.send('原始事件抓取失败。').catch(ignoreIndexSendFailure)
+        await observeSend(() => session.send('原始事件抓取失败。'), 'command').catch(ignoreIndexSendFailure)
       }
     }
 
-    if (!plain && !directAt && !session.isDirect && !analyzed.hasVisual && !analyzed.hasAudio && !analyzed.hasFile) return next()
+    if (!plain && !directAt && !session.isDirect && !analyzed.hasVisual && !analyzed.hasAudio && !analyzed.hasFile) {
+      traceEvent('rule.skip',{reason:'no_content'})
+      return next()
+    }
     currentMessageVersion = bumpChannelMessageVersion(channelKey)
     if (directAt) markExplicitInteraction('direct-at')
 
@@ -556,6 +572,7 @@ function apply(ctx: IndexContext): void {
 
     if (isReservedCommand(plain) && !isGithubPreviewCommand(plain)) {
       markExplicitInteraction('reserved-command')
+      traceEvent('route.handoff',{target:'reserved_command'})
       return next()
     }
 
@@ -573,23 +590,32 @@ function apply(ctx: IndexContext): void {
     })
     const { directive: botDirective } = decideEntryDirective(botCommandType)
     if (botCommandType === 'github_query' && botDirective.action === 'pass') {
-      if (!hasAdminPermission(session) && (await loadUserBlacklist()).has(entryUserId)) return next()
+      if (!hasAdminPermission(session) && (await loadUserBlacklist()).has(entryUserId)) {
+        traceEvent('rule.block',{reason:'blacklist'})
+        return next()
+      }
       markExplicitInteraction('github-query')
-      return await githubPreview.handle(session, plain)
+      const result = await githubPreview.handle(session, plain)
+      traceEvent('command.handled',{target:'github'})
+      return result
     }
     if (botDirective.action === 'queue_daily') {
       markExplicitInteraction('daily-command')
+      traceEvent('route.handoff',{target:'daily_report'})
       return next()
     }
     if (shouldUseLightweightAiStatusFallback(plain, botDirective.action)) {
+      traceEvent('command.handled',{target:'resource_status'})
       markExplicitInteraction('resource-status')
       return buildStatusCommandReply(session, /^AI状态$/i.test(plain))
     }
     if (botDirective.action === 'status_only') {
+      traceEvent('command.handled',{target:'resource_status'})
       markExplicitInteraction('resource-status')
       return buildStatusCommandReply(session, /^AI状态$/i.test(plain))
     }
     if (botDirective.action === 'resource_notice') {
+      traceEvent('rule.block',{reason:'resource_notice'})
       markExplicitInteraction('resource-notice')
       if (inGuild) cancelPendingRandom(channelKey, 'bot-mode-resource-notice')
       return buildThrottledResourceNotice(channelKey, botDirective.resourceState)
@@ -611,12 +637,14 @@ function apply(ctx: IndexContext): void {
             const guardedReply = await resolveGuardedFileQuickReadReply(channelKey, plain, entryUserId, true)
             if (guardedReply) {
               markExplicitInteraction('file-quick-read')
+              traceEvent('command.handled',{target:'file'})
               return guardedReply
             }
           } else {
             const guardedReply = await resolveGuardedFileQuickReadReply(channelKey, plain, entryUserId)
             if (guardedReply) {
               markExplicitInteraction('file-quick-read')
+              traceEvent('command.handled',{target:'file'})
               return guardedReply
             }
           }
@@ -633,6 +661,7 @@ function apply(ctx: IndexContext): void {
           isVoiceQuickReadIntent(plain)
         ) {
           markExplicitInteraction('voice-quick-read')
+          traceEvent('command.handled',{target:'voice'})
           return await resolveVoiceQuickReadReply(channelKey, String(session.messageId || ''))
         }
         if (
@@ -646,6 +675,7 @@ function apply(ctx: IndexContext): void {
           session.messageId
         ) {
           markExplicitInteraction('image-quick-read')
+          traceEvent('command.handled',{target:'image'})
           return await analyzeHistoricalImage.execute({
             messageId: String(session.messageId || ''),
             question: plain,
@@ -662,13 +692,16 @@ function apply(ctx: IndexContext): void {
         botDirective.resourceState === 'red'
       ) {
         markExplicitInteraction('resource-notice')
+        traceEvent('rule.block',{reason:'resource_notice'})
         if (inGuild) cancelPendingRandom(channelKey, 'bot-mode-resource-notice')
         return buildThrottledResourceNotice(channelKey, botDirective.resourceState)
       }
       if (inGuild) cancelPendingRandom(channelKey, `bot-mode-${botDirective.action}`)
+      traceEvent('rule.block',{reason:botDirective.action})
       return
     }
     if (botDirective.action === 'reject') {
+      traceEvent('rule.block',{reason:'resource_rejected'})
       if (inGuild) cancelPendingRandom(channelKey, 'bot-mode-reject')
       return '当前资源正忙，Agent 和工具暂时暂停。'
     }
@@ -696,6 +729,7 @@ function apply(ctx: IndexContext): void {
     })
 
     if (adminCommandMatched && !hasAdminPermission(session)) {
+      traceEvent('rule.block',{reason:'admin_required'})
       return '只有指定管理员能操作这个命令。'
     }
 
@@ -711,6 +745,7 @@ function apply(ctx: IndexContext): void {
     })
     if (inlineAdminResult.matched) {
       markExplicitInteraction('inline-admin-command')
+      traceEvent('command.handled',{target:'admin'})
       return inlineAdminResult.response
     }
 
@@ -725,12 +760,14 @@ function apply(ctx: IndexContext): void {
     })
     if (commandResult.matched) {
       markExplicitInteraction('command')
+      traceEvent('command.handled',{target:'bot'})
       if (Object.prototype.hasOwnProperty.call(commandResult, 'response')) return commandResult.response
       return
     }
     // 以 / 开头且非命令的消息交给后续插件处理（如 dongxuelian-help 的 /help 搜索）
     if (plain.startsWith('/')) {
       markExplicitInteraction('slash-command')
+      traceEvent('route.next',{reason:'slash_command'})
       return next()
     }
 
@@ -747,6 +784,7 @@ function apply(ctx: IndexContext): void {
     const personaWillContent = currentPersonaName ? loadPersonalSkill(currentPersonaName) || undefined : undefined
     const nameMentioned = (!currentPersonaName || personaResolution.source === 'group-abusive') && nameMentionedForBotMode
     const explicitBotInteraction = directAt || nameMentioned || isPrivate || quotedBotSelf
+    if (explicitBotInteraction) traceEvent('message.trigger',{target:directAt ? 'mention' : quotedBotSelf ? 'quote' : isPrivate ? 'private' : 'nickname'})
     if (quotedBotSelf && !directAt) markExplicitInteraction('quoted-self')
     const inRandomWhitelist = getRandomWhitelistStatus(channelKey)
     let isRandomCandidate = inGuild && !explicitBotInteraction && !otherMentions && inRandomWhitelist && !analyzed.shouldSkipForRandomReply
@@ -784,6 +822,7 @@ function apply(ctx: IndexContext): void {
       // 敏感词检查仍按单行匹配，原文排版只用于发送。
       if (repeatResult && !SENSITIVE_KEYWORDS_RE.test(normalizeText(repeatResult.reply))) {
         ctx.logger('dongxuelian-ai').info(`repeat triggered in ${channelKey}: kind=${repeatResult.kind} keyLen=${String(repeatResult.key || '').length}`)
+        traceEvent('message.trigger',{target:'repeat'})
         await safeSendRepeat(ctx, session, repeatResult)
         return next()
       }
@@ -791,6 +830,7 @@ function apply(ctx: IndexContext): void {
 
     let randomTriggered = isRandomCandidate && shouldTriggerRandom(Math.min(resolveRandomTriggerRate(channelKey) * willFactor, 1.0))
     const randomHit = randomTriggered
+    if (randomHit) traceEvent('message.trigger',{target:'random'})
     let delayedRandomScheduled = false
 
     // 连续发言延迟触发
@@ -812,13 +852,15 @@ function apply(ctx: IndexContext): void {
         const pendingMessageVersion = currentMessageVersion
         const pendingTriggerMessageId = session.messageId || ''
         const pendingVisionPayload = prepareVisionRequest(session, analyzed, { content, allowCurrentMessage: analyzed.hasVisual, includeQuote: false }) ? getVisionPayload(session) : undefined
+        const endTrace = deferMessageTrace()
         const timer = setTimeout(() => {
           const p = takePendingRandom(channelKey) as IndexPendingRandomEntry | null
-          if (!p) return
-          if (getExplicitInteractionVersion(channelKey) !== p.explicitVersion) return
-          if (getChannelMessageVersion(channelKey) !== p.triggerMessageVersion) return
-          if (shouldDropQueuedBotWork(ctx, channelKey, 'normal_chat', 'delayed-random-timer')) return
+          if (!p) return endTrace('random_replaced')
+          if (getExplicitInteractionVersion(channelKey) !== p.explicitVersion) return endTrace('explicit_interaction')
+          if (getChannelMessageVersion(channelKey) !== p.triggerMessageVersion) return endTrace('new_message')
+          if (shouldDropQueuedBotWork(ctx, channelKey, 'normal_chat', 'delayed-random-timer')) return endTrace('resource_changed')
           if (shouldTriggerRandom(Math.min(resolveRandomTriggerRate(channelKey) * willFactor, 1.0))) {
+            traceEvent('message.trigger', { target: 'random' })
             resetRandomMiss(channelKey)
             markRandomReplySent(channelKey)
             submitChatTurn(entryTurn, session, async () => {
@@ -883,17 +925,19 @@ function apply(ctx: IndexContext): void {
                     logStaleRandomSkip(ctx, 'delayed-rare-voice', randomSendOptions)
                     return
                   }
-                  const rareVoiceSent = await safeSendRareVoice(ctx, liveSession)
+                  const rareVoiceSent = await safeSendRareVoice(ctx, liveSession, { traceKind:chatMeta.traceKind })
                   if (rareVoiceSent) return
                 }
-                await safeSendReplyWithFreshness(ctx, liveSession, reply, true, resolveBot, { ...randomSendOptions, personaName: p.personaName || '' })
+                await safeSendReplyWithFreshness(ctx, liveSession, reply, true, resolveBot, { ...randomSendOptions, traceKind:chatMeta.traceKind, personaName: p.personaName || '' })
               }
             }, GROUP_CHAT_QUEUE_CAPACITY, { random: true, recordImages: false, isFresh: () => getExplicitInteractionVersion(channelKey) === p.explicitVersion && getChannelMessageVersion(channelKey) === p.triggerMessageVersion })
           } else {
+            endTrace('random_miss')
             incrementRandomMiss(channelKey)
           }
         }, 15000)
         setPendingRandom(channelKey, {
+          endTrace,
           timer,
           combinedText: plain,
           sharedContextNote: pendingSharedContextNote,
@@ -985,17 +1029,27 @@ function apply(ctx: IndexContext): void {
 // 用户黑名单：群聊中不回复，但仍记录消息供上下文使用
     if (inGuild && !hasAdminPermission(session)) {
       const userBlacklist = await loadUserBlacklist()
-      if (userBlacklist.has(String(currentUserId))) return next()
+      if (userBlacklist.has(String(currentUserId))) {
+        traceEvent('rule.block',{reason:'blacklist'})
+        return next()
+      }
     }
 
     if (!explicitBotInteraction) {
+      if (!randomTriggered && !delayedRandomScheduled) {
+        traceEvent('rule.skip',{reason:randomMutedActive ? 'random_muted' : randomCooldownActive ? 'random_cooldown' : isRandomCandidate ? 'random_miss' : 'not_triggered'})
+      }
       if (analyzed.hasVisual || analyzed.hasFile || analyzed.hasEmbed) {
         if (!inRandomWhitelist) return next()
         // 跳过 emoji/sticker/gif 表情包
-        if (/Qzone|Emoji|Sticker|gif/i.test(content)) return next()
+        if (/Qzone|Emoji|Sticker|gif/i.test(content)) {
+          traceEvent('rule.skip',{reason:'sticker'})
+          return next()
+        }
         // 图片/文件/嵌入消息只使用上方统一随机门控，不能在这里二次抽概率。
         if (!randomTriggered) return next()
         if (!prepareVisionRequest(session, analyzed, { content, allowCurrentMessage: true, includeQuote: false }) && !analyzed.hasUsableText) {
+          traceEvent('rule.skip',{reason:'no_media'})
           return next()
         }
       } else if (!randomTriggered) {
@@ -1007,6 +1061,7 @@ function apply(ctx: IndexContext): void {
       // 明确交互后的当前图、直接引用图和图片附件全部进入程序读取链。
       const preparedVision = await prepareExplicitVisionRequest(session)
       if (!preparedVision && !analyzed.hasUsableText) {
+        traceEvent('rule.skip',{reason:'no_usable_content'})
         if (analyzed.hasLink) return next()
         return
       }
@@ -1014,8 +1069,8 @@ function apply(ctx: IndexContext): void {
       if (analyzed.hasLink) return next()
       return
     }
-    if (session._skipVision) { delete session._skipVision; return next() }
-    if (!userText && !isVisionSession(session)) return next()
+    if (session._skipVision) { traceEvent('rule.skip',{reason:'vision_skipped'}); delete session._skipVision; return next() }
+    if (!userText && !isVisionSession(session)) { traceEvent('rule.skip',{reason:'no_content'}); return next() }
 
     if (botMentionCount > 1) {
       logDebug(ctx, 'middleware', `collapsed repeated @bot mentions: ${botMentionCount}`)
@@ -1088,7 +1143,7 @@ function apply(ctx: IndexContext): void {
           enqueueAgentTask: enqueueAgentTaskForChatResult,
           configureAgentQueue: configureAgentQueueForFlows,
         })
-        if (!reply) return
+        if (!reply) { traceEvent('reply.empty',{reason:'empty_response'}); return }
         if (randomTriggered && chatMeta.randomReplyMode === 'ambient_water') {
           randomSendOptions = buildAmbientWaterSendOptions(randomSendOptions)
         }
@@ -1112,7 +1167,8 @@ function apply(ctx: IndexContext): void {
         const code = getIndexErrorCode(err)
         ctx.logger('dongxuelian-ai').warn(`chat failed: name=${getIndexErrorName(err)} code=${code} message=${m}`)
         const quotaReply = getModelQuotaReply(err)
-        if (quotaReply) return safeSendReplyWithFreshness(ctx, liveSession, quotaReply, randomTriggered, resolveBot, randomSendOptions)
+        traceEvent(code === 'EMPTY_RESPONSE' ? 'reply.empty' : 'reply.failed',{reason:quotaReply ? 'quota_exhausted' : code === 'EMPTY_RESPONSE' ? 'empty_response' : 'chat_failed'})
+        if (quotaReply) return safeSendReplyWithFreshness(ctx, liveSession, quotaReply, randomTriggered, resolveBot, { ...randomSendOptions, traceKind:'notice' })
         let msg = '东雪莲暂时无法连接。'
         if (code === 'OUTPUT_TRUNCATED' || code === 'EMPTY_RESPONSE') {
           if (randomTriggered) return
@@ -1129,11 +1185,11 @@ function apply(ctx: IndexContext): void {
         } else if (/429|rate limit|too many requests|quota/i.test(m)) {
           msg = '请求太勤了，稍后再试。'
         }
-        return safeSendReplyWithFreshness(ctx, liveSession, msg, randomTriggered, resolveBot, randomSendOptions)
+        return safeSendReplyWithFreshness(ctx, liveSession, msg, randomTriggered, resolveBot, { ...randomSendOptions, traceKind:'notice' })
       }
     }, maxDepth, { random: randomTriggered, recordImages: explicitBotInteraction && !!session._forwardImageMessages?.length,
       isFresh: () => !randomTriggered || isRandomReplyFresh(randomSendOptions) })
-  })
+  }))
 }
 
 export = {

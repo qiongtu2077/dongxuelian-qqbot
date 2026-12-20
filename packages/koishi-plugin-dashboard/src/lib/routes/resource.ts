@@ -820,6 +820,9 @@ function handlePostResourceMaintenance(req: IncomingMessage, res: ServerResponse
       const data = JSON.parse(body || '{}')
       if (data.enabled) writeFileSyncSafe(MAINTENANCE_FILE, String(data.message || '优化中，别急'))
       else try { fs.unlinkSync(MAINTENANCE_FILE) } catch { /* non-critical: missing maintenance file is already disabled */ }
+      if (fs.existsSync(MAINTENANCE_FILE) === !!data.enabled) {
+        loadManagementModule('diagnostics.runtimeEvents').recordRuntime(data.enabled ? 'maintenance.enabled' : 'maintenance.disabled','maintenance')
+      }
       return json(res, {
         ok: true,
         enabled: !!data.enabled,
@@ -845,6 +848,7 @@ function handlePostResourceMode(req: IncomingMessage, res: ServerResponse) {
       }
       const mods = loadResourceModules()
       const saved = mods.mode.writeServerModeConfig(serverMode, { updatedBy: 'dashboard' })
+      loadManagementModule('diagnostics.runtimeEvents').recordRuntime('config.saved','memory')
       const snapshot = mods.scheduler.readResourceSnapshot()
       return json(res, {
         ok: true,

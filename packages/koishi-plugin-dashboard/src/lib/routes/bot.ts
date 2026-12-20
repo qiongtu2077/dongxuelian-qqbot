@@ -1,6 +1,8 @@
 'use strict'
 
 import type { ExecException } from 'child_process'
+import { loadManagementModule } from 'koishi-plugin-dongxuelian-ai/lib/public/management-runtime'
+const { recordRuntime } = loadManagementModule('diagnostics.runtimeEvents')
 import type { IncomingMessage, ServerResponse } from 'http'
 
 const fs = require('fs') as typeof import('fs')
@@ -195,9 +197,12 @@ function handlePutLogging(req: IncomingMessage, res: ServerResponse): void {
 function handlePostBotStart(req: IncomingMessage, res: ServerResponse): void {
   if (!requireAdmin(req, res)) return
   const restartScript = path.join(KOISHI_DIR, 'restart.sh')
-  if (!fs.existsSync(restartScript)) return json(res, { ok: false, message: '启动脚本不存在，请检查部署目录' }, 400)
+  if (!fs.existsSync(restartScript)) {
+    recordRuntime('service.start_failed','bot')
+    return json(res, { ok: false, message: '启动脚本不存在，请检查部署目录' }, 400)
+  }
   exec(`bash "${restartScript.replace(/\\/g, '/')}"`, { maxBuffer: 512 * 1024 }, (err: ExecException | null) => {
-    if (err) log('start bot failed: ' + err.message)
+    if (err) { recordRuntime('service.start_failed','bot'); log('start bot failed: ' + err.message) }
   })
   return json(res, { ok: true, message: '启动命令已发送' })
 }
@@ -207,7 +212,10 @@ function handlePostBotStop(req: IncomingMessage, res: ServerResponse): void {
   try {
     stopKoishiProcesses()
     return json(res, { ok: true, message: '已停止所有 koishi 进程' })
-  } catch (e) { return json(res, { ok: false, message: getErrorMessage(e) }) }
+  } catch (e) {
+    recordRuntime('service.stop_failed','bot')
+    return json(res, { ok: false, message: getErrorMessage(e) })
+  }
 }
 
 function handleGetMaintenance(req: IncomingMessage, res: ServerResponse): void {
@@ -222,6 +230,7 @@ function handlePutMaintenance(req: IncomingMessage, res: ServerResponse): void {
       const f = path.join(DATA_DIR, 'ai-paused.txt')
       if (enabled) writeFileSyncSafe(f, '优化中，别急')
       else try { fs.unlinkSync(f) } catch { /* non-critical: stale token cleanup */ }
+      if (fs.existsSync(f) === !!enabled) recordRuntime(enabled ? 'maintenance.enabled' : 'maintenance.disabled','maintenance')
       return json(res, { ok: true, message: enabled ? '维护模式已开启' : '维护模式已关闭' })
     } catch (e) { return json(res, { ok: false, message: getErrorMessage(e) }, 400) }
   })
@@ -245,6 +254,7 @@ function handlePutThrottle(req: IncomingMessage, res: ServerResponse): void {
       const f = path.join(DATA_DIR, 'ai-throttle-config.json')
       fs.writeFileSync(f + '.tmp', JSON.stringify({ maxPerMinute: data.maxPerMinute }, null, 2), 'utf8')
       fs.renameSync(f + '.tmp', f)
+      recordRuntime('config.saved','throttle')
       json(res, { ok: true, message: '节流配置已更新' })
     } catch (e) { json(res, { ok: false, message: getErrorMessage(e) }, 400) }
   })

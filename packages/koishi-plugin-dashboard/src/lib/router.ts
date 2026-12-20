@@ -44,12 +44,14 @@ const resourceRoutes = require('./routes/resource') as RouteModule
 const participationRoutes = require('./routes/participation') as RouteModule
 const protocolRoutes = require('./routes/protocol') as RouteModule
 const jmAllowlistRoutes = require('./routes/jm-allowlist') as RouteModule
+const messageTraceRoutes = require('./routes/message-trace') as RouteModule
+const mobileRoutes = require('./routes/mobile') as RouteModule
 
 const exactRoutes = new Map<string, RouteHandler>()
 const prefixRoutes: PrefixRoute[] = []
 const regexRoutes: RegexRoute[] = []
 
-for (const mod of [galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes, botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes, jmAllowlistRoutes]) {
+for (const mod of [galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes, botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes, jmAllowlistRoutes, messageTraceRoutes, mobileRoutes]) {
   if (mod.routes) for (const [key, handler] of Object.entries(mod.routes)) exactRoutes.set(key, handler)
   if (mod.prefixRoutes) {
     if (Array.isArray(mod.prefixRoutes)) {
@@ -65,6 +67,12 @@ const preAuthKeys = new Set([
   'GET /dashboard/api/auth/session',
   'POST /dashboard/api/login',
   'POST /dashboard/api/auth/reset-password',
+  'GET /dashboard/api/mobile/info',
+  'POST /dashboard/api/mobile/pairing-info',
+  'POST /dashboard/api/mobile/pair',
+  'POST /dashboard/api/mobile/migrate',
+  'POST /dashboard/api/mobile/challenge',
+  'POST /dashboard/api/mobile/authenticate',
 ])
 
 // Dispatches an HTTP request to exact, prefix, or regex route handlers.

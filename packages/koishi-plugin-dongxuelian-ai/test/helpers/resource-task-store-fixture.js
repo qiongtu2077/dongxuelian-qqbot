@@ -154,14 +154,14 @@ function runRaceParticipant() {
 async function raceTaskTransitions(taskId, actions) {
   writeTask(taskId, 'pending')
   const barrier = path.join(TASKS_ROOT, `${taskId}.barrier`)
-  let ready = 0
+  const ready = new Set()
   const results = await Promise.all(actions.map(action => new Promise((resolve, reject) => {
     const child = fork(__filename, [action, taskId, barrier])
     let result
     child.on('message', message => {
       if (message.ready) {
-        ready++
-        if (ready === actions.length) fs.writeFileSync(barrier, '')
+        ready.add(child.pid)
+        if (ready.size === actions.length && !fs.existsSync(barrier)) fs.writeFileSync(barrier, '')
       } else {
         result = message.result
       }
@@ -172,7 +172,7 @@ async function raceTaskTransitions(taskId, actions) {
       else resolve(result)
     })
   })))
-  assert.equal(ready, actions.length)
+  assert.equal(ready.size, actions.length)
   const states = ['pending', 'claiming', 'running', 'done', 'failed', 'cancelled', 'deferred']
     .filter(status => fs.existsSync(getTaskFile(status, 'dashboard_agent', taskId)))
   assert.equal(states.length, 1)

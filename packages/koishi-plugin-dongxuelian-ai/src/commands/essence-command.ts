@@ -1,5 +1,6 @@
 /** 群精华排行榜：按消息作者统计当前群精华，在一条合并转发中展示全部排名。 */
 const { handled } = require('./command-result') as typeof import('./command-result')
+const { observeSend } = require('../diagnostics/message-trace/send') as typeof import('../diagnostics/message-trace/send')
 
 interface EssenceMessage {
   msg_seq: number
@@ -101,7 +102,7 @@ async function handleEssenceCommand(session: EssenceSession, ctx: EssenceContext
     }))
     stage = '发送群精华排行榜'
     // 保留方法接收者，适配器依赖 this；文本消息段避免昵称被解析为 CQ 码。
-    await internal.sendGroupForwardMsg(groupId, nodes)
+    await observeSend(() => internal.sendGroupForwardMsg!(groupId, nodes), 'command', 1, true)
     return handled()
   } catch (error) {
     ctx.logger('dongxuelian-ai').warn(`${stage}失败: ${error instanceof Error ? error.message : String(error)}`)

@@ -151,7 +151,7 @@ async function testSceneBatchLifecycle(t) {
         }
       }
       await originals.rename.call(this, temp, destination)
-      commits.push(destination)
+      if (path.dirname(destination) === path.dirname(file)) commits.push(destination)
     }
     // 生成固定时间的可检索条目。
     const append = (channel, id) => scene.appendGroupSceneEntry(channel, {

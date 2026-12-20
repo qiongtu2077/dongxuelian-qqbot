@@ -4,6 +4,7 @@
  * 边界: 不调用 chat/Agent、不注册 middleware、不拥有队列；安全发送函数由调用方注入。
  * 状态: 无模块级状态。
  */
+import { traceEvent } from '../diagnostics/message-trace/context'
 const {
   logAffectRouterDiagnosticForOutputShadow,
   logStickerShadowSendDiagnostic,
@@ -38,6 +39,7 @@ interface SessionLike {
 }
 
 interface ChatMeta {
+  traceKind?: 'notice'
   rareConfirmed?: boolean
   [key: string]: unknown
 }
@@ -86,6 +88,7 @@ function stripVoiceStyleTagText(reply: string): string {
   return text.replace(/【语音风格[：:][^】]+】/g, '').trim() || text
 }
 
+// 复用文本回复类型，只在确有语音提交时记录回执。
 async function trySendRandomVoice({
   ctx,
   liveSession,
@@ -111,13 +114,17 @@ async function trySendRandomVoice({
     } = require('../media/voice/tts') as typeof import('../media/voice/tts')
     const { runVoiceTtsWithResourceGate } = require('../media/voice/tts-resource') as typeof import('../media/voice/tts-resource')
     if (!shouldTriggerRandomVoice(channelKey)) return false
-    if (!canSendDuringSafeSendWindow(ctx, liveSession as { send(message: string): Promise<unknown> | unknown }, 'random voice')) return true
+    if (!canSendDuringSafeSendWindow(ctx, liveSession as { send(message: string): Promise<unknown> | unknown }, 'random voice')) {
+      traceEvent('send.blocked', { kind: chatMeta.traceKind || 'reply', reason: 'restricted' })
+      return true
+    }
     const resolved = resolvePersona(channelKey, currentUserId)
     const voiceOpts = resolvePersonaVoice(resolved.name)
     const styleOverride = extractVoiceStyle(reply)
     voiceOpts.style = composeTtsStyle(voiceOpts.style, styleOverride)
     const ttsText = stripVoiceStyleTag(reply)
     const ttsDiagnostics = {
+      traceKind: chatMeta.traceKind,
       diagnostics: {},
       logger: ctx.logger('dongxuelian-ai'),
       context: 'random-voice',
@@ -148,6 +155,7 @@ async function trySendRandomVoice({
   }
 }
 
+// 按原有顺序选择语音或文字，传递业务回复与失败提示的区分。
 async function sendChatReplyFlow({
   ctx,
   liveSession,
@@ -207,11 +215,12 @@ async function sendChatReplyFlow({
       return
     }
     const allowRestrictedFallback = randomSendOptions.allowRestrictedFallback === true
-    const rareVoiceSent = await safeSendRareVoice(ctx, liveSession as { send(message: string): Promise<unknown> | unknown }, { allowRestrictedFallback })
+    const rareVoiceSent = await safeSendRareVoice(ctx, liveSession as { send(message: string): Promise<unknown> | unknown }, { allowRestrictedFallback, traceKind: chatMeta.traceKind })
     if (rareVoiceSent) return
   }
   return safeSendReplyWithFreshness(ctx, liveSession as SessionLike & { send(message: string): Promise<unknown> | unknown }, finalReply, randomTriggered, resolveBot, {
     ...randomSendOptions,
+    traceKind: chatMeta.traceKind,
     personaName: currentPersonaName || '',
   })
 }

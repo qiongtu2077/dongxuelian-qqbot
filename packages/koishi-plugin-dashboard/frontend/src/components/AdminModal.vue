@@ -51,8 +51,8 @@ export default {
       try {
         const res = await verifyAdmin(password.value.trim())
         if (current !== generation || !props.visible) return
-        if (res.ok && res.data?.token) {
-          setAdminToken(res.data.token)
+        if (res.ok && (res.data?.token || res.data?.device===true)) {
+          if(res.data.token) setAdminToken(res.data.token)
           emit('verified')
         } else {
           error.value = res.data?.message || '验证失败'

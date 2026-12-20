@@ -17,6 +17,7 @@
       <button class="btn btn-sm" @click="changeAdmin()" :disabled="adminLoading">{{ adminLoading ? '修改中...' : '修改管理员密码' }}</button>
       <div v-if="adminMsg" style="margin-top:8px;font-size:12px" :style="{color: adminMsg.type === 'ok' ? 'var(--success)' : 'var(--error)'}">{{ adminMsg.text }}</div>
     </div>
+    <DeviceManager />
   </div>
 </template>
 
@@ -26,10 +27,11 @@ import { changePassword, clearDashboardSession } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'
 import { messageFromData } from '../types'
 import PasswordField from './PasswordField.vue'
+import DeviceManager from './DeviceManager.vue'
 
 export default {
   name: 'SettingsPanel',
-  components: { PasswordField },
+  components: { PasswordField, DeviceManager },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const isElectronDeployer = inject('isElectronDeployer', false)

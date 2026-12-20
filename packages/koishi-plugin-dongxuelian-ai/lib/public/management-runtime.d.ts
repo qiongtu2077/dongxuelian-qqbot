@@ -4,6 +4,9 @@
  * 边界: 只暴露已登记的管理域能力，不接受文件路径或任意模块名。
  */
 export interface ManagementModuleMap {
+    'diagnostics.runtimeEvents': typeof import('../diagnostics/message-trace/runtime');
+    'diagnostics.messageTrace': typeof import('../diagnostics/message-trace/query');
+    'diagnostics.messageTraceConfig': typeof import('../diagnostics/message-trace/config');
     'core.api': typeof import('../core/api');
     'core.aiCapabilityConfig': typeof import('../core/ai-capability-config');
     'core.modelDiscovery': typeof import('../core/model-discovery');

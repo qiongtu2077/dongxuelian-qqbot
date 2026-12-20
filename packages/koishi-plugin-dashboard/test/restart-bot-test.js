@@ -107,6 +107,30 @@ function testKoishiServiceContract() {
   assert.match(source, /systemctl enable "\$SERVICE_NAME"/)
 }
 
+// 只生成并执行启动器的监听配置行，检查安装默认值与 systemd 运行时覆盖，不接触系统服务。
+function testDashboardHostOverride() {
+  const source = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'install-dashboard-service.sh'), 'utf8')
+  const line = source.split(/\r?\n/).find(item => item.startsWith('export DASHBOARD_HOST='))
+  assert(line, '启动器缺少明文监听配置')
+  const test = [
+    'set -eu',
+    'DASHBOARD_HOST=0.0.0.0',
+    'launcher=$(cat <<EOF',
+    line,
+    'EOF',
+    ')',
+    'unset DASHBOARD_HOST',
+    'source /dev/stdin <<< "$launcher"',
+    'test "$DASHBOARD_HOST" = 0.0.0.0',
+    'DASHBOARD_HOST=127.0.0.1',
+    'source /dev/stdin <<< "$launcher"',
+    'test "$DASHBOARD_HOST" = 127.0.0.1',
+  ]
+  // 通过标准输入保留 heredoc 的两次变量展开，避免 Windows 的 bash -lc 提前解释命令替换。
+  const result = spawnSync('bash', ['-s'], { input: test.join('\n') + '\n', encoding: 'utf8', timeout: 20000 })
+  assert.strictEqual(result.status, 0, result.stderr || '启动器未保留显式监听地址')
+}
+
 // Runs the real restart script against command stubs and verifies that systemd performs the start.
 function testRestartCommandStub(tempRoot, { offline = false, allowOffline = false, logSource = 'file' } = {}) {
   const appDir = path.join(tempRoot, 'app')
@@ -155,6 +179,7 @@ function main() {
     testRestartScriptContract()
     testKoishiServiceContract()
     if (hasWorkingBash()) {
+      testDashboardHostOverride()
       testRestartCommandStub(path.join(tempRoot, 'connected'))
       testRestartCommandStub(path.join(tempRoot, 'journal-only'), { logSource: 'journal' })
       testRestartCommandStub(path.join(tempRoot, 'offline-rejected'), { offline: true })

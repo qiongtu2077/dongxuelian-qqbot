@@ -1,3 +1,4 @@
+import { currentMessageTrace, traceEvent } from '../diagnostics/message-trace/context';
 import type { ModelTimeBudget } from '../core/model-request-context';
 export declare const CHAT_TURN_LIMITS: Readonly<{
     normal: 60000;
@@ -32,6 +33,8 @@ export declare class ChatTurnBudget {
     readonly identity: TurnIdentity;
     private readonly log?;
     readonly id: `${string}-${string}-${string}-${string}-${string}`;
+    readonly trace: ReturnType<typeof currentMessageTrace>;
+    readonly traceModel: typeof traceEvent | undefined;
     readonly controller: AbortController;
     readonly createdAt: number;
     readonly signal: AbortSignal;

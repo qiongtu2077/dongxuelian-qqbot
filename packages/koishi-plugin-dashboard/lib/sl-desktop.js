@@ -13,6 +13,8 @@ const utils = require("./utils");
 const { isRequestSiteTrusted } = auth;
 const { getRemoteAddress } = utils;
 const protocol_runtime_1 = require("./protocol-runtime");
+const mobile_auth_1 = require("./mobile-auth");
+const mobile_transport_1 = require("./mobile-transport");
 const { WebSocketServer, WebSocket } = require('ws');
 const prefix = '/dashboard/sl-desktop/';
 const tickets = new Map();
@@ -24,7 +26,7 @@ function desktopTicket(req) {
     if (tickets.size >= 32)
         throw new Error('扫码桌面打开次数过多，请稍后重试');
     const ticket = crypto.randomBytes(32).toString('hex');
-    tickets.set(ticket, { ip: getRemoteAddress(req), expires: Date.now() + 45000 });
+    tickets.set(ticket, { ip: getRemoteAddress(req), expires: Date.now() + 45000, deviceId: (0, mobile_auth_1.mobileSession)(req)?.device.id });
     return ticket;
 }
 /** 消费一次性票据，并校验来源、客户端和实际运行的协议。 */
@@ -34,7 +36,11 @@ async function authorizeDesktop(req, url) {
     tickets.delete(key);
     if (!ticket || ticket.expires < Date.now() || ticket.ip !== getRemoteAddress(req) || !isRequestSiteTrusted(req))
         return false;
+    if (ticket.deviceId && (0, mobile_auth_1.mobileSession)(req)?.device.id !== ticket.deviceId)
+        return false;
     const status = await (0, protocol_runtime_1.protocolStatus)();
+    if (ticket.deviceId && (0, mobile_auth_1.mobileSession)(req)?.device.id !== ticket.deviceId)
+        return false;
     return status.selected === 'sl' && status.sl?.state === 'active' && !status.switching;
 }
 /** 返回只连接当前项目的扫码桌面，供应商静态文件严格限制在 noVNC 根目录。 */
@@ -98,7 +104,11 @@ function installSlDesktop(server) {
                 const tcp = net.connect({ host: '127.0.0.1', port: 5909 });
                 const deadline = setTimeout(() => ws.close(1000, '扫码会话已到期'), 15 * 60 * 1000);
                 /** 两端统一回收，防止切换或页面关闭后保留后台连接。 */
-                const cleanup = () => { clearTimeout(deadline); tcp.destroy(); ws.terminate(); };
+                let revoke;
+                const cleanup = () => { revoke?.(); clearTimeout(deadline); tcp.destroy(); ws.terminate(); };
+                const device = (0, mobile_auth_1.mobileSession)(req);
+                if (device)
+                    revoke = (0, mobile_transport_1.onMobileRevoked)(device.device.id, cleanup);
                 tcp.setNoDelay(true);
                 tcp.setTimeout(60000, cleanup);
                 tcp.on('data', chunk => {

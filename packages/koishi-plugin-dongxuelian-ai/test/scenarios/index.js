@@ -1,6 +1,8 @@
 const command = require('./command.test')
 const statusConnectivity = require('./status-connectivity.test')
 const modelDiagnostics = require('./model-diagnostics.test')
+const messageTrace = require('./message-trace.test')
+const messageTraceDelivery = require('./message-trace-delivery.test')
 const modelQuota = require('./model-quota.test')
 const retaliation = require('./retaliation.test')
 const githubPreview = require('./github-preview.test')
@@ -41,6 +43,8 @@ const SCENARIOS = [
   command,
   statusConnectivity,
   modelDiagnostics,
+  messageTrace,
+  messageTraceDelivery,
   modelQuota,
   retaliation,
   githubPreview,

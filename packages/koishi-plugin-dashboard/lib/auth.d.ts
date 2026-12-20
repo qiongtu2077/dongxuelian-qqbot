@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { MobileSession } from './mobile-state';
 interface AccessPasswordRecord {
     value: string;
     sourceFile: string;
@@ -21,6 +22,8 @@ declare function ensureInitialCredentials(): void;
 declare function resetDashboardCredentials(): void;
 declare function getSessionSecret(): string;
 declare function rotateSessionSecret(): string;
+declare function mobileAdminStamp(session: MobileSession): string;
+declare function hasMobileAdmin(session: MobileSession): boolean;
 declare function createToken(): string;
 declare function validateToken(token: unknown): boolean;
 declare function createAdminToken(): string;
@@ -33,7 +36,7 @@ declare function isRequestSiteTrusted(req: IncomingMessage): boolean;
 declare function applyCorsHeaders(req: IncomingMessage, res: ServerResponse): void;
 declare function rejectCrossSiteRequest(req: IncomingMessage, res: ServerResponse): boolean;
 declare function isLocalAuthBypass(req: IncomingMessage | null | undefined): boolean;
-declare function requireAdmin(req: IncomingMessage, res: ServerResponse): boolean;
+declare function requireAdmin(req: IncomingMessage, res: ServerResponse, mode?: 'normal' | 'verified'): boolean;
 declare function isLoginRateLimited(ip: string): boolean;
 declare function recordLoginFailure(ip: string): void;
 declare function clearLoginFails(ip: string): void;
@@ -52,6 +55,8 @@ declare const _default: {
     resetDashboardCredentials: typeof resetDashboardCredentials;
     getSessionSecret: typeof getSessionSecret;
     rotateSessionSecret: typeof rotateSessionSecret;
+    mobileAdminStamp: typeof mobileAdminStamp;
+    hasMobileAdmin: typeof hasMobileAdmin;
     createToken: typeof createToken;
     validateToken: typeof validateToken;
     createAdminToken: typeof createAdminToken;

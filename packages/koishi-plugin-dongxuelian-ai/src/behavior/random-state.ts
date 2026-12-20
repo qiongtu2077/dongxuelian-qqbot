@@ -12,6 +12,7 @@ const { revokeRandomImageDemand, clearRandomImageDemands } = require('../media/i
 
 interface PendingRandomEntry {
   timer?: NodeJS.Timeout
+  endTrace?: (reason: string) => void
   [key: string]: unknown
 }
 
@@ -173,6 +174,7 @@ function cancelPendingRandom(channelKey: string, reason: string = ''): boolean {
   const pending = channelPendingRandom.get(key)
   if (!pending) return false
   if (pending.timer) clearTimeout(pending.timer)
+  pending.endTrace?.('random_replaced')
   channelPendingRandom.delete(key)
   return true
 }
@@ -181,6 +183,7 @@ function clearRandomPendingState(): void {
   clearRandomImageDemands()
   for (const [, entry] of channelPendingRandom) {
     if (entry && entry.timer) clearTimeout(entry.timer)
+    entry.endTrace?.('disposed')
   }
   channelPendingRandom.clear()
   channelMessageVersions.clear()

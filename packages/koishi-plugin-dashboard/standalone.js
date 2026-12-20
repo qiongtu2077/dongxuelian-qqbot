@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 const ssh_listener_1 = require("./lib/ssh-listener");
+const mobile_listener_1 = require("./lib/mobile-listener");
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -153,6 +154,9 @@ if (require.main === module) {
     const tunnel = (0, ssh_listener_1.startSshListener)(handleDashboardRequest);
     if (tunnel)
         installSlDesktop(tunnel);
+    const mobile = (0, mobile_listener_1.startMobileListener)(handleDashboardRequest);
+    if (mobile)
+        installSlDesktop(mobile);
     ensureInitialCredentials();
     if (shouldGenerateResetTokenOnStartup() && !getResetToken())
         generateResetToken();
@@ -180,6 +184,7 @@ if (require.main === module) {
     function shutdown() {
         log('shutting down');
         tunnel?.close();
+        mobile?.close();
         server.close();
         process.exit(0);
     }

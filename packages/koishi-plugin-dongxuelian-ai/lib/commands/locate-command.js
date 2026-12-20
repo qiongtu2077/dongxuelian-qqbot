@@ -5,6 +5,7 @@
  * 边界：只读调用方传入的 today-cache，不读写缓存文件、不调 AI、不改 conversation、不发私聊。
  * 状态：无模块级状态；编号快照在 lifecycle/locate-snapshot。
  * ========================================================================== */
+const { observeSend } = require('../diagnostics/message-trace/send');
 const { getLocateSnapshot } = require('../lifecycle/locate-snapshot');
 const { handled } = require('./command-result');
 const LOCATE_CONTEXT_WINDOW = 10;
@@ -172,14 +173,14 @@ function createLocateTransport(session) {
         sendQuote(groupId, target, timeoutMs) {
             return callWithTimeout(async () => {
                 const segments = [{ type: 'reply', data: { ...target } }, { type: 'text', data: { text: LOCATE_QUOTE_TEXT } }];
-                const result = await sendGroupMsg(groupId, segments);
+                const result = await observeSend(() => sendGroupMsg(groupId, segments), 'command', 1, true);
                 return { messageId: extractSentMessageId(result), raw: result };
             }, timeoutMs);
         },
         sendForwardCard(groupId, nodes, timeoutMs) {
             if (!sendGroupForwardMsg)
                 return Promise.resolve({ ok: false, reason: 'error' });
-            return callWithTimeout(async () => extractSentMessageId(await sendGroupForwardMsg(groupId, nodes)), timeoutMs);
+            return callWithTimeout(async () => extractSentMessageId(await observeSend(() => sendGroupForwardMsg(groupId, nodes), 'command', 2, true)), timeoutMs);
         },
     };
 }
@@ -201,7 +202,7 @@ async function handleLocateCommand(input) {
     const finishWithContext = async ({ cacheIdx, reasonText, reason }) => {
         logLocate(ctx, 'warn', `locate degraded: ${context} targetCacheIdx=${cacheIdx} reason=${reason}`);
         try {
-            await session.send(reasonText);
+            await observeSend(() => session.send(reasonText), 'command');
         }
         catch { /* non-critical: 文案发送失败仍继续尝试卡片 */ }
         const transport = createLocateTransport(session);
@@ -214,11 +215,11 @@ async function handleLocateCommand(input) {
             return handled();
         logLocate(ctx, 'warn', `locate context card failed: ${context} targetCacheIdx=${cacheIdx}`);
         try {
-            await session.send(LOCATE_TEXT_CARD_FAILED);
+            await observeSend(() => session.send(LOCATE_TEXT_CARD_FAILED), 'command', 3);
         }
         catch { /* non-critical: 兜底文案发送失败不再重试 */ }
         try {
-            await session.send(buildLocateTargetLine(cache, cacheIdx));
+            await observeSend(() => session.send(buildLocateTargetLine(cache, cacheIdx)), 'command', 4);
         }
         catch { /* non-critical: 单条兜底发送失败不再重试 */ }
         return handled();

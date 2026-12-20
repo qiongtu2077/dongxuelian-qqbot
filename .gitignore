@@ -18,6 +18,9 @@ packages/*/data/conversations/
 packages/*/data/persona-diagnostics/
 packages/*/data/sticker-diagnostics/
 packages/*/data/media-backpressure/
+packages/*/data/message-trace/
+packages/*/data/lianboard-devices/
+packages/*/data/message-trace-config.json*
 packages/*/data/agent-tool-results/*cascade-test-tool.txt
 packages/*/data/image-history/test
 packages/*/data/*cache*

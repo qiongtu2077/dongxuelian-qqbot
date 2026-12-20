@@ -14,6 +14,8 @@ exports.waitWithSignal = waitWithSignal;
  * 不发送消息、不修改历史、不读取模型配置。独立后台任务必须显式退出本轮作用域。
  */
 const node_async_hooks_1 = require("node:async_hooks");
+const context_1 = require("../diagnostics/message-trace/context");
+const turn_1 = require("../diagnostics/message-trace/turn");
 const node_crypto_1 = require("node:crypto");
 const model_request_context_1 = require("../core/model-request-context");
 exports.CHAT_TURN_LIMITS = Object.freeze({ normal: 60000, record: 180000, randomQueue: 20000,
@@ -29,6 +31,8 @@ class ChatTurnBudget {
         this.identity = identity;
         this.log = log;
         this.id = (0, node_crypto_1.randomUUID)();
+        this.trace = (0, context_1.currentMessageTrace)();
+        this.traceModel = this.trace ? context_1.traceEvent : undefined;
         this.controller = new AbortController();
         this.createdAt = Date.now();
         this.signal = this.controller.signal;
@@ -48,6 +52,8 @@ class ChatTurnBudget {
         this.textFallbackExtended = false;
         this.work = new Set();
         this.random = identity.random === true;
+        if (this.trace)
+            this.trace.row.turnId = this.id;
         this.validity = validity;
     }
     // 档位只在正式执行前选定，随机回复永不获得记录图片预算。
@@ -202,6 +208,8 @@ class ChatTurnBudget {
     }
     // 只记录身份和时间摘要；日志故障不得影响取消与资源释放。
     event(event, detail = {}) {
+        if (this.trace)
+            (0, turn_1.observeTurn)(this, event, detail);
         try {
             this.log?.({ event, turnId: this.id, channelKey: this.identity.channelKey, messageId: this.identity.messageId || '',
                 tier: this.recordImages ? 'record_images' : 'normal', random: this.random, stage: this.stage, reason: this.reason,
@@ -233,9 +241,13 @@ async function cancelChatTurnStages() {
     }
 }
 // 运行明确绑定的聊天任务，使辅助模型、工具和发送共用同一身份。
-function runWithChatTurn(turn, fn) { return turnScope.run(turn, () => (0, model_request_context_1.runWithModelRequestContext)(turn, fn)); }
+function runWithChatTurn(turn, fn) {
+    return (0, context_1.runWithMessageTrace)(turn.trace, () => turnScope.run(turn, () => (0, model_request_context_1.runWithModelRequestContext)(turn, fn)));
+}
 // 正式接受的独立后台任务使用自身预算；调用前必须完成本轮有效性检查。
-function outsideChatTurn(fn) { return turnScope.run(undefined, () => (0, model_request_context_1.outsideModelRequestContext)(fn)); }
+function outsideChatTurn(fn) {
+    return (0, context_1.runWithMessageTrace)(undefined, () => turnScope.run(undefined, () => (0, model_request_context_1.outsideModelRequestContext)(fn)));
+}
 // 读取当前显式任务作用域；未进入频道聊天的业务不受聊天预算影响。
 function currentChatTurn() { return turnScope.getStore(); }
 // 向实际业务传播取消，禁止工具续轮或迟到结果重新提交。

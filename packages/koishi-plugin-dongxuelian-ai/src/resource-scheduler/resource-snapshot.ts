@@ -6,6 +6,7 @@
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { DATA_DIR, MAINTENANCE_FILE } = require('../core/constants') as typeof import('../core/constants')
+import { recordRuntime } from '../diagnostics/message-trace/runtime'
 const { readLockMeta } = require('../resource-gate/gate') as typeof import('../resource-gate/gate')
 const { ensureDir, nowIso, readJsonFile, removePath, writeJsonAtomic } = require('../resource-common/files') as typeof import('../resource-common/files')
 const { readResourceActivityLease } = require('./resource-activity-lease') as typeof import('./resource-activity-lease')
@@ -232,6 +233,10 @@ function readResourceSnapshot(): ResourceSnapshot {
   }
   if (buildSnapshotStableKey(previous) !== buildSnapshotStableKey(snapshot)) {
     writeJsonAtomic(SCHEDULER_STATE_FILE, snapshot)
+    if (previous?.resourceState !== resourceState) {
+      if (resourceState === 'red') recordRuntime('resource.critical', 'memory')
+      else if (previous?.resourceState === 'red') recordRuntime('resource.available', 'memory')
+    }
   }
   return snapshot
 }

@@ -4,6 +4,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync, lstatSync, typ
 import { isIP } from 'node:net'
 import { join } from 'node:path'
 import paths = require('./paths')
+import { isMobileRequest } from './mobile-transport'
 
 export const TRUSTED_ACCESS_FILE = join(paths.DATA_DIR, 'dashboard-trusted-access.json')
 interface Policy { mode: 'direct' | 'proxy' | 'ssh'; address: string; origin: URL; proxy: string }
@@ -107,7 +108,9 @@ function transport(req: IncomingMessage) {
 }
 
 /** 认可代理的外部站点时仍让普通来源使用口令。 */
-export function trustedOrigin(req: IncomingMessage): string | undefined { return transport(req)?.policy.origin.origin }
+export function trustedOrigin(req: IncomingMessage): string | undefined { return isMobileRequest(req) ? undefined : transport(req)?.policy.origin.origin }
+/** 只识别私有套接字监听器已经登记的请求。 */
+export function isSshRequest(req:IncomingMessage):boolean {return sshRequests.has(req)}
 
 /** 只有服务进程的专用 Unix 监听器能够登记此请求。 */
 export function markSshRequest(req: IncomingMessage): void { sshRequests.add(req) }
@@ -117,7 +120,7 @@ export function needsSshListener(): boolean { return readPolicy()?.mode === 'ssh
 
 /** 只允许控制台操作与自检；凭据管理、第三方代理、扫码桌面保留独立校验。 */
 export function hasTrustedDashboardAccess(req: IncomingMessage, pathname: string): boolean {
-  if (!pathname.startsWith('/dashboard/api/') || req.headers['x-dashboard-password-only'] !== undefined ||
+  if (isMobileRequest(req) || !pathname.startsWith('/dashboard/api/') || req.headers['x-dashboard-password-only'] !== undefined ||
     pathname.startsWith('/dashboard/api/auth/') && pathname !== '/dashboard/api/auth/session' ||
     pathname === '/dashboard/api/login' || pathname === '/dashboard/api/admin/verify' ||
     pathname === '/dashboard/api/protocol/sl/desktop') return false

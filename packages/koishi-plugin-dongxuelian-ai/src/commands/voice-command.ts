@@ -40,8 +40,10 @@ function getVoiceLogger(runtime: VoiceRuntime = {}): VoiceLogger | null {
   }
 }
 
+// 将语音命令与正常聊天的发送统计分开。
 function buildTtsDiagnostics(runtime: VoiceRuntime, context: string) {
   return {
+    traceKind: 'command' as const,
     diagnostics: {},
     logger: getVoiceLogger(runtime) || undefined,
     context,

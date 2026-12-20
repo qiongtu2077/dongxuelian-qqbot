@@ -23,6 +23,7 @@ interface SessionLike {
     send?: (message: unknown) => Promise<unknown> | unknown;
 }
 interface ChatMeta {
+    traceKind?: 'notice';
     rareConfirmed?: boolean;
     [key: string]: unknown;
 }

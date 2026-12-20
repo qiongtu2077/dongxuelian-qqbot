@@ -7,6 +7,7 @@
  * ========================================================================== */
 const fsSync = require('fs');
 const chat_turn_budget_1 = require("./chat-turn-budget");
+const runtime_1 = require("../diagnostics/message-trace/runtime");
 const { openGroupSceneWrites, closeGroupSceneWrites } = require('../routing/group-scene-index');
 const { clearTopicSwitchLocks } = require('../chat/chat-topic-switch');
 const path = require('path');
@@ -225,6 +226,23 @@ function registerPluginLifecycle(ctx, options = {}) {
             supervisorBusy = false;
         }
     };
+    const disconnecting = new WeakSet();
+    ctx.on('bot-status-updated', bot => {
+        if (bot.platform !== 'onebot')
+            return;
+        // Satori 的主动停止依次发送 DISCONNECT、OFFLINE，不能当作意外掉线。
+        if (bot.status === 3) {
+            disconnecting.add(bot);
+            return;
+        }
+        const stopped = disconnecting.delete(bot);
+        if (bot.status === 0)
+            (0, runtime_1.recordRuntime)(stopped ? 'protocol.stopped' : 'protocol.offline', 'onebot', bot.selfId);
+        else if (bot.status === 1)
+            (0, runtime_1.recordRuntime)('protocol.online', 'onebot', bot.selfId);
+        else if (bot.status === 2 || bot.status === 4)
+            (0, runtime_1.recordRuntime)('protocol.connecting', 'onebot', bot.selfId);
+    });
     ctx.on('ready', async () => {
         const recovery = discardInterruptedRuntimeState();
         const gate = recovery.gate;
@@ -265,6 +283,7 @@ function registerPluginLifecycle(ctx, options = {}) {
         await runResultNotifierOnce();
         registerTaskCompletedCallback(onTaskCompleted);
         startDoneWatcher();
+        (0, runtime_1.recordRuntime)('service.ready', 'bot');
         ctx.logger('dongxuelian-ai').info(`dongxuelian-ai ${PLUGIN_VERSION} loaded`);
     });
     const sensitiveTimer = setInterval(async () => {
@@ -313,6 +332,7 @@ function registerPluginLifecycle(ctx, options = {}) {
         clearLocateSnapshots();
         clearRandomPendingState();
         clearStartupSchedulers();
+        (0, runtime_1.recordRuntime)('service.disposed', 'bot');
         try {
             await stopOwnedWorkerProcesses();
         }

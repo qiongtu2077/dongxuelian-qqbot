@@ -5,6 +5,7 @@
  * 边界: 不调用 chat/Agent、不注册 middleware、不拥有队列；安全发送函数由调用方注入。
  * 状态: 无模块级状态。
  */
+const context_1 = require("../diagnostics/message-trace/context");
 const { logAffectRouterDiagnosticForOutputShadow, logStickerShadowSendDiagnostic, } = require('../diagnostics/diagnostics');
 const { resolvePersona } = require('../persona/persona');
 const { shouldTriggerRareVoiceWithDiagnostics, logRareVoiceEvent } = require('../diagnostics/rare-voice-diagnostics');
@@ -18,6 +19,7 @@ function stripVoiceStyleTagText(reply) {
     const text = String(reply || '');
     return text.replace(/【语音风格[：:][^】]+】/g, '').trim() || text;
 }
+// 复用文本回复类型，只在确有语音提交时记录回执。
 async function trySendRandomVoice({ ctx, liveSession, channelKey, currentUserId, reply, randomTriggered, inGuild, chatMeta, randomSendOptions, }) {
     if (!randomTriggered || !inGuild || chatMeta.rareConfirmed)
         return false;
@@ -26,14 +28,17 @@ async function trySendRandomVoice({ ctx, liveSession, channelKey, currentUserId,
         const { runVoiceTtsWithResourceGate } = require('../media/voice/tts-resource');
         if (!shouldTriggerRandomVoice(channelKey))
             return false;
-        if (!canSendDuringSafeSendWindow(ctx, liveSession, 'random voice'))
+        if (!canSendDuringSafeSendWindow(ctx, liveSession, 'random voice')) {
+            (0, context_1.traceEvent)('send.blocked', { kind: chatMeta.traceKind || 'reply', reason: 'restricted' });
             return true;
+        }
         const resolved = resolvePersona(channelKey, currentUserId);
         const voiceOpts = resolvePersonaVoice(resolved.name);
         const styleOverride = extractVoiceStyle(reply);
         voiceOpts.style = composeTtsStyle(voiceOpts.style, styleOverride);
         const ttsText = stripVoiceStyleTag(reply);
         const ttsDiagnostics = {
+            traceKind: chatMeta.traceKind,
             diagnostics: {},
             logger: ctx.logger('dongxuelian-ai'),
             context: 'random-voice',
@@ -67,6 +72,7 @@ async function trySendRandomVoice({ ctx, liveSession, channelKey, currentUserId,
         return false;
     }
 }
+// 按原有顺序选择语音或文字，传递业务回复与失败提示的区分。
 async function sendChatReplyFlow({ ctx, liveSession, channelKey, currentUserId, userText, reply, randomTriggered, inGuild, chatMeta = {}, randomSendOptions = {}, currentPersonaName = '', resolveBot, safeSendReplyWithFreshness, }) {
     const affectDiagnostic = logAffectRouterDiagnosticForOutputShadow(ctx, {
         personaName: currentPersonaName || '',
@@ -112,12 +118,13 @@ async function sendChatReplyFlow({ ctx, liveSession, channelKey, currentUserId, 
             return;
         }
         const allowRestrictedFallback = randomSendOptions.allowRestrictedFallback === true;
-        const rareVoiceSent = await safeSendRareVoice(ctx, liveSession, { allowRestrictedFallback });
+        const rareVoiceSent = await safeSendRareVoice(ctx, liveSession, { allowRestrictedFallback, traceKind: chatMeta.traceKind });
         if (rareVoiceSent)
             return;
     }
     return safeSendReplyWithFreshness(ctx, liveSession, finalReply, randomTriggered, resolveBot, {
         ...randomSendOptions,
+        traceKind: chatMeta.traceKind,
         personaName: currentPersonaName || '',
     });
 }

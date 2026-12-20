@@ -11,6 +11,7 @@ const { findResourceTaskByKindAndChannel } = require('../resource-workers/task-s
 const { readJsonFile, writeJsonFile, todayCst, todayCstMinusDays, safeChannelKey, truncateText, } = require('../core/utils');
 const { logDebug } = require('../core/logging-config');
 const { handled, notHandled } = require('./command-result');
+const { observeSend } = require('../diagnostics/message-trace/send');
 const EMOTION_IMAGE_TEXT_LIMIT = 1500;
 const EMOTION_ANALYSIS_MAX_MESSAGES = 1200;
 const EMOTION_COMPRESS_BATCH_SIZE = 100;
@@ -272,7 +273,7 @@ async function handleEmotionCommand(session, ctx, state) {
         trimEmotionCache(lastEmotionCache);
         return handled(responseText);
     }
-    await Promise.resolve(session.send('Thinking......')).catch(() => {
+    await Promise.resolve(observeSend(() => session.send('Thinking......'), 'command')).catch(() => {
         /* non-critical: thinking indicator failure should not block emotion analysis */
     });
     const emotionSummary = await summarizeEmotionMessages(msgs, callOpenAI);

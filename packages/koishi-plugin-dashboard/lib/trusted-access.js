@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TRUSTED_ACCESS_FILE = void 0;
 exports.trustedOrigin = trustedOrigin;
+exports.isSshRequest = isSshRequest;
 exports.markSshRequest = markSshRequest;
 exports.needsSshListener = needsSshListener;
 exports.hasTrustedDashboardAccess = hasTrustedDashboardAccess;
@@ -9,6 +10,7 @@ const node_fs_1 = require("node:fs");
 const node_net_1 = require("node:net");
 const node_path_1 = require("node:path");
 const paths = require("./paths");
+const mobile_transport_1 = require("./mobile-transport");
 exports.TRUSTED_ACCESS_FILE = (0, node_path_1.join)(paths.DATA_DIR, 'dashboard-trusted-access.json');
 let cachedStamp = '';
 let cachedPolicy;
@@ -129,14 +131,16 @@ function transport(req) {
     return requestTransport.get(req);
 }
 /** 认可代理的外部站点时仍让普通来源使用口令。 */
-function trustedOrigin(req) { return transport(req)?.policy.origin.origin; }
+function trustedOrigin(req) { return (0, mobile_transport_1.isMobileRequest)(req) ? undefined : transport(req)?.policy.origin.origin; }
+/** 只识别私有套接字监听器已经登记的请求。 */
+function isSshRequest(req) { return sshRequests.has(req); }
 /** 只有服务进程的专用 Unix 监听器能够登记此请求。 */
 function markSshRequest(req) { sshRequests.add(req); }
 /** 启动阶段启用私有监听器，之后每次授权仍需核对当前配置。 */
 function needsSshListener() { return readPolicy()?.mode === 'ssh'; }
 /** 只允许控制台操作与自检；凭据管理、第三方代理、扫码桌面保留独立校验。 */
 function hasTrustedDashboardAccess(req, pathname) {
-    if (!pathname.startsWith('/dashboard/api/') || req.headers['x-dashboard-password-only'] !== undefined ||
+    if ((0, mobile_transport_1.isMobileRequest)(req) || !pathname.startsWith('/dashboard/api/') || req.headers['x-dashboard-password-only'] !== undefined ||
         pathname.startsWith('/dashboard/api/auth/') && pathname !== '/dashboard/api/auth/session' ||
         pathname === '/dashboard/api/login' || pathname === '/dashboard/api/admin/verify' ||
         pathname === '/dashboard/api/protocol/sl/desktop')

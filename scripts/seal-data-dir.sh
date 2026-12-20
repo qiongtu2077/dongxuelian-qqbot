@@ -113,10 +113,27 @@ if [ -e "$DATA_DIR/data" ] || [ -L "$DATA_DIR/data" ]; then
   nested="$DATA_DIR/data"
   nested_real="$(readlink -f "$nested" 2>/dev/null || true)"
   if [ "$nested_real" != "$DATA_DIR" ]; then
-    mkdir -p "$BACKUP_DIR/root"
-    mv "$nested" "$BACKUP_DIR/root/nested-data"
-    cp -an "$BACKUP_DIR/root/nested-data/." "$DATA_DIR/" 2>/dev/null || true
-    echo "merged and archived nested root data: $BACKUP_DIR/root/nested-data"
+    # 旧版嵌套目录含追踪数据时，保留原位置，只归档其余普通数据。
+    if [ -e "$nested/message-trace" ] || [ -e "$nested/message-trace-config.json" ] || [ -e "$nested/lianboard-devices" ]; then
+      if [ -L "$nested" ]; then
+        echo "skip nested link containing message trace data"
+      else
+        archive="$BACKUP_DIR/root/nested-data"
+        mkdir -p "$archive"
+        for child in "$nested"/* "$nested"/.[!.]* "$nested"/..?*; do
+          [ -e "$child" ] || [ -L "$child" ] || continue
+          case "${child##*/}" in message-trace|message-trace-config.json*|lianboard-devices) continue ;; esac
+          mv "$child" "$archive/"
+        done
+        cp -an "$archive/." "$DATA_DIR/" 2>/dev/null || true
+        echo "preserved nested message trace data outside backup"
+      fi
+    else
+      mkdir -p "$BACKUP_DIR/root"
+      mv "$nested" "$BACKUP_DIR/root/nested-data"
+      cp -an "$BACKUP_DIR/root/nested-data/." "$DATA_DIR/" 2>/dev/null || true
+      echo "merged and archived nested root data: $BACKUP_DIR/root/nested-data"
+    fi
   fi
 fi
 

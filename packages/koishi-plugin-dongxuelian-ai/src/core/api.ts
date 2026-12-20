@@ -3,6 +3,7 @@
  * 职责: requestChatCompletions + fallback 链 + 图片/转发拉取。
  * 边界: 不存 conversation，不做业务判断。结果返回给调用方（chat.js）处理。
  */
+import type { ModelTraceFields } from './model-request-context'
 const { REQUEST_TIMEOUT, DATA_DIR, MAX_IMAGE_BYTES } = require('./constants') as typeof import('./constants')
 const { validateImageContent } = require('./image-content') as typeof import('./image-content')
 const { isDashScopeConfig, todayCst, validatePublicHttpUrl, resolveAndValidateHostname, errorMessage } = require('./utils') as typeof import('./utils')
@@ -737,6 +738,16 @@ function getUsageTotal(usage: UsageDetails | undefined): number {
       + usageNumber(usage.completion_tokens || usage.output_tokens || usage.completionTokens || usage.outputTokens)
 }
 
+// 追踪仅写请求层给出的固定分类，不复制上游错误、请求参数或回复正文。
+function modelTraceReason(error: unknown, timedOut: boolean): string {
+  if (timedOut) return 'TIMEOUT'
+  if (!(error instanceof CapabilityUpstreamError)) return 'NETWORK_ERROR'
+  const code = error.code
+  if (['TIMEOUT', 'NETWORK_ERROR', 'EMPTY_RESPONSE', 'OUTPUT_TRUNCATED', 'INVALID_RESPONSE',
+    'HTTP_401', 'HTTP_402', 'HTTP_403', 'HTTP_429', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'].includes(code)) return code
+  return 'HTTP_ERROR'
+}
+
 // 普通请求从首项开始；明确冻结的结构恢复可从该链的指定节点开始，实际身份仍为完整链。
 async function requestChatCompletions(messages: ChatMessage[], config: ApiConfig, extraBody: RequestExtraBody = {}, tools: ToolDefinition[] | null = null): Promise<ChatCompletionResult> {
   const { currentModelRequestContext } = require('./model-request-context') as typeof import('./model-request-context')
@@ -845,6 +856,8 @@ async function executeChatCompletions(messages: ChatMessage[], config: ApiConfig
     }
     let protocolStarted = false
     let protocolCompleted = false
+    const trace: ModelTraceFields = { requestId, purpose, provider: attempt.provider || 'unknown', model: attempt.model,
+      attempt: attemptNumber, fallback: index > 0 }
     try {
       if (controller.signal.aborted) throw new Error('AI 请求在提交前已取消')
       const execution: ChatExecutionStep = { routeIdentity: frozen?.identity || null, routeRevision: frozen?.routeRevision || null,
@@ -855,6 +868,9 @@ async function executeChatCompletions(messages: ChatMessage[], config: ApiConfig
       if (budget) remainingOutput -= maxTokens
       // 辅助判断恢复同样使用当前节点的独立参数；原生结构参数已提前逐节点核验。
       const requestFields = structuredFields?.[index] || nodeFields[index]
+      // 资格检查通过才计提交。同一节点截断重试仍是一次尝试，但没有再换备用节点。
+      if (index > 0 && !stepFailures.has(index)) turn?.traceModel?.('model.fallback', trace)
+      turn?.traceModel?.('model.attempt', trace)
       const response = await requestProtocolAttempt(messages, attempt, budget ? { ...requestFields, max_tokens: maxTokens } : requestFields, tools, controller.signal)
       // 非协作网络即使迟到成功也不能继续保存或发送；真实 await 保持队列所有权。
       turn?.assertActive()
@@ -866,6 +882,7 @@ async function executeChatCompletions(messages: ChatMessage[], config: ApiConfig
       }
       protocolCompleted = true
       clearTimeout(timer)
+      turn?.traceModel?.('model.success', { ...trace, elapsedMs: Date.now() - attemptStartedAt })
       recordTokenUsage(attempt.provider || 'unknown', getUsageTotal(response.usage), {
         capability,
         model: attempt.model,
@@ -889,12 +906,17 @@ async function executeChatCompletions(messages: ChatMessage[], config: ApiConfig
       // 节点请求已结束，通知与后继模型不能再被旧计时器取消。
       clearTimeout(timer)
       // 诊断回调失败不是供应商故障，不能触发备用模型或管理员上游告警。
-      if (externalSignal?.aborted) throw externalSignal.reason
+      if (externalSignal?.aborted) {
+        if (protocolStarted && !protocolCompleted) turn?.traceModel?.('model.failure', { ...trace, elapsedMs: Date.now() - attemptStartedAt, reason: 'CANCELLED' })
+        throw externalSignal.reason
+      }
       if (!protocolStarted || protocolCompleted) throw error
       const failure = error instanceof CapabilityUpstreamError
         ? error
         : new CapabilityUpstreamError(controller.signal.aborted ? 'AI 上游请求超时' : 'AI 上游网络请求失败', controller.signal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR', true, 0,
           { transport: readModelTransportFailure(error, 'request') })
+      turn?.traceModel?.(failure.code === 'EMPTY_RESPONSE' ? 'model.empty' : 'model.failure',
+        { ...trace, elapsedMs: Date.now() - attemptStartedAt, reason: modelTraceReason(failure, controller.signal.aborted) })
       lastFailure = failure
       stepFailures.set(index, failure)
       const readable = hasReadableTokenUsage(failure.details.usage)
@@ -942,7 +964,12 @@ async function requestOpenAIResponsesWithSearch(messages: ChatMessage[], config:
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeout)
     const signal = turn ? AbortSignal.any([controller.signal, turn.signal]) : controller.signal
+    const startedAt = Date.now()
+    const trace: ModelTraceFields = { requestId: createDiagnosticRequestId(), purpose: 'chat',
+      provider: config.provider || 'unknown', model: config.model, attempt: 1, fallback: false }
+    let extractingText = false
     try {
+      turn?.traceModel?.('model.attempt', trace)
       const response = await fetch(config.baseURL + '/responses', {
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
@@ -963,8 +990,17 @@ async function requestOpenAIResponsesWithSearch(messages: ChatMessage[], config:
         usage,
         readable: hasReadableTokenUsage(usage),
       })
-      return extractResponsesText(data)
+      // 此协议在解析不到正文时直接抛错，保留原始异常并标记实际失败阶段。
+      extractingText = true
+      const text = extractResponsesText(data)
+      turn?.traceModel?.('model.success', { ...trace, elapsedMs: Date.now() - startedAt })
+      return text
     } catch (error) {
+      const reason = turn?.signal.aborted ? 'CANCELLED' : extractingText
+        ? error instanceof TypeError ? 'INVALID_RESPONSE' : 'EMPTY_RESPONSE'
+        : modelTraceReason(error, controller.signal.aborted)
+      turn?.traceModel?.(reason === 'EMPTY_RESPONSE' ? 'model.empty' : 'model.failure',
+        { ...trace, elapsedMs: Date.now() - startedAt, reason })
       turn?.signal.throwIfAborted()
       throw error
     } finally { clearTimeout(timer) }

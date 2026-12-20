@@ -8,6 +8,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.loadManagementModule = loadManagementModule;
 exports.listManagementModules = listManagementModules;
 const MANAGEMENT_MODULE_PATHS = {
+    'diagnostics.runtimeEvents': '../diagnostics/message-trace/runtime',
+    'diagnostics.messageTrace': '../diagnostics/message-trace/query',
+    'diagnostics.messageTraceConfig': '../diagnostics/message-trace/config',
     'core.api': '../core/api',
     'core.aiCapabilityConfig': '../core/ai-capability-config',
     'core.modelDiscovery': '../core/model-discovery',

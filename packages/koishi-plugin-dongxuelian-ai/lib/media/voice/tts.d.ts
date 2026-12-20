@@ -15,6 +15,7 @@ interface TtsLogger {
     warn(message: string): void;
 }
 interface TtsOptions {
+    traceKind?: 'reply' | 'notice' | 'command';
     voice?: string;
     style?: unknown;
     diagnostics?: TtsDiagnostics;

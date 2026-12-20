@@ -6,6 +6,8 @@
 import type { GithubTarget, GithubMetadata, GithubImageResult, GithubWorkContext, GithubPullTheme } from './models'
 import { GITHUB_LIMITS, assertGithubWork, waitGithubWork } from './models'
 import { GithubPreviewSettings, normalizeGithubGroup } from './settings'
+import { currentMessageTrace, runWithMessageTrace } from '../diagnostics/message-trace/context'
+import { observeSend } from '../diagnostics/message-trace/send'
 import path = require('path')
 import { extractGithubTargets, isGithubPreviewCommand, resolveGithubNumber } from './input'
 import { GithubGroupRepositories, handleGithubRepositoryCommand } from './repositories'
@@ -31,7 +33,7 @@ interface GithubRuntimeDependencies {
   acquire(context: GithubWorkContext, group: string): Promise<() => void>
   log(message: string): void
 }
-interface GithubQueuedJob { group: string; session: GithubSession; targets: GithubTarget[]; version: number; controller: AbortController; finish(): void; timer?: ReturnType<typeof setTimeout>; overflow: boolean }
+interface GithubQueuedJob { trace: ReturnType<typeof currentMessageTrace>; group: string; session: GithubSession; targets: GithubTarget[]; version: number; controller: AbortController; finish(): void; timer?: ReturnType<typeof setTimeout>; overflow: boolean }
 interface GithubStoredImage { result: GithubImageResult; metadata: GithubMetadata; bytes: number }
 
 // 区分维护、内存不足和资源竞争，避免把截图准入拒绝误报为协议或 GitHub 故障。
@@ -143,7 +145,7 @@ export class GithubPreviewRuntime {
     if (!selected.length) return undefined
     if (this.queue.length >= GITHUB_LIMITS.maxQueued) return 'GitHub 查询队列已满，请稍后重试。'
     await new Promise<void>(finish => {
-      const job: GithubQueuedJob = { group, session, targets: selected, version: this.settings.version(group), controller: new AbortController(), finish, overflow: targets.length > GITHUB_LIMITS.maxTargets }
+      const job: GithubQueuedJob = { trace: currentMessageTrace(), group, session, targets: selected, version: this.settings.version(group), controller: new AbortController(), finish, overflow: targets.length > GITHUB_LIMITS.maxTargets }
       job.timer = setTimeout(() => {
         const index = this.queue.indexOf(job)
         if (index < 0) return
@@ -201,7 +203,12 @@ export class GithubPreviewRuntime {
     assertGithubWork(context)
     if (!this.valid(job)) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    try { await Promise.race([job.session.send(content), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('GitHub 消息发送结果未知')), Math.max(1, context.deadline - Date.now())) })]) }
+    try {
+      await runWithMessageTrace(job.trace, () => observeSend(() => Promise.race([
+        job.session.send(content),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('GitHub 消息发送结果未知')), Math.max(1, context.deadline - Date.now())) }),
+      ]), 'command'))
+    }
     catch (error) { this.deps.log('github-preview send_failed_or_unknown: ' + (error as Error).name); throw error }
     finally { if (timer) clearTimeout(timer) }
   }

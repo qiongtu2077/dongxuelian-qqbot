@@ -7,6 +7,8 @@ const { json, collectBody, getErrorMessage } = utils
 import { protocolStatus, switchProtocol, withProtocolLock } from '../protocol-runtime'
 import { slLoginState, acceptSlAgreements, connectSlAccount, clearSlSession } from '../snowluma-client'
 import { desktopTicket } from '../sl-desktop'
+import { loadManagementModule } from 'koishi-plugin-dongxuelian-ai/lib/public/management-runtime'
+const { recordRuntime } = loadManagementModule('diagnostics.runtimeEvents')
 
 /** 将异步 API 失败映射为可见响应，禁止吞掉启动或登录失败。 */
 function respond(res: ServerResponse, operation: () => Promise<unknown>): void {
@@ -27,7 +29,11 @@ function postSwitch(req: IncomingMessage, res: ServerResponse): void {
       const provider = JSON.parse(body).provider
       if (provider !== 'napcat' && provider !== 'sl') throw new Error('协议只能是 napcat 或 sl')
       clearSlSession()
-      const status = await switchProtocol(provider)
+      const status = await switchProtocol(provider).catch(error => {
+        recordRuntime('protocol.switch_failed',provider)
+        throw error
+      })
+      recordRuntime('protocol.switched',provider)
       return { status, message: `${provider === 'sl' ? 'SnowLuma' : 'NapCat'} 已启动，另一协议已停止；请完成登录` }
     })
   })

@@ -92,6 +92,9 @@ function createTestDataDir(options = {}) {
   writeJson(path.join(dataDir, 'political-detect-enabled.json'), options.politicalDetect || [])
   writeJson(path.join(dataDir, 'summary-whitelist.json'), options.summaryWhitelist || [])
   writeJson(path.join(dataDir, 'ai-user-blacklist.json'), [])
+  // 追踪与磁盘故障场景在插件加载前准备隔离配置，不接触工作区数据。
+  if (options.messageTrace) writeJson(path.join(dataDir, 'message-trace-config.json'), options.messageTrace)
+  if (options.traceStorageFault) writeText(path.join(dataDir, 'message-trace'), 'trace-fixture-not-directory')
   writeJson(path.join(dataDir, 'video-blacklist.json'), { groups: [], users: [] })
 
   return {

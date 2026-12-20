@@ -6,6 +6,7 @@
  */
 const { TTS_TEMP_DIR } = require('../../core/constants') as typeof import('../../core/constants')
 import { currentChatTurn, sendWithChatTurn } from '../../lifecycle/chat-turn-budget'
+import { observeSend } from '../../diagnostics/message-trace/send'
 const { resolveCapabilityRuntimeSteps } = require('../../core/ai-capability-config') as typeof import('../../core/ai-capability-config')
 const { notifyCapabilityStepFailure } = require('../../core/capability-failure-notifier') as typeof import('../../core/capability-failure-notifier')
 const { ModelRequestError, assertModelResponseOk, buildModelFailureNotice, getFailedModelUsage, createDiagnosticRequestId, recordModelDiagnostic } = require('../../core/request-diagnostics') as typeof import('../../core/request-diagnostics')
@@ -60,6 +61,7 @@ interface TtsLogger {
 }
 
 interface TtsOptions {
+  traceKind?: 'reply' | 'notice' | 'command'
   voice?: string
   style?: unknown
   diagnostics?: TtsDiagnostics
@@ -463,7 +465,7 @@ async function sendVoiceMessage(session: TtsSessionLike, audioBuf: AudioBufferWi
     if (options.diagnostics && typeof options.diagnostics === 'object') {
       options.diagnostics.lastSend = { method: 'file', mimeType, bytes: audioBuf.length, file: path.basename(tempFile) }
     }
-    const receipt = await sendWithChatTurn(() => session.send(h.audio(src)))
+    const receipt = await sendWithChatTurn(() => observeSend(() => session.send(h.audio(src)), options.traceKind || 'reply'))
     // 只保存平台返回的消息 ID，避免把音频段或媒体地址写入诊断。
     if (options.diagnostics?.lastSend) {
       options.diagnostics.lastSend.messageIds = Array.isArray(receipt) ? receipt.filter(id => typeof id === 'string') : []

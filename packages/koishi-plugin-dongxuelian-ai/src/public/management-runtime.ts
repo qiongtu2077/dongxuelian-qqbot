@@ -5,6 +5,9 @@
  */
 
 export interface ManagementModuleMap {
+  'diagnostics.runtimeEvents': typeof import('../diagnostics/message-trace/runtime')
+  'diagnostics.messageTrace': typeof import('../diagnostics/message-trace/query')
+  'diagnostics.messageTraceConfig': typeof import('../diagnostics/message-trace/config')
   'core.api': typeof import('../core/api')
   'core.aiCapabilityConfig': typeof import('../core/ai-capability-config')
   'core.modelDiscovery': typeof import('../core/model-discovery')
@@ -64,6 +67,9 @@ export type ManagementModuleName = keyof ManagementModuleMap
 export type ManagementModule<Name extends ManagementModuleName> = ManagementModuleMap[Name]
 
 const MANAGEMENT_MODULE_PATHS: Record<ManagementModuleName, string> = {
+  'diagnostics.runtimeEvents': '../diagnostics/message-trace/runtime',
+  'diagnostics.messageTrace': '../diagnostics/message-trace/query',
+  'diagnostics.messageTraceConfig': '../diagnostics/message-trace/config',
   'core.api': '../core/api',
   'core.aiCapabilityConfig': '../core/ai-capability-config',
   'core.modelDiscovery': '../core/model-discovery',

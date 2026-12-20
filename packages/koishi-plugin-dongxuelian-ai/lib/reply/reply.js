@@ -7,6 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
+const context_1 = require("../diagnostics/message-trace/context");
+const send_1 = require("../diagnostics/message-trace/send");
 const { h } = require('koishi');
 const { STICKER_DIR, THROTTLE_CONFIG_FILE } = require('../core/constants');
 const { getChannelKey, getConversationKey, saveSharedChannelTurn } = require('../conversation');
@@ -154,7 +156,8 @@ const STICKER_MAP = [
 ].sort((a, b) => b.kw.length - a.kw.length);
 // 预编译否定语境正则（避免每次 sendReply 都 new RegExp）
 const STICKER_NEG_RE_MAP = new Map(STICKER_MAP.map(s => [s.kw, new RegExp('不.{0,3}' + s.kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))]));
-async function sendStickerImage(ctx, session, sticker) {
+// 直发与图片回退使用同一分段序号，保留各次协议提交的独立回执。
+async function sendStickerImage(ctx, session, sticker, kind, part) {
     const logger = ctx.logger('dongxuelian-ai');
     const image = typeof sticker === 'string' ? sticker : sticker?.image;
     const file = typeof sticker === 'string' ? '' : sticker?.file;
@@ -173,7 +176,7 @@ async function sendStickerImage(ctx, session, sticker) {
                 const sendPrivateMsg = bot.internal.sendPrivateMsg;
                 if (typeof sendPrivateMsg !== 'function')
                     throw new Error('missing sendPrivateMsg for private sticker send');
-                result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => sendPrivateMsg.call(bot.internal, userId, segArr));
+                result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => sendPrivateMsg.call(bot.internal, userId, segArr), kind, part, true));
             }
             else {
                 if (!session.guildId)
@@ -181,7 +184,7 @@ async function sendStickerImage(ctx, session, sticker) {
                 const sendGroupMsg = bot.internal.sendGroupMsg;
                 if (typeof sendGroupMsg !== 'function')
                     throw new Error('missing sendGroupMsg for group sticker send');
-                result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => sendGroupMsg.call(bot.internal, session.guildId, segArr));
+                result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => sendGroupMsg.call(bot.internal, session.guildId, segArr), kind, part, true));
             }
             const messageId = result && (result.message_id || result.messageId || result.id || result.data?.message_id);
             logger.info(`sticker sent via internal API${file ? `: ${file}` : ''}`);
@@ -197,7 +200,7 @@ async function sendStickerImage(ctx, session, sticker) {
         logger.warn(`sticker internal API not available${file ? ` (${file})` : ''}, trying Koishi image fallback`);
     }
     try {
-        const result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => session.send(h.image(image)));
+        const result = await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => session.send(h.image(image)), kind, part));
         const messageId = result && (result.messageId || result.message_id || result.id);
         logger.info(`sticker sent via Koishi image fallback${file ? `: ${file}` : ''}`);
         return { ok: true, messageId: messageId || '' };
@@ -245,8 +248,10 @@ function resolveNow(options) {
         return options.time.now;
     return Date.now;
 }
+// 逐段发送文本和可选表情，仅在通过预算检查并实际提交时记录发送事件。
 async function sendReply(ctx, session, reply, isRandom = false, options = {}) {
     (0, chat_turn_budget_1.assertChatTurnActive)();
+    const kind = options.traceKind || 'reply';
     const nowMs = resolveNow(options);
     // 全局发送节流：检查该频道是否超过每分钟上限
     try {
@@ -268,6 +273,7 @@ async function sendReply(ctx, session, reply, isRandom = false, options = {}) {
             let entries = throttleWindow.get(windowKey) || [];
             entries = entries.filter(function (e) { return nowMs() - e < 60000; });
             if (entries.length >= maxPerMin) {
+                (0, context_1.traceEvent)('send.throttled', { kind, reason: 'throttle' });
                 ctx.logger('dongxuelian-ai').warn(`sendReply throttled: ${windowKey} (${entries.length}/${maxPerMin})`);
                 return 0;
             }
@@ -332,7 +338,7 @@ async function sendReply(ctx, session, reply, isRandom = false, options = {}) {
         //     .replace(new RegExp(esc, 'g'), '你')
         // }
         try {
-            const sentResult = await (0, chat_turn_budget_1.sendWithChatTurn)(() => session.send(i === 0 ? quotePrefix + part : part));
+            const sentResult = await (0, chat_turn_budget_1.sendWithChatTurn)(() => (0, send_1.observeSend)(() => session.send(i === 0 ? quotePrefix + part : part), kind, sentParts + 1));
             (0, chat_turn_budget_1.assertChatTurnActive)();
             const sentMessageId = sentResult && (sentResult.messageId || sentResult.message_id || sentResult.id);
             saveSharedChannelTurn(session, getAssistantSpeakerName(options), part, 'assistant', { messageId: sentMessageId || '', personaName: options.personaName || '' });
@@ -352,6 +358,7 @@ async function sendReply(ctx, session, reply, isRandom = false, options = {}) {
     const stickerChannelKey = getChannelKey(asReplyBasicSession(session));
     const stickerBatchStart = nowMs();
     const lastStickerAtBeforeBatch = lastStickerSentAt.get(stickerChannelKey) || 0;
+    let partNumber = sentParts;
     for (const sticker of pendingStickers) {
         (0, chat_turn_budget_1.assertChatTurnActive)();
         const now = nowMs();
@@ -365,7 +372,7 @@ async function sendReply(ctx, session, reply, isRandom = false, options = {}) {
             logDebug(ctx, 'reply', `sticker file cooldown ${Math.ceil((STICKER_FILE_COOLDOWN_MS - (now - lastFileAt)) / 1000)}s skip=${sticker.file}`);
             continue;
         }
-        const sent = await sendStickerImage(ctx, session, sticker);
+        const sent = await sendStickerImage(ctx, session, sticker, kind, ++partNumber);
         if (sent && sent.ok) {
             const sentAt = nowMs();
             lastStickerSentAt.set(stickerChannelKey, sentAt);

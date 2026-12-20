@@ -1,5 +1,8 @@
 'use strict'
 
+import { loadManagementModule } from 'koishi-plugin-dongxuelian-ai/lib/public/management-runtime'
+const { recordRuntime } = loadManagementModule('diagnostics.runtimeEvents')
+const { DATA_DIR } = require('./paths') as typeof import('./paths')
 const crypto = require('crypto') as typeof import('crypto')
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
@@ -246,7 +249,9 @@ function executeConfigTransaction(options: TransactionOptions): TransactionResul
     options.hooks?.beforeStage?.('committed')
     journal.state = 'committed'
     writeJournal(journalPath, journal)
+    if (dataDir === DATA_DIR) recordRuntime('config.saved','settings')
   } catch (error) {
+    if (dataDir === DATA_DIR) recordRuntime('config.failed','settings')
     if (!journal) {
       try { if (fs.existsSync(transactionDir)) fs.rmSync(transactionDir, { recursive: true, force: true }) } catch { /* preserve the original preparation error */ }
       throw error

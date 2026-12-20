@@ -21,7 +21,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref } from 'vue'
 import type { Component } from 'vue'
-import { clearAdminToken, readDashboardSession } from './api'
+import { clearAdminToken, readDashboardSession, logoutSecureEntry } from './api'
 import { isElectronDeployerEnv } from './electron-deployer'
 import { applyTheme, themes, THEME_KEY } from './shared/theme'
 import { pauseSource, sourcePaused } from './shared/session'
@@ -38,7 +38,7 @@ import PersonaPanel from './components/PersonaPanel.vue'
 import CommandBrowser from './components/CommandBrowser.vue'
 import WhitelistPanel from './components/WhitelistPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
-import LogPanel from './components/LogPanel.vue'
+import LogCenter from './components/LogCenter.vue'
 import GalleryPanel from './components/GalleryPanel.vue'
 import ResourcePanel from './components/ResourcePanel.vue'
 
@@ -64,7 +64,7 @@ const allTabs: DashboardTab[] = [
   { id: 'logs', label: '日志中心' }, { id: 'gallery', label: '莲莲图集' }
 ]
 const components: Record<string, Component> = { deploy: DeployPanel, control: ControlPanel, 'ai-model-api': AiModelApiConfigPanel,
-  persona: PersonaPanel, features: CommandBrowser, whitelist: WhitelistPanel, settings: SettingsPanel, resource: ResourcePanel, logs: LogPanel, gallery: GalleryPanel }
+  persona: PersonaPanel, features: CommandBrowser, whitelist: WhitelistPanel, settings: SettingsPanel, resource: ResourcePanel, logs: LogCenter, gallery: GalleryPanel }
 const tabs = computed(() => allTabs.filter(item => (deployGuideSkipped.value || item.id === 'deploy') && (!isElectronDeployer || item.id !== 'settings')))
 const activeTab = ref('deploy')
 const activeComponent = computed(() => components[activeTab.value])
@@ -136,6 +136,7 @@ const adminModalMsg = ref('')
 let callback: (() => void | Promise<void>) | undefined
 let sessionRead: AbortController | undefined
 let sessionIdentity = ''
+let secureEntry = false
 
 /** 取消尚未完成的管理员确认，清空待执行动作。 */
 function closeAdmin() { callback = undefined; adminModalOpen.value = false }
@@ -155,11 +156,13 @@ const showAdminDialog: ShowAdminDialog = (message = '请输入管理员密码', 
   adminModalOpen.value = true
 }
 provide('showAdminDialog', showAdminDialog)
+provide('switchDashboardTab', doSwitchTab)
 provide('isElectronDeployer', isElectronDeployer)
 
 /** 清除当前标签页的权限视图及其在途自检。 */
 function logout(event?: Event) {
   sessionRead?.abort()
+  if (!event && secureEntry) void logoutSecureEntry()
   if (!event) { pauseSource(true); paused.value = true }
   localStorage.removeItem('dashboard_token')
   clearAdminToken()
@@ -188,6 +191,7 @@ async function probeSession() {
   if (read.signal.aborted || sessionRead !== read) return
   if (accessAtStart !== localStorage.getItem('dashboard_token')) { void probeSession(); return }
   checking.value = false
+  secureEntry = result.data?.secureEntry === true
   probeFailed.value = !result.ok
   if (!result.ok) {
     // 网络中断时收起授权页面，保留凭据供下次自检。

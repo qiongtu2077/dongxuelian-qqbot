@@ -55,6 +55,15 @@ async function runModuleContract(context) {
     participationGuard: path.join(LIB, 'lifecycle', 'participation-guard'),
     slOnebotReconnect: path.join(LIB, 'lifecycle', 'sl-onebot-reconnect'),
     dashboardParticipation: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'routes', 'participation'),
+    dashboardTrace: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'routes', 'message-trace'),
+    dashboardTraceQuery: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'routes', 'trace-query'),
+    dashboardTraceLanguage: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'trace-language'),
+    traceSignals: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'trace-signals'),
+    traceIncidents: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'trace-incidents'),
+    traceReceipts: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'trace-receipts'),
+    traceIncidentRoutes: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'routes', 'trace-incidents'),
+    dashboardTraceProtection: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'deploy-trace-protection'),
+    ...Object.fromEntries(['mobile-state','mobile-identity','mobile-legacy','mobile-transport','mobile-auth','mobile-listener','routes/mobile'].map(name=>['dashboard_'+name,path.join(PKG_ROOT,'koishi-plugin-dashboard','lib',name)])),
     dashboardGroupDirectory: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'group-directory'),
     redactor: path.join(LIB, 'core', 'redactor'),
     utils: path.join(LIB, 'core', 'utils'),
@@ -149,6 +158,8 @@ async function runModuleContract(context) {
     sendGuard: path.join(LIB, 'reply', 'send-guard'),
     healthCheck: path.join(LIB, 'diagnostics', 'health-check'),
     modelConnectivity: path.join(LIB, 'diagnostics', 'model-connectivity'),
+    ...Object.fromEntries(['config', 'context', 'privacy', 'query', 'result', 'retention', 'runtime', 'process-state', 'segments', 'send', 'storage', 'turn', 'types']
+      .map(name => ['trace_' + name, path.join(LIB, 'diagnostics', 'message-trace', name)])),
     requestDiagnostics: path.join(LIB, 'core', 'request-diagnostics'),
     agentEngine: path.join(LIB, 'agent', 'engine'),
     agentMessages: path.join(LIB, 'agent', 'messages'),
@@ -267,7 +278,20 @@ async function runModuleContract(context) {
     participationPolicy: ['validateParticipationPolicy', 'readParticipationPolicy', 'isGroupParticipationEnabled', 'isGroupAbusiveEnabled', 'isSessionParticipationEnabled', 'isOneBotActionAllowed'],
     participationGuard: ['installParticipationGuard', 'ParticipationDisabledError'],
     slOnebotReconnect: ['installSlOnebotReconnect'],
-    dashboardParticipation: [],
+    dashboardParticipation: ['readSavedGroupNames'],
+    dashboardTraceLanguage: ['describeReason', 'describeTraceEvent', 'presentTrace'],
+    dashboardTraceProtection: ['protectedTraceEntries','touchesMessageTrace'],
+    dashboardTraceQuery: ['timeRange'],
+    traceSignals: ['describeRuntime','collectSignals'],
+    traceIncidents: ['aggregateIncidents','readIncidentEvidence','incidentStats','incidentHeader'],
+    traceReceipts: ['knownIncidents','markKnown','pendingReminders','confirmReminders','forgetReminders'],
+    traceIncidentRoutes: ['reminderRoutes'],
+    'dashboard_mobile-state': ['readMobileRegistry','updateMobileRegistry'],
+    'dashboard_mobile-identity': ['getMobileIdentity','ensureMobileIdentity','normalizeServerAddress','publicMobileIdentity'],
+    'dashboard_mobile-transport': ['markMobileRequest','isMobileRequest','dashboardRequestToken','onMobileRevoked','signalMobileRevoked'],
+    'dashboard_mobile-legacy': ['readLegacyBinding'],
+    'dashboard_mobile-auth': ['manualPairingInfo','beginMobileMigration','authorizeMobileMigration','createPairing','cancelPairing','pairDevice','deviceChallenge','authenticateDevice','mobileSession','elevateMobileSession','revokeMobileDevice','closeMobileSession','mobileSource','mobileLoginLimited','recordMobileLogin'],
+    'dashboard_mobile-listener': ['authorizePublicEntry','createMobileListener','startMobileListener'],
     dashboardGroupDirectory: ['readGroupNames'],
     githubModels: ['assertGithubWork', 'waitGithubWork'],
     githubInput: ['parseGithubTarget', 'extractGithubTargets', 'resolveGithubNumber', 'isGithubPreviewCommand'],
@@ -646,6 +670,18 @@ async function runModuleContract(context) {
       'runHealthCheck', 'formatHealthReport', 'resetHealthCache',
     ],
     modelConnectivity: ['runTextConnectivityCheck'],
+    trace_config: ['isMessageTraceConfig', 'readMessageTraceConfig'],
+    trace_context: ['installMessageTraces', 'flushMessageTraces', 'countDisabledMessage', 'currentMessageTrace', 'runWithMessageTrace', 'traceEvent', 'traceMessageType', 'deferMessageTrace', 'traceMiddleware'],
+    trace_privacy: ['previewText', 'traceIdentifier', 'safeTraceEvent', 'copyTraceSummary'],
+    trace_query: ['queryMessageTraces', 'copyMessageTrace', 'queryTraceOverview'],
+    trace_result: ['finishTrace', 'applySendEvent'],
+    trace_retention: ['retainTraceDays', 'recordTraceStats', 'maintainTraceIndex', 'expiresAt'],
+    trace_segments: ['loadTraceIndex', 'readIndexedRows', 'appendTraceRows', 'commitTraceIndex'],
+    trace_send: ['observeSend', 'hasSendReceipt', 'traceSendResult', 'traceSendFailure'],
+    trace_storage: ['createTraceStore', 'readTracePage', 'readTraceWindow', 'matchesTraceMetric'],
+    trace_turn: ['observeTurn'],
+    trace_runtime: ['recordRuntime', 'observeMedia', 'readRuntimeEvents', 'eventKey'],
+    'trace_process-state': ['recordProcessOwner', 'readInterruptedProcesses'],
     requestDiagnostics: ['ModelRequestError', 'readModelTransportFailure', 'isModelQuotaFailure', 'resolveModelQueueFailure', 'sanitizeDiagnosticText', 'assertModelResponseOk', 'getModelFailureReason', 'getFailedModelUsage', 'formatModelHttpStatus', 'createDiagnosticRequestId', 'buildModelFailureNotice', 'recordModelDiagnostic', 'formatRecentModelDiagnostic'],
     retaliation: [
       'calculateRetaliationScore',
@@ -884,6 +920,15 @@ async function runModuleContract(context) {
       check(`${moduleName}.${name} exported`, typeof target[name] === 'function')
     }
   }
+  check('dashboard trace configuration routes', ['GET','PUT'].every(method=>typeof modules.dashboardTrace.routes[method+' /dashboard/api/message-trace/config']==='function'))
+  check('dashboard trace query routes', ['list','today','detail','copy'].every(name=>typeof modules.dashboardTraceQuery.routes['GET /dashboard/api/message-trace/'+name]==='function'))
+  check('dashboard mobile registration root', modules['dashboard_mobile-state'].MOBILE_ROOT.endsWith('lianboard-devices'))
+  check('dashboard mobile authentication routes', ['pair','pairing-info','migrate','migration/challenge','migration/authorize','challenge','authenticate','unbind','revoke'].every(name=>typeof modules['dashboard_routes/mobile'].routes['POST /dashboard/api/mobile/'+name]==='function'))
+  check('dashboard incident categories', Object.keys(modules.traceSignals.categories).length === 7)
+  check('dashboard incident routes', ['activity','incidents','incident','reminders'].every(name=>typeof modules.traceIncidentRoutes.routes['GET /dashboard/api/message-trace/'+name]==='function'))
+  check('trace configuration filename', modules.trace_config.TRACE_CONFIG_FILE === 'message-trace-config.json')
+  check('trace event dictionary', modules.trace_types.TRACE_CODES?.['send.confirmed'] === 'send')
+  check('runtime event dictionary', modules.trace_runtime.RUNTIME_CODES?.['protocol.online'] === 'protocol')
   check('rareProvocation.RARE_PROVOCATION_PROMPT exported', typeof modules.rareProvocation.RARE_PROVOCATION_PROMPT === 'string')
   check('chat turn limits are immutable and preserve ordinary budget', Object.isFrozen(modules.chatTurnBudget.CHAT_TURN_LIMITS) && modules.chatTurnBudget.CHAT_TURN_LIMITS.normal === 60000 && modules.chatTurnBudget.CHAT_TURN_LIMITS.record === 180000)
   check('onebotEndpoint.DEFAULT_ONEBOT_WS_URL exported', typeof modules.onebotEndpoint.DEFAULT_ONEBOT_WS_URL === 'string' && modules.onebotEndpoint.DEFAULT_ONEBOT_WS_URL.startsWith('ws://127.0.0.1:'))

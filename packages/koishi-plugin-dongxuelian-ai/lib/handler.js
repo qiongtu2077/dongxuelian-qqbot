@@ -6,6 +6,7 @@
  * 接近 300 行，新增逻辑须谨慎。
  */
 const path = require('path');
+const { observeSend } = require('./diagnostics/message-trace/send');
 const { DATA_DIR, SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE, HOSTILE_MODE_FILE, SUMMARY_WHITELIST_FILE, RANDOM_TRIGGER_RATE_BASE, RANDOM_TRIGGER_RAMP, } = require('./core/constants');
 const { personaUsersCache, loadPersonaGroups, getGroupPersona, setGroupPersona, resetGroupPersona, getUserPersona, setUserPersona, resetUserPersona, resolvePersona, getAvailablePersonals, } = require('./persona/persona');
 const { clearConversationHistory, clearUserMemory, clearGroupMemory, clearUserConversationHistory, getMemorySummary, getConversationHistory } = require('./conversation');
@@ -149,7 +150,7 @@ async function handleOperationalCommandDomain(session, ctx, state) {
         const internalBot = session.bot?.internal;
         if (typeof internalBot?.sendGroupForwardMsg === 'function') {
             try {
-                forwardOk = !!(await internalBot.sendGroupForwardMsg.call(internalBot, groupId, nodes));
+                forwardOk = !!(await observeSend(() => internalBot.sendGroupForwardMsg(groupId, nodes), 'command', 1, true));
             }
             catch {
                 forwardOk = false;
@@ -157,7 +158,7 @@ async function handleOperationalCommandDomain(session, ctx, state) {
         }
         if (!forwardOk) {
             try {
-                forwardOk = !!(await sendForwardMsg(groupId, nodes));
+                forwardOk = !!(await observeSend(() => sendForwardMsg(groupId, nodes), 'command', 1, true));
             }
             catch { /* fall through */ }
         }

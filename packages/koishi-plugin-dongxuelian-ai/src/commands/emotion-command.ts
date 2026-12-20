@@ -18,6 +18,7 @@ const {
 } = require('../core/utils') as typeof import('../core/utils')
 const { logDebug } = require('../core/logging-config') as typeof import('../core/logging-config')
 const { handled, notHandled } = require('./command-result') as typeof import('./command-result')
+const { observeSend } = require('../diagnostics/message-trace/send') as typeof import('../diagnostics/message-trace/send')
 
 const EMOTION_IMAGE_TEXT_LIMIT = 1500
 const EMOTION_ANALYSIS_MAX_MESSAGES = 1200
@@ -367,7 +368,7 @@ async function handleEmotionCommand(session: EmotionSessionLike, ctx: EmotionCon
     return handled(responseText)
   }
 
-  await Promise.resolve(session.send('Thinking......')).catch(() => {
+  await Promise.resolve(observeSend(() => session.send('Thinking......'), 'command')).catch(() => {
     /* non-critical: thinking indicator failure should not block emotion analysis */
   })
 
