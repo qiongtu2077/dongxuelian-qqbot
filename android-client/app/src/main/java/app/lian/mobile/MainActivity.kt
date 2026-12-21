@@ -1,0 +1,85 @@
+package app.lian.mobile
+
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowInsetsControllerCompat
+import app.lian.mobile.ui.Board
+import app.lian.mobile.ui.BoardTheme
+
+/** 单 Activity 宿主。只在前台监听默认网络变化，不开启后台轮询。 */
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<BoardModel>()
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var currentNetwork: Network? = null
+    private var foreground = false
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        /** 网络切换后只刷新可读状态，不重放上次操作。 */
+        override fun onAvailable(network: Network) = runOnUiThread {
+            if (foreground && currentNetwork != network) {
+                currentNetwork = network
+                model.foreground()
+            }
+        }
+        /** 只对当前网络的断开事件收起远程操作。 */
+        override fun onLost(network: Network) = runOnUiThread {
+            if (foreground && currentNetwork == network) {
+                currentNetwork = null
+                model.networkUnavailable()
+            }
+        }
+    }
+
+    /** 含配对信息、管理员口令和日志的页面禁止截屏或任务预览。 */
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val sensitive = model.page in listOf(Page.Paste, Page.Manual, Page.Verify, Page.Logs, Page.Detail) ||
+                model.prompt == Prompt.Unlock
+            DisposableEffect(sensitive) {
+                if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose {}
+            }
+            BoardTheme(model.appearance) {
+                val colors = MaterialTheme.colorScheme
+                DisposableEffect(colors.background) {
+                    // 手动指定主题时，系统状态栏和导航栏的图标也跟随应用底色。
+                    val bars = WindowInsetsControllerCompat(window, window.decorView)
+                    val light = colors.background.luminance() > 0.5f
+                    bars.isAppearanceLightStatusBars = light
+                    bars.isAppearanceLightNavigationBars = light
+                    onDispose {}
+                }
+                Surface(color = colors.background, contentColor = colors.onBackground) { Board(model) }
+            }
+        }
+    }
+
+    /** 旋转或回到前台时只保留一个网络订阅。 */
+    override fun onStart() {
+        super.onStart()
+        foreground = true
+        connectivity.registerDefaultNetworkCallback(callback)
+        // 后台断网时错过了 onLost，重新注册也不会为不存在的默认网络补发事件。
+        if (connectivity.activeNetwork == null) model.networkUnavailable()
+    }
+
+    /** 后台不再响应网络变化。 */
+    override fun onStop() {
+        foreground = false
+        connectivity.unregisterNetworkCallback(callback)
+        currentNetwork = null
+        super.onStop()
+    }
+}

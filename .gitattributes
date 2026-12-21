@@ -3,6 +3,11 @@
 *.js text eol=lf
 *.ts text eol=lf
 *.sh text eol=lf
+android-client/gradlew text eol=lf
+android-client/gradlew.bat text eol=crlf
+android-client/**/*.kt text eol=lf
+android-client/**/*.kts text eol=lf
+android-client/gradle/wrapper/gradle-wrapper.jar binary
 
 # Vite includes source line endings in hashed dashboard assets; pin these inputs to LF on every platform.
 packages/koishi-plugin-dashboard/frontend/index.html text eol=lf

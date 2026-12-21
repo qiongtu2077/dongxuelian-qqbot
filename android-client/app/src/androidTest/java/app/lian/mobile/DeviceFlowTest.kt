@@ -1,0 +1,277 @@
+package app.lian.mobile
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import app.lian.mobile.auth.displayPin
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import com.journeyapps.barcodescanner.CaptureActivity
+import java.util.Base64
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+/** 由 tools/device-flow.cjs 分进程调度，同一临时实例完成持久化、断网、换证和撤销。 */
+class DeviceFlowTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private val fixture by lazy {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        JSONObject(File(context.filesDir, "fixture.json").readText())
+    }
+
+    // --- UI 操作与观察 --- //
+
+    /** 只等待页面工作完成，失败时不在日志中输出任何配对材料。 */
+    private fun settled(): BoardModel {
+        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[BoardModel::class.java] }
+        ui.waitUntil(25000) { !model.busy }
+        ui.waitForIdle()
+        return model
+    }
+
+    /** 通过语义按钮操作，保持与触屏用户相同的校验。 */
+    private fun click(label: String) {
+        val element = ui.onNodeWithText(label)
+        // 窄屏和放大字号时，先把纵向滚动区域中的目标移动到可见位置。
+        if (ui.onAllNodes(hasText(label) and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) {
+            element.performScrollTo()
+            ui.waitForIdle()
+        }
+        element.assertIsDisplayed().performClick()
+        ui.waitForIdle()
+    }
+
+    /** 只保存合成实例的非敏感页面，配对、指纹和日志页面不截图。 */
+    private fun snapshot(name: String) {
+        val model = settled()
+        check(model.page in listOf(Page.Welcome, Page.Home, Page.Resources, Page.Control) && model.prompt == null)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+        File(context.filesDir, "ui-$name.png").outputStream().use { stream ->
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+        }
+    }
+
+    /** 仅在受信夹具的指纹与界面完全一致时继续。 */
+    private fun confirmPin() {
+        val model = settled()
+        assertEquals(model.notice, Page.Verify, model.page)
+        assertEquals(fixture.getString("fingerprint"), model.candidate?.pin)
+        ui.onNodeWithText(displayPin(fixture.getString("fingerprint").take(8))).assertExists()
+        val label = if (model.profile == null) "确认绑定" else "确认并重新登录"
+        ui.onNodeWithText(label).assertIsNotEnabled()
+        click("我已核对完整指纹，确认一致")
+        click(label)
+        checkHome()
+    }
+
+    /** 确认是刚读取的真实状态且当前会话已登录。 */
+    private fun checkHome() {
+        val model = settled()
+        assertEquals(model.notice, Page.Home, model.page)
+        assertTrue(model.notice, model.online)
+        assertNotNull(model.notice, model.profile?.snapshot)
+        assertEquals(false, model.profile?.connection?.pending)
+    }
+
+    // --- 首次配对与恢复 --- //
+
+    /** 最低客户端版本过高时停在输入页，不提交一次性码与设备信息。 */
+    @Test fun clientUpgrade() {
+        assertEquals(Page.Welcome, settled().page)
+        click("手动输入配对")
+        val fields = ui.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput(fixture.getString("address"))
+        fields[1].performTextInput(fixture.getString("code"))
+        click("检查服务器身份")
+        val model = settled()
+        assertEquals(Page.Manual, model.page)
+        assertEquals("请先升级莲莲控制台客户端", model.notice)
+        assertNull(model.profile)
+        assertNull(model.candidate)
+    }
+
+    /** 登录成功但服务端缺少状态接口时，只能查看原快照，不能据此写入。 */
+    @Test fun serverUpgrade() {
+        val model = settled()
+        assertEquals(Page.Home, model.page)
+        assertEquals("服务端缺少当前功能，请升级控制台", model.notice)
+        assertFalse(model.online)
+        assertNotNull(model.profile?.snapshot)
+        click("控制")
+        ui.onNodeWithText("开启维护模式").assertIsNotEnabled()
+    }
+
+    /** 错指纹不得进入核对或发送配对请求，随后走两字段手输。 */
+    @Test fun bind() {
+        val model = settled()
+        assertEquals(Page.Welcome, model.page)
+        snapshot("start")
+        click("关于")
+        ui.onNodeWithText(BuildConfig.VERSION_NAME).assertExists()
+        ui.onNodeWithContentDescription("返回").performClick()
+        val wrong = JSONObject(fixture.toString()).put("fingerprint", "0".repeat(64))
+        click("粘贴配对信息")
+        ui.onNode(hasSetTextAction()).performTextInput(wrong.toString())
+        click("检查服务器身份")
+        val warning = settled().notice
+        assertTrue("错指纹应被明确拒绝，实际页 ${model.page}，提示 $warning", warning.contains("指纹不一致"))
+        ui.onNodeWithContentDescription("返回").performClick()
+        click("手动输入配对")
+        val fields = ui.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput(fixture.getString("address") + "/dashboard/")
+        fields[1].performTextInput(fixture.getString("code"))
+        click("检查服务器身份")
+        confirmPin()
+    }
+
+    /** 重启后经原设备签名登录，检查五个栏目、管理员验证和跨页返回。 */
+    @Test fun resumeAndNavigate() {
+        checkHome()
+        snapshot("home")
+        click("控制")
+        ui.onNodeWithText("开启维护模式").assertIsEnabled()
+        snapshot("control")
+        click("资源")
+        val resourcePage = settled()
+        assertNotNull(resourcePage.notice, resourcePage.resources)
+        snapshot("resources")
+        click("日志")
+        assertEquals(Prompt.Unlock, settled().prompt)
+        ui.onNode(hasSetTextAction()).performTextInput("fixture-only")
+        click("验证")
+        val model = settled()
+        assertTrue(model.notice, model.traces?.lines?.isNotEmpty() == true)
+        ui.onAllNodesWithText("测试群")[0].performClick()
+        assertTrue(settled().steps.isNotEmpty())
+        ui.onNodeWithContentDescription("返回").performClick()
+        assertEquals(Page.Logs, settled().page)
+        click("其他")
+        click("外观与主题")
+        click("浅色")
+        assertEquals(Appearance.Light, settled().appearance)
+        click("深色")
+        assertEquals(Appearance.Dark, settled().appearance)
+        click("跟随系统")
+        ui.onNodeWithContentDescription("返回").performClick()
+        click("服务器连接")
+        click("修改地址")
+        ui.onNode(hasSetTextAction()).performTextReplacement(fixture.getString("alternate"))
+        click("检查服务器身份")
+        checkHome()
+        assertEquals(fixture.getString("alternate"), settled().profile?.connection?.target?.origin)
+    }
+
+    /** 非当前实例不换服、不暴露原设备密钥，也不破坏旧连接。 */
+    @Test fun rejectOtherServer() {
+        checkHome()
+        val previous = settled().profile!!.connection
+        click("其他")
+        click("服务器连接")
+        click("修改地址")
+        ui.onNode(hasSetTextAction()).performTextReplacement(fixture.getString("address"))
+        click("检查服务器身份")
+        val model = settled()
+        assertTrue(model.notice.contains("实例已变化"))
+        assertEquals(previous, model.profile!!.connection)
+        assertEquals(Page.Address, model.page)
+    }
+
+    /** 断链后仅显示时间戳快照，维护按钮不可用。 */
+    @Test fun offline() {
+        val model = settled()
+        assertFalse(model.online)
+        assertNotNull(model.profile?.snapshot)
+        click("控制")
+        ui.onNodeWithText("开启维护模式").assertIsNotEnabled()
+        snapshot("offline")
+    }
+
+    /** 在已恢复的入口核对替换的临时证书，再完成解绑。 */
+    @Test fun rotateAndUnbind() {
+        assertFalse(settled().online)
+        confirmPin()
+        click("其他")
+        click("服务器连接")
+        click("解除本机绑定")
+        click("确认")
+        assertEquals(Page.Welcome, settled().page)
+        assertNull(settled().profile)
+    }
+
+    /** 粘贴使用扫码入口同一份完整载荷。 */
+    @Test fun paste() {
+        assertEquals(Page.Welcome, settled().page)
+        click("粘贴配对信息")
+        ui.onNode(hasSetTextAction()).performTextInput(fixture.toString())
+        click("检查服务器身份")
+        confirmPin()
+    }
+
+    /** 用网页编码器的真实像素做本地解码，只替代相机取景结果，走完整的扫码回调及指纹确认。 */
+    @Test fun scanAndRecover() {
+        val model = settled()
+        assertEquals(Page.Welcome, model.page)
+        val png = Base64.getDecoder().decode(fixture.getString("qr"))
+        val image = BitmapFactory.decodeByteArray(png, 0, png.size)
+        val pixels = IntArray(image.width * image.height)
+        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        val source = RGBLuminanceSource(image.width, image.height, pixels)
+        val text = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+        assertTrue(JSONObject(text).getString("code") == fixture.getString("code"))
+        val result = Intent().putExtra("SCAN_RESULT", text).putExtra("SCAN_RESULT_FORMAT", "QR_CODE")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(CaptureActivity::class.java.name,
+            Instrumentation.ActivityResult(Activity.RESULT_OK, result), true)
+        try {
+            click("扫码配对")
+            ui.waitUntil(15000) { model.page == Page.Verify || model.notice.isNotEmpty() }
+            assertEquals(1, monitor.hits)
+            assertEquals(Page.Verify, settled().page)
+            assertEquals(fixture.getString("fingerprint"), model.candidate?.pin)
+            click("我已核对完整指纹，确认一致")
+            click("确认绑定")
+            // 服务端已登记但此测试故意断开回包，客户端必须保留同一把密钥。
+            assertTrue(settled().profile?.connection?.pending == true)
+            assertFalse(model.online)
+            click("重新连接")
+            checkHome()
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    /** 在一次前台会话内模拟网络切换，断网时不可写，恢复后只自动刷新读取。 */
+    @Test fun networkRecovery() {
+        checkHome()
+        val model = settled()
+        val previous = model.profile!!.connection.deviceId
+        ui.runOnIdle { model.networkUnavailable() }
+        click("控制")
+        ui.onNodeWithText("开启维护模式").assertIsNotEnabled()
+        ui.runOnIdle { model.foreground() }
+        checkHome()
+        assertEquals(previous, model.profile!!.connection.deviceId)
+    }
+
+    /** 已撤销的密钥不能重建会话，同时清除旧缓存。 */
+    @Test fun revoked() {
+        val model = settled()
+        assertEquals(Page.Welcome, model.page)
+        assertNull(model.profile)
+        assertFalse(model.online)
+        assertTrue(model.notice.contains("撤销"))
+    }
+}
