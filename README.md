@@ -4,6 +4,8 @@ LianLianBot 是一套基于 `Koishi + NapCat + OneBot` 的 QQ Bot 工作区。�
 
 本 README 是项目统一入口，按使用路径介绍模块、功能边界、部署、配置、常用命令和维护方式。Windows 部署器专项说明见 [local-deployer/README.md](local-deployer/README.md)，传统 Linux 手工步骤见 [部署教程.txt](部署教程.txt)。
 
+[莲莲控制台 Android 客户端](android-client/README.md)支持扫码、粘贴和手动配对。已有 Dashboard 的用户可直接查看[无域名 HTTPS 部署、换证和恢复](android-client/deployment.md)。自行构建和派生发行请查看[发行复核清单](android-client/release.md)。
+
 ---
 
 ## 目录

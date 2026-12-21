@@ -2,12 +2,14 @@
 
 面向 Android 9（API 28）及以上的独立 Kotlin、Compose 和 Material 3 工程。安装机器人、部署控制台和运行服务端均无需 Gradle 或 Android SDK。
 
+已有服务器请先看[无域名部署与故障恢复](deployment.md)。开发者可查阅[派生发行、自动构建与许可复核](release.md)。
+
 ## 独立构建
 
 准备 JDK 17、Android SDK Platform 36、Build Tools 36.0.0。设置 `JAVA_HOME` 和 `ANDROID_HOME` 指向对应目录。初次构建需要下载 Gradle 和 Maven 依赖，可在依赖齐备后加 `--offline`。在本目录运行以下命令，Windows 使用 `.\gradlew.bat` 替换 `./gradlew`。
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ```
 
 | 文件 | 用途 |
@@ -24,6 +26,7 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 
 | 属性或环境变量 | 默认值或含义 |
 | --- | --- |
+| `lian.applicationId` | 默认 `app.lian.mobile`，派生发行使用独立应用 ID。调试包另加 `.debug` |
 | `lian.name`、`lian.icon` | 莲莲控制台、`@drawable/lianlian`。图标应指向工程内的资源 |
 | `lian.versionCode`、`lian.versionName` | 20、2.0.0。调试构建另加 `-debug` 后缀 |
 | `lian.originalRepository` | [原始项目](https://github.com/qiongtu2077/dongxuelian-qqbot) |
@@ -94,7 +97,7 @@ npm run test:mobile
 
 MuMu 的 ADB 36.0.0 在重复创建映射时曾报告 `disallowed connect`，导致握手在收到证书前关闭。每轮都执行上面的定向重连。驱动会在配对前检查映射，失败时先确认临时端口和调试桥已接通，不要跳过证书核对。
 
-Android 13 及以上预期输出 16 次 `PASS Android`，包括两次撤销。低版本没有运行时通知授权，少一个拒绝场景。测试仅临时切换调试包的通知权限，结束时恢复。覆盖三种配对、错误指纹、客户端和服务器版本冲突、登录和续期、断网及切网恢复、五栏与详情、主题、同证改址、拒绝换实例、换证重核、解绑、撤销和配对回包丢失。额外核对统计下钻、四栏筛选、维护回读、丢包续查、模型用量、设备页及前后台通知。用一次性任务触发同一后台 Worker，核验系统通知、重新鉴权、异常定位和知悉清理。脚本在 `android-client/app/build/reports/device-flow/` 保存五张不含真实数据的截图。复测窄屏时先保存默认截图，在模拟器设置中缩小可用宽度并放大系统字号，复跑后恢复原设置。
+Android 13 及以上预期输出 16 次 `PASS Android`，包括两次撤销。低版本没有运行时通知授权，少一个拒绝场景。测试仅临时切换调试包的通知权限，结束时恢复。覆盖三种配对、弱网延迟、错误指纹、客户端和服务器版本冲突、登录和续期、断网及切网恢复、五栏与详情、主题、同证改址、拒绝换实例、换证重核、解绑、撤销和配对回包丢失。额外核对统计下钻、四栏筛选、维护回读、丢包续查、模型用量、设备页及前后台通知。逐条核对与网页共用的十二种状态和原因。在应用不可见时检查前台停刷，用延迟一次性任务触发同一后台 Worker，核验系统通知、重新鉴权、异常定位和知悉清理。脚本在 `android-client/app/build/reports/device-flow/` 保存五张不含真实数据的截图。复测窄屏时先保存默认截图，在模拟器设置中缩小可用宽度并放大系统字号，复跑后恢复原设置。
 
 扫码测试用网页生成的二维码像素在 Android 中解码，替代相机取景结果。断网测试使用临时映射和网络回调。模拟验收不覆盖蜂窝数据、真机相机和硬件密钥。
 

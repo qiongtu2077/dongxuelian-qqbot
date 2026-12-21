@@ -10,6 +10,11 @@ plugins {
 val originalRepo = providers.gradleProperty("lian.originalRepository")
     .getOrElse("https://github.com/qiongtu2077/dongxuelian-qqbot").trimEnd('/')
 val releaseRepo = providers.gradleProperty("lian.repository").getOrElse(originalRepo).trimEnd('/')
+val releaseId = providers.gradleProperty("lian.applicationId").getOrElse("app.lian.mobile")
+// 派生包沿用源码命名空间，安装身份、存储和文件共享授权随 applicationId 隔离。
+require(releaseId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*)+"))) {
+    "lian.applicationId 需要至少两段以字母开头的应用标识"
+}
 val manifestUrl = providers.gradleProperty("lian.updateManifest")
     .getOrElse("$releaseRepo/releases/latest/download/latest.json")
 val autoUpdate = providers.gradleProperty("lian.autoUpdate").orNull?.toBooleanStrict()
@@ -20,7 +25,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.lian.mobile"
+        applicationId = releaseId
         minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

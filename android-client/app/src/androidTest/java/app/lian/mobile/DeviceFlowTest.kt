@@ -209,6 +209,20 @@ class DeviceFlowTest {
         assertEquals(Page.Home,settled().page)
         click("日志")
         settled()
+        // 对照网页接口测试的同一组预期说明，普通跳过默认隐藏，筛选后才加入。
+        click("组合筛选")
+        click("包含普通跳过")
+        click("应用筛选")
+        val labels = fixture.getJSONArray("traceLabels")
+        val lines = checkNotNull(settled().traces).lines
+        assertEquals(labels.length(), lines.size)
+        for (index in 0 until labels.length()) {
+            val expected = labels.getJSONArray(index)
+            val line = lines.single { it.id == (index + 1).toString(16).padStart(32, '0') }
+            assertEquals(expected.getString(0), line.status)
+            assertEquals(expected.getString(1), line.reason)
+            ui.onNodeWithText(line.reason).assertExists()
+        }
         for (section in listOf(Section.Incidents, Section.Activity, Section.Raw)) {
             click(section.label)
             assertNotNull(model.notice, settled().traces)
@@ -281,14 +295,20 @@ class DeviceFlowTest {
         val context = ui.activity.applicationContext
         val manager = context.getSystemService(NotificationManager::class.java)
         val work = WorkManager.getInstance(context)
-        val job = OneTimeWorkRequestBuilder<AlertWorker>().build()
+        // 用短延迟模拟调度推迟，等待期内前台刷新和通知都必须保持静默。
+        val job = OneTimeWorkRequestBuilder<AlertWorker>().setInitialDelay(2, TimeUnit.SECONDS).build()
         Alerts.enable(context, model.profile!!.connection)
         assertTrue(Alerts.enabled(context, model.profile!!.connection))
         // 仅缩短测试调度等待时间，真实执行联网、设备签名、通知与签收。
         ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
         try {
             assertFalse(Alerts.foreground)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                model.tick()
+                assertFalse(model.busy)
+            }
             work.enqueue(job).result.get(10,TimeUnit.SECONDS)
+            assertTrue(manager.activeNotifications.isEmpty())
             ui.waitUntil(20000) { work.getWorkInfoById(job.id).get()?.state?.isFinished == true }
             assertEquals(WorkInfo.State.SUCCEEDED, work.getWorkInfoById(job.id).get()!!.state)
             ui.waitUntil(5000) { manager.activeNotifications.isNotEmpty() }

@@ -275,10 +275,8 @@ function prepareVersionedApp(tempRoot, name, releases, includeCurrent = true) {
   fs.mkdirSync(path.join(appDir, 'data', 'message-trace'), { recursive: true })
   fs.writeFileSync(path.join(appDir, 'data', 'message-trace', 'fixture.jsonl'), 'test-trace')
   fs.writeFileSync(path.join(appDir, 'data', 'message-trace-config.json'), 'test-settings')
-  fs.mkdirSync(path.join(appDir,'data/lianboard-devices/identity'),{recursive:true})
-  for(const name of ['identity/private.pem','identity/certificate.pem','identity/instance.json','registry.json']) {
-    fs.writeFileSync(path.join(appDir,'data/lianboard-devices',name),'identity-fixture:'+name)
-  }
+  // 成功切换、失败回滚和首次迁移都须在新进程中验证原设备免重配。
+  const verifyDevice = require('./release-device').prepareDevice(appDir)
   fs.cpSync(releases.oldRelease.releaseDir, oldDir, { recursive: true })
   fs.cpSync(releases.newRelease.releaseDir, nextDir, { recursive: true })
   const oldManifest = releases.oldRelease.manifest
@@ -309,7 +307,7 @@ exit 0
       }
     }
   }
-  return { appDir, oldDir, nextDir, baselineHash: includeCurrent ? releases.oldRelease.manifest.manifestHash : 'none', resultFile: path.join(appDir, 'data', 'deploy-tasks', 'activation.remote.json') }
+  return { appDir, oldDir, nextDir, verifyDevice, baselineHash: includeCurrent ? releases.oldRelease.manifest.manifestHash : 'none', resultFile: path.join(appDir, 'data', 'deploy-tasks', 'activation.remote.json') }
 }
 
 // Runs the real activation script against fake systemctl/curl/ss commands.
@@ -373,9 +371,7 @@ function assertActivationOrder(log, releaseId, expectCleanup = true) {
 function assertTracePreserved(app) {
   assert.strictEqual(fs.readFileSync(path.join(app.appDir, 'data/message-trace/fixture.jsonl'), 'utf8'), 'test-trace')
   assert.strictEqual(fs.readFileSync(path.join(app.appDir, 'data/message-trace-config.json'), 'utf8'), 'test-settings')
-  for(const name of ['identity/private.pem','identity/certificate.pem','identity/instance.json','registry.json']) {
-    assert.strictEqual(fs.readFileSync(path.join(app.appDir,'data/lianboard-devices',name),'utf8'),'identity-fixture:'+name)
-  }
+  app.verifyDevice()
 }
 
 // Verifies successful switching, failure rollback, and first migration from physical paths.

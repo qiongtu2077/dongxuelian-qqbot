@@ -101,7 +101,7 @@ async function localServer(root) {
   await seedTraces(data)
   const requests = []
   const faults = {losePairResponse:false, expireSession:false, alternateInstance:false, requireNewClient:false, missingStatus:false}
-  const server = createMobileListener((req,res)=>{
+  const server = createMobileListener(async (req,res)=>{
     const url = new URL(req.url,'https://127.0.0.1')
     requests.push(url.pathname)
     if ((faults.alternateInstance || faults.requireNewClient) && url.pathname.endsWith('/mobile/info')) {
@@ -131,6 +131,11 @@ async function localServer(root) {
       })
       res.writeHead(401)
       return res.end(JSON.stringify({ok:false,code:'AUTH_REQUIRED'}))
+    }
+    // 令切网恢复时的一次读操作明显变慢，仍须复用既有身份。
+    if (faults.slowStatus && url.pathname.endsWith('/bot/status')) {
+      faults.slowStatus = false
+      await wait(1200)
     }
     if (!rejectCrossSiteRequest(req,res) && !dispatch(req,res,url.pathname,url)) {res.writeHead(404);res.end('{}')}
   })
@@ -190,7 +195,8 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   }
   const [first,second]=ports.map(port=>'https://127.0.0.1:'+port)
   const pair = mobile.createPairing(first,'隔离控制台','local')
-  await sendFixture({...pair,alternate:second})
+  const {samples} = require('../../packages/koishi-plugin-dashboard/test/trace-samples')
+  await sendFixture({...pair,alternate:second,traceLabels:samples.map(row=>row.slice(2))})
   await waitForCertificate(root)
   faults.requireNewClient = true
   await scenario('clientUpgrade')
@@ -203,7 +209,9 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   faults.missingStatus = false
   const start = requests.length
   faults.expireSession = true
+  faults.slowStatus = true
   await scenario('networkRecovery')
+  assert.equal(faults.slowStatus,false,'弱网场景未经过延迟响应')
   assert.equal(requests.slice(start).filter(path=>path.endsWith('/authenticate')).length,3,'冷启动、401 续期、恢复网络各登录一次')
   assert(!requests.slice(start).some(path=>path.endsWith('/pair')))
   await scenario('resumeAndNavigate')
