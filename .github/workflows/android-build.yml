@@ -16,7 +16,8 @@ permissions:
 
 jobs:
   debug:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 托管镜像预装 SDK 36，固定镜像避免默认系统升级移除 Android 工具。
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
@@ -31,8 +32,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Check Android SDK
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
       - name: Test and build debug APK
         run: |
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest \
