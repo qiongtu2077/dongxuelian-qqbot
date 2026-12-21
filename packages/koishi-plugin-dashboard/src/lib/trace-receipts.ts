@@ -71,13 +71,16 @@ export function knownIncidents(incidents:Incident[]) { return recorded(incidents
 
 export function markKnown(item:Incident):void { save([item]) }
 
+/** 同时返回本设备已签收且仍需处理的编号，供手机撤下已知悉或已恢复的通知。 */
 export function pendingReminders(device:DeviceIdentity, incidents:Incident[]) {
   const known=knownIncidents(incidents)
   const {cursor,receipts}=load(device)
   const delivered=recorded(incidents,receipts)
-  const items=incidents.filter(item=>item.needsAction && !known.has(item.id) && !delivered.has(item.id))
+  const pending=incidents.filter(item=>item.needsAction && !known.has(item.id))
+  const active=pending.filter(item=>delivered.has(item.id)).map(item=>item.id)
+  const items=pending.filter(item=>!delivered.has(item.id))
     .reverse().slice(0,50).map(({id,category,count})=>({id,category,count}))
-  return {cursor,items}
+  return {cursor,items,active}
 }
 
 export function confirmReminders(device:DeviceIdentity, incidents:Incident[], ids:string[]) {

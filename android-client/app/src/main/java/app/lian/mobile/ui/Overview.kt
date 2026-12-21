@@ -1,0 +1,227 @@
+package app.lian.mobile.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.lian.mobile.*
+import app.lian.mobile.data.*
+import org.json.JSONObject
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+
+// --- 运行证据与今日统计 --- //
+
+/** 只有协议提供匹配账号的在线回执才能展示在线。 */
+@Composable
+private fun BotCard(model: BoardModel) {
+    val snapshot = model.profile?.snapshot
+    val evidence = model.evidence
+    val account = when (evidence?.optString("account")) {
+        "online" -> "已核对在线"
+        "offline" -> "账号离线"
+        "mismatch" -> "登录账号不匹配"
+        else -> "尚未确认"
+    }
+    val adapter = when (evidence?.optString("adapter")) {
+        "connected" -> "已连接"
+        "connecting" -> "连接中"
+        "offline" -> "已断开"
+        else -> "未知"
+    }
+    val title = when {
+        !model.online -> if (model.busy) "连接中" else "无法连接"
+        snapshot == null -> "状态未知"
+        !snapshot.running -> "服务已停止"
+        snapshot.maintenance -> "维护中"
+        account == "已核对在线" -> "在线"
+        adapter == "连接中" -> adapter
+        else -> account
+    }
+    Panel(MaterialTheme.colorScheme.primaryContainer) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Portrait(56.dp)
+            Column(Modifier.weight(1f)) {
+                Text(title,style = MaterialTheme.typography.headlineSmall,fontWeight = FontWeight.Bold)
+                Text(evidence?.optString("masked").orEmpty().ifBlank { "机器人服务" })
+            }
+        }
+        if (!model.online) Text("离线快照 · 禁止远程写入")
+        Fact("控制台", if (model.online) "请求正常" else "未连接")
+        Fact("进程", when(snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
+        if (evidence != null && !evidence.isNull("uptimeMs")) {
+            val minutes = evidence.getLong("uptimeMs") / 60000
+            Fact("已运行", "${minutes / 60} 小时 ${minutes % 60} 分钟")
+        }
+        Fact("协议", listOfNotNull(snapshot?.protocol,adapter.takeUnless { it == "未知" }).joinToString(" · ").ifBlank { "未知" })
+        Fact("账号",account)
+        Fact("维护模式", when(snapshot?.maintenance) { true -> "开启"; false -> "关闭"; null -> "未知" })
+        Fact("数据时间", snapshot?.let { localTime(it.at) } ?: "暂无快照")
+    }
+}
+
+/** 首页按服务器接收日展示统计，用相同时间和指标进入追踪。 */
+@Composable
+fun Overview(model: BoardModel) {
+    val context = LocalContext.current
+    BotCard(model)
+    val board = model.dashboard
+    if (model.online && board == null) {
+        OutlinedButton({ model.prompt = Prompt.Unlock },Modifier.fillMaxWidth(),enabled = !model.busy) {
+            Text("验证管理员 · 查看今日概览与异常")
+        }
+    }
+    if (board != null) {
+        val info = board.today
+        val today = info.getJSONObject("today")
+        Heading("今日概览")
+        Hint(info.getString("timeZone") + " · 按接收时间统计")
+        if (info.getBoolean("incomplete")) Text("部分证据缺失，统计可能不完整")
+        val metrics = listOf("received" to "有效接收","replied" to "确认回复","failed" to "应答失败","latency" to "平均耗时")
+        metrics.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp),modifier = Modifier.height(IntrinsicSize.Min)) {
+                pair.forEach { (key,label) ->
+                    Surface(onClick = {
+                        model.search(Query(filters=mapOf("metric" to key,"range" to "today"),snapshot=info.getLong("now")))
+                    },modifier=Modifier.weight(1f).fillMaxHeight(),shape=RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(15.dp)) {
+                            Hint(label)
+                            val value = if (key != "latency") today.label(key) else if (today.isNull("averageMs")) "—" else today.label("averageMs")+" ms"
+                            Text(value,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+        Panel {
+            for ((key,label) in listOf("lastReceivedAt" to "最近接收","lastConfirmedAt" to "最近回复")) {
+                Fact(label,if (info.isNull(key)) "暂无记录" else localTime(info.getLong(key)))
+            }
+        }
+        val focus = info.rows("focus")
+        if (focus.isNotEmpty()) Heading("仍需处理")
+        focus.take(3).forEach { IncidentRow(model,it) }
+    }
+    Heading("快捷操作")
+    MenuRow(Icons.Outlined.Build, "维护模式", "管理机器人参与状态") { model.navigate(Page.Control) }
+    MenuRow(Icons.AutoMirrored.Outlined.List, "消息追踪", "查看处理结果和时间线") { model.search(Query()) }
+    MenuRow(Icons.Outlined.Settings,"模型配置","授权网页 · 独立登录") { openWeb(context,model,"ai-model-api") }
+    MenuRow(Icons.Outlined.Person,"群聊与私聊","管理参与范围") { model.navigate(Page.Groups) }
+    if (board != null) {
+        Heading("最近动态")
+        board.recent.forEach { row ->
+            MenuRow(Icons.Outlined.Info,row.getString("title"),localTime(row.getLong("at"))) {
+                model.search(Query(Section.Activity))
+            }
+        }
+        if (board.recent.isEmpty()) Hint("今日暂无运行动态")
+    }
+}
+
+// --- 控制操作 --- //
+
+/** 一次仅显示当前设备最后一条回执，未确认时保留查询入口。 */
+@Composable
+private fun Receipt(model: BoardModel) {
+    val receipt = model.controls?.optJSONObject("operation")
+    if (receipt == null && model.operationId.isBlank()) return
+    Panel {
+        Text("操作回执",fontWeight=FontWeight.Bold)
+        Hint((receipt?.optString("id") ?: model.operationId).take(12))
+        if (receipt != null) {
+            val steps = receipt.getJSONArray("steps")
+            repeat(steps.length()) { Text("${it+1} · " + steps.getString(it)) }
+            Text(when(receipt.getString("state")) {
+                "confirmed" -> "已确认"
+                "failed" -> "执行失败"
+                "running" -> "执行中，请稍候"
+                else -> "结果未知，请核对现场"
+            }, color=MaterialTheme.colorScheme.primary)
+        }
+        TextButton(model::refresh,enabled = model.online && !model.busy) { Text("重新查询结果") }
+    }
+}
+
+/** 可见目标和影响范围都要在确认弹窗复述，禁用不可用的受管服务。 */
+@Composable
+fun Control(model: BoardModel) {
+    val state = model.controls
+    val enabled = model.online && !model.busy && model.operationId.isEmpty()
+    val maintenance = model.profile?.snapshot?.maintenance
+    val label = if (maintenance == true) "关闭维护模式" else "开启维护模式"
+    BotCard(model)
+    Receipt(model)
+    Panel {
+        Heading("维护模式")
+        Hint("开启时暂停部分业务回复，保留状态查询。")
+        FilledTonalButton({ model.requestControl("maintenance",label,maintenance != true) },Modifier.fillMaxWidth(),
+            enabled=enabled && maintenance != null) { Text(label) }
+        if (state == null && model.online) TextButton({model.prompt = Prompt.Unlock},enabled=!model.busy) {
+            Text("管理员验证 · 加载控制项")
+        }
+    }
+    if (state == null) return
+    val managed = state.getBoolean("managed")
+    Panel {
+        Heading("机器人服务")
+        if (!managed) Hint("此服务器不支持受管服务操作")
+        listOf("start" to "启动","stop" to "停止","restart" to "重启").forEach { (key,text) ->
+            OutlinedButton({model.requestControl(key,text+"机器人服务")},Modifier.fillMaxWidth(),
+                enabled=enabled && managed && (key!="start" || model.profile?.snapshot?.running==false)) { Text(text+"机器人") }
+        }
+    }
+    MenuRow(Icons.Outlined.Person,"群聊与私聊","原生 · 按群管理") { model.navigate(Page.Groups) }
+    Panel {
+        Heading("回复频率")
+        val current=state.getInt("maxPerMinute")
+        var rate by remember(current) { mutableStateOf(current.toString()) }
+        OutlinedTextField(rate,{rate=it},label={Text("每分钟最多回复次数")},singleLine=true,
+            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+        val value=rate.toIntOrNull()
+        Button({model.requestControl("rate","每分钟最多回复 $rate 次",value)},enabled=enabled && value!=null && value>0 && value!=current) {Text("应用频率")}
+    }
+    Panel {
+        Heading("协议与账号")
+        val sl=state.getString("provider")=="sl"
+        val next=if (sl) "NapCat" else "SnowLuma"
+        Hint("切换可能中断现有连接。登录后请核对顶部账号。")
+        OutlinedButton({model.requestControl("protocol","停止当前协议并切换至 $next",if(sl) "napcat" else "sl")},enabled=enabled && managed){Text("切换至 $next")}
+        OutlinedButton({model.requestControl("protocolRestart","重启当前协议，机器人可能短暂离线")},enabled=enabled && managed){Text("重启当前协议")}
+        val context=LocalContext.current
+        TextButton({openWeb(context,model,"control")},enabled=enabled){Text("扫码登录与协议确认 · 授权网页")}
+        if (sl) Button({model.requestControl("connect","核对 SnowLuma 账号并接入机器人")},enabled=enabled && managed){Text("核对并连接账号")}
+    }
+}
+
+/** 共享原有参与事务，不改变未配置群的默认值。 */
+@Composable
+fun Groups(model: BoardModel) {
+    Receipt(model)
+    val state = model.controls ?: return
+    val active=model.online && !model.busy && model.operationId.isEmpty()
+    val policy=state.getJSONObject("policy")
+    val privateOn=policy.getBoolean("privateEnabled")
+    Panel {
+        Fact("全局私聊",if(privateOn) "已开启" else "已关闭")
+        OutlinedButton({model.requestControl("private",if(privateOn) "关闭所有私聊" else "开启所有私聊",!privateOn)},enabled=active){Text(if(privateOn) "关闭私聊" else "开启私聊")}
+    }
+    val groups=policy.getJSONObject("groups")
+    val names=state.getJSONObject("groups")
+    Heading("群聊参与 · "+groups.length())
+    if(groups.length()==0) Hint("暂无已配置的群聊")
+    groups.keys().asSequence().sorted().forEach { id ->
+        val title=names.optString(id).ifBlank { "群聊" }+" · "+id
+        val on=groups.getBoolean(id)
+        Panel {
+            Text(title)
+            OutlinedButton({model.requestControl("group",(if(on) "关闭 " else "开启 ")+title,!on,id)},enabled=active){Text(if(on) "关闭参与" else "开启参与")}
+        }
+    }
+}

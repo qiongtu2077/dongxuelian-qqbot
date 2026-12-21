@@ -226,10 +226,54 @@ function registerPluginLifecycle(ctx, options = {}) {
             supervisorBusy = false;
         }
     };
+    // --- 控制台只读在线证据 --- //
+    let disposed = false;
+    let sampling = false;
+    /** 一个进程仅上报唯一 OneBot 的实时证据。无回执时保留未知，不依据监听端口判定上线。 */
+    const sampleConnection = async () => {
+        if (sampling || disposed)
+            return;
+        sampling = true;
+        try {
+            const bots = ctx.bots?.filter(bot => bot.platform === 'onebot') || [];
+            const bot = bots.length === 1 ? bots[0] : undefined;
+            const status = bot?.status;
+            const adapter = status === 1 ? 'connected' : status === 0 ? 'offline' :
+                status === 2 || status === 4 ? 'connecting' : 'unknown';
+            let account = 'unknown';
+            if (adapter === 'connected' && bot?.internal?.getStatus && bot.internal.getLoginInfo) {
+                try {
+                    const result = await bot.internal.getStatus();
+                    if (result.online === false)
+                        account = 'offline';
+                    if (result.online === true && bot.selfId) {
+                        const login = await bot.internal.getLoginInfo();
+                        account = String(login.user_id) === bot.selfId ? 'online' : 'mismatch';
+                    }
+                }
+                catch { /* 账号证据缺失不影响适配器状态 */ }
+            }
+            if (disposed || bot?.status !== status)
+                return;
+            const file = path.join(DATA_DIR, 'bot-connection.json');
+            const at = Date.now();
+            const row = { at, pid: process.pid, adapter, account, startedAt: at - Math.round(process.uptime() * 1000),
+                masked: bot?.selfId ? '••••' + bot.selfId.slice(-3) : '' };
+            fsSync.writeFileSync(file + '.' + process.pid, JSON.stringify(row), { mode: 0o600 });
+            fsSync.renameSync(file + '.' + process.pid, file);
+        }
+        catch { /* 只读观测无法落盘时由控制台按过期处理 */ }
+        finally {
+            sampling = false;
+        }
+    };
+    const connectionTimer = setInterval(sampleConnection, 30000);
+    connectionTimer.unref?.();
     const disconnecting = new WeakSet();
     ctx.on('bot-status-updated', bot => {
         if (bot.platform !== 'onebot')
             return;
+        void sampleConnection();
         // Satori 的主动停止依次发送 DISCONNECT、OFFLINE，不能当作意外掉线。
         if (bot.status === 3) {
             disconnecting.add(bot);
@@ -244,6 +288,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             (0, runtime_1.recordRuntime)('protocol.connecting', 'onebot', bot.selfId);
     });
     ctx.on('ready', async () => {
+        void sampleConnection();
         const recovery = discardInterruptedRuntimeState();
         const gate = recovery.gate;
         const tasks = recovery.tasks;
@@ -315,6 +360,8 @@ function registerPluginLifecycle(ctx, options = {}) {
     if (hostSampleTimer.unref)
         hostSampleTimer.unref();
     ctx.on('dispose', async () => {
+        disposed = true;
+        clearInterval(connectionTimer);
         unregisterTaskCompletedCallback(onTaskCompleted);
         stopDoneWatcher();
         clearInterval(sensitiveTimer);

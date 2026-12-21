@@ -3,14 +3,34 @@ package app.lian.mobile.data
 import android.content.Context
 import app.lian.mobile.auth.*
 import org.json.JSONObject
+import app.lian.mobile.alerts.Alerts
+import java.net.URLEncoder
 
-data class ResourceSummary(val available: Long?, val total: Long?, val waiting: Int, val mode: String)
+data class ResourceSummary(val available: Long?, val total: Long?, val waiting: Int, val mode: String, val data: JSONObject, val tasks: List<JSONObject>)
 data class TraceLine(val id: String, val time: Long, val channel: String, val status: String, val reason: String)
-data class Step(val at: Long, val title: String, val detail: String)
-data class TracePage(val lines: List<TraceLine>, val incomplete: Boolean, val zone: String)
+data class Step(val at: Long, val title: String, val detail: String, val code: String, val task: String)
+enum class Section(val label: String, val path: String) {
+    Messages("追踪", "message-trace/list"), Activity("动态", "message-trace/activity"),
+    Incidents("异常", "message-trace/incidents"), Raw("原始", "bot/activity")
+}
+data class Query(val section: Section = Section.Messages, val filters: Map<String,String> = mapOf("range" to "today"),
+    val page: Int = 1, val snapshot: Long? = null)
+data class TracePage(val result: JSONObject, val lines: List<TraceLine>)
+data class Dashboard(val today: JSONObject, val recent: List<JSONObject>)
+
+/** 按接口定义读取对象列表。 */
+fun JSONObject.rows(key: String): List<JSONObject> {
+    val array = getJSONArray(key)
+    return List(array.length()) { array.getJSONObject(it) }
+}
+
+/** 可空字段明确区分缺失与数字零。 */
+fun JSONObject.label(key: String, missing: String = "未知") = if (isNull(key)) missing else getString(key)
 
 /** 单服务器资料与会话。只在串行的后台任务内访问，不保存配对码及管理员密码。 */
-class BoardRepository(context: Context) {
+class BoardRepository(private val context: Context) {
+    var evidence: JSONObject? = null
+        private set
     private val store = ConnectionStore(context)
     private var current: DeviceClient? = null
     var profile: StoredConnection? = null
@@ -84,6 +104,8 @@ class BoardRepository(context: Context) {
 
     /** 本机清除不会撤销其他设备或删除旧私人通道。 */
     fun clearLocal() {
+        Alerts.stop(context,true)
+        evidence = null
         store.clear(profile?.connection)
         current = null
         profile = null
@@ -110,6 +132,7 @@ class BoardRepository(context: Context) {
         }
         val snapshot = Snapshot(System.currentTimeMillis(), bot.getBoolean("running"), mode.getBoolean("enabled"),
             label, release?.optString("version").orEmpty().take(64))
+        evidence = bot.optJSONObject("evidence")
         val next = checkNotNull(profile).copy(snapshot = snapshot)
         store.write(next)
         profile = next
@@ -122,7 +145,7 @@ class BoardRepository(context: Context) {
         val available = if (data.isNull("memAvailableMb")) null else data.getLong("memAvailableMb")
         val total = if (data.isNull("memTotalMb")) null else data.getLong("memTotalMb")
         return ResourceSummary(available, total,
-            data.getInt("queueLength"), data.getString("serverMode"))
+            data.getInt("queueLength"), data.getString("serverMode"), data, api().call("resource/tasks?limit=60").rows("tasks"))
     }
 
     /** 管理员确认仅提升当前设备会话，不接收或复用网页令牌。 */
@@ -131,32 +154,84 @@ class BoardRepository(context: Context) {
         if (!result.getBoolean("device")) throw ClientFailure("未取得设备管理权限")
     }
 
-    /** 切换维护后回读结果；若网络中断不重复提交。 */
-    fun maintenance(enabled: Boolean) {
-        api().call("maintenance", JSONObject().put("enabled", enabled), "PUT")
-        refresh()
-        if (profile?.snapshot?.maintenance != enabled) throw ClientFailure("未确认维护状态，请重新刷新")
+
+    // --- 控制、查询和提醒 --- //
+
+    /** 首页沿用管理权限，四项指标与下钻共享服务端接收日。 */
+    fun dashboard(): Dashboard {
+        val today = api().call("message-trace/today")
+        val recent = api().call("message-trace/activity?range=today").rows("items")
+        return Dashboard(today, recent.take(3))
     }
 
-    /** 仅在主动查看时请求已授权的消息摘要，消息不落本地缓存。 */
-    fun traces(): TracePage {
-        val result = api().call("message-trace/list?range=today")
-        val rows = result.getJSONArray("items")
-        val lines = List(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            TraceLine(row.getString("id"), row.getLong("at"), row.getString("channelLabel"),
-                row.getString("statusLabel"), row.getString("reasonLabel"))
+    /** 每个筛选值单独编码，翻页保留服务器快照边界。 */
+    fun logs(query: Query, previous: JSONObject? = null): TracePage {
+        val params = query.filters.toMutableMap()
+        if (query.section == Section.Raw) params["limit"] = "150" else params["page"] = query.page.toString()
+        if (previous != null && previous.has("filterKey")) {
+            params["since"] = previous.getLong("lastId").toString()
+            params["filterKey"] = previous.getString("filterKey")
         }
-        return TracePage(lines, result.getBoolean("incomplete"), result.getString("timeZone"))
+        query.snapshot?.let { params["snapshot"] = it.toString() }
+        val encoded = params.entries.filter { it.value.isNotBlank() }.joinToString("&") {
+            it.key + "=" + URLEncoder.encode(it.value, "UTF-8")
+        }
+        val result = api().call(query.section.path + "?" + encoded)
+        val lines = if (query.section != Section.Messages) emptyList() else result.rows("items").map {
+            TraceLine(it.getString("id"), it.getLong("at"), it.getString("channelLabel"),
+                it.getString("statusLabel"), it.getString("reasonLabel"))
+        }
+        return TracePage(result, lines)
     }
 
-    /** 仅请求选中的追踪编号，按服务端已排序的事件还原详情。 */
+    /** 保持模块选择，仅切换调试开关，追踪设置独立。 */
+    fun debug(config: JSONObject) {
+        val next = JSONObject(config.toString()).put("enabled", !config.getBoolean("enabled"))
+        api().call("logging", next, "PUT")
+    }
+
+    /** 仅读取服务端脱敏后的单条复制文本。 */
+    fun copyTrace(id: String): String {
+        require(id.matches(Regex("[a-f0-9-]{32,36}")))
+        return api().call("message-trace/copy?id=$id").getString("text")
+    }
+
+    /** 按已选记录还原技术证据。 */
     fun timeline(id: String): List<Step> {
         require(id.matches(Regex("[a-f0-9-]{32,36}")))
-        val events = api().call("message-trace/detail?id=$id").getJSONObject("item").getJSONArray("events")
-        return List(events.length()) { index ->
-            val item = events.getJSONObject(index)
-            Step(item.getLong("at"), item.getString("label"), item.getString("detail"))
+        return api().call("message-trace/detail?id=$id").getJSONObject("item").rows("events").map {
+            Step(it.getLong("at"), it.getString("label"), it.getString("detail"), it.getString("code"), it.optString("taskId"))
         }
     }
+
+    /** 全局知悉不改变异常的恢复状态。 */
+    fun incident(id: String, page: Int, known: Boolean = false): JSONObject {
+        require(id.matches(Regex("[a-f0-9]{24}")))
+        if (known) {
+            api().call("message-trace/known", JSONObject().put("id",id))
+            Alerts.cancel(context,id)
+        }
+        return api().call("message-trace/incident?id=$id&page=$page")
+    }
+
+    /** 正文只提交一次。GET 可在丢包或进程重启后恢复最近一次命令的状态。 */
+    fun control(command: JSONObject? = null, id: String? = null): JSONObject {
+        if (command != null) api().call("mobile/control",command)
+        return api().call("mobile/control" + (id?.let { "?id=$it" } ?: ""))
+    }
+
+    /** 仅查询已登记能力，不对无价格数据估价。 */
+    fun usage(capability: String) = api().call("keys/usage?capability=" + URLEncoder.encode(capability, "UTF-8"))
+
+    /** 只允许按明确选中的设备编号撤销其他设备。 */
+    fun devices(revoke: String? = null): JSONObject {
+        if (revoke != null) {
+            require(revoke.matches(Regex("[a-f0-9]{64}")) && revoke != profile?.connection?.deviceId)
+            api().call("mobile/revoke",JSONObject().put("id",revoke))
+        }
+        return api().call("mobile/devices")
+    }
+
+    /** 复用当前前台会话，避免轮询替换管理员授权。 */
+    fun reminders() = Alerts.poll(context, checkNotNull(profile).connection, api())
 }

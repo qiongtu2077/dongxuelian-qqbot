@@ -491,6 +491,7 @@ function collectResourceEvents(mods, limit = RESOURCE_EVENT_LIMIT) {
 }
 // 合成资源中心总览状态。
 async function buildResourceStatus(mods) {
+    const { hostCpu } = require('./mobile-control');
     const media = await mods.media.readMediaBackpressureStatus();
     const snapshot = mods.scheduler.readResourceSnapshot();
     const gate = mods.gate.getResourceGateStatus();
@@ -509,6 +510,7 @@ async function buildResourceStatus(mods) {
     return {
         ok: true,
         mode: snapshot.botMode,
+        cpu: hostCpu(),
         resourceState: snapshot.resourceState,
         serverMode: snapshot.serverMode,
         serverModeSource: snapshot.serverModeSource || '',

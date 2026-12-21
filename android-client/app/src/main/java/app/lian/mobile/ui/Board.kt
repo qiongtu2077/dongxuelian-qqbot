@@ -37,7 +37,7 @@ fun Board(model: BoardModel) {
     val logsScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        if (page != Page.Welcome) Header(model, canBack && !tab)
+        if (page != Page.Welcome) Header(model, canBack && (!tab || model.nestedLogs))
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         key(page) {
             val scroll = if (page == Page.Logs) logsScroll else rememberScrollState()
@@ -62,7 +62,12 @@ fun Board(model: BoardModel) {
                     Page.Home -> Overview(model)
                     Page.Control -> Control(model)
                     Page.Resources -> Resources(model)
-                    Page.Logs, Page.Detail -> Logs(model)
+                    Page.Logs, Page.Detail, Page.Incident -> Logs(model)
+                    Page.Groups -> Groups(model)
+                    Page.Usage -> Usage(model)
+                    Page.Devices -> Devices(model)
+                    Page.AlertsPage -> NotificationSettings(model)
+                    Page.Licenses -> Licenses()
                     Page.More, Page.Server, Page.About, Page.Appearance -> Settings(model)
                 }
                 Spacer(Modifier.height(10.dp))
@@ -89,13 +94,15 @@ private fun Header(model: BoardModel, showBack: Boolean) {
             Text(model.page.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (model.page == Page.Home) {
                 val connection = if (model.online) "已连接" else if (model.busy) "连接中" else "离线"
-                Hint("${model.profile?.connection?.target?.name}  ·  $connection")
+                val name = model.profile?.connection?.target?.name
+                Hint(if (name == null || name == model.page.label) connection else "$name  ·  $connection")
             }
         }
         if (model.page == Page.Home) {
             IconButton(onClick = { model.navigate(Page.Server) }) { Icon(Icons.Outlined.Settings, "服务器连接") }
         }
-        if (model.page in mainPages && model.page != Page.More && model.online) {
+        if (model.online && (model.page in mainPages && model.page != Page.More ||
+                model.page in listOf(Page.Groups, Page.Devices, Page.Incident, Page.Usage, Page.Detail))) {
             IconButton(onClick = model::refresh, enabled = !model.busy) { Icon(Icons.Outlined.Refresh, "刷新") }
         }
     }

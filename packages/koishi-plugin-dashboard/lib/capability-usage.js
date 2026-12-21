@@ -87,17 +87,19 @@ function aggregateCapabilityUsage(root, capability, query = {}) {
     const range = resolveDateRange(query, dates);
     const providers = new Map();
     const models = new Map();
+    const purposes = new Map();
     const summary = createUsageStat('summary');
     const days = [...sources].filter(([date]) => date >= range.startDate && date <= range.endDate).map(([date, source]) => {
         const total = createUsageStat(date);
         addUsageStat(total, source);
         addUsageStat(summary, source);
-        return { date, ...total, providers: aggregateDistribution(source.providers, providers), models: aggregateDistribution(source.models, models) };
+        return { date, ...total, providers: aggregateDistribution(source.providers, providers), models: aggregateDistribution(source.models, models),
+            purposes: aggregateDistribution(source.purposes, purposes) };
     });
     return {
         capability, range, summary, days,
         availableRange: dates.length ? { startDate: dates[0], endDate: dates[dates.length - 1] } : null,
-        providers: [...providers.values()], models: [...models.values()],
+        providers: [...providers.values()], models: [...models.values()], purposes: [...purposes.values()],
         readable: summary.readableRequests > 0,
         unavailable: summary.unreadableRequests > 0 && summary.readableRequests === 0,
     };

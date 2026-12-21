@@ -79,13 +79,16 @@ function save(items, device) {
 }
 function knownIncidents(incidents) { return recorded(incidents, load().receipts); }
 function markKnown(item) { save([item]); }
+/** 同时返回本设备已签收且仍需处理的编号，供手机撤下已知悉或已恢复的通知。 */
 function pendingReminders(device, incidents) {
     const known = knownIncidents(incidents);
     const { cursor, receipts } = load(device);
     const delivered = recorded(incidents, receipts);
-    const items = incidents.filter(item => item.needsAction && !known.has(item.id) && !delivered.has(item.id))
+    const pending = incidents.filter(item => item.needsAction && !known.has(item.id));
+    const active = pending.filter(item => delivered.has(item.id)).map(item => item.id);
+    const items = pending.filter(item => !delivered.has(item.id))
         .reverse().slice(0, 50).map(({ id, category, count }) => ({ id, category, count }));
-    return { cursor, items };
+    return { cursor, items, active };
 }
 function confirmReminders(device, incidents, ids) {
     const selected = incidents.filter(item => ids.includes(item.id)).reverse();

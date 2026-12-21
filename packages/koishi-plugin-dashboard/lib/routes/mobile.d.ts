@@ -22,5 +22,7 @@ export declare const routes: {
     'GET /dashboard/api/mobile/pairings': typeof managePairing;
     'POST /dashboard/api/mobile/pairings': typeof managePairing;
     'DELETE /dashboard/api/mobile/pairings': typeof managePairing;
+    'GET /dashboard/api/mobile/control': (req: IncomingMessage, res: ServerResponse, _path: string, url: URL) => void;
+    'POST /dashboard/api/mobile/control': (req: IncomingMessage, res: ServerResponse, _path: string, url: URL) => void;
 };
 export {};

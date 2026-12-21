@@ -59,11 +59,12 @@ function usageNumber(value) {
 // 把一个能力在一天内的持久化统计规范为可安全累计的结构。
 function normalizeTokenUsageDay(day) {
     if (!day || typeof day !== 'object' || Array.isArray(day))
-        return { providers: {}, models: {}, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 };
+        return { providers: {}, models: {}, purposes: {}, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 };
     const source = day;
     return {
         providers: isRecord(source.providers) ? source.providers : {},
         models: isRecord(source.models) ? source.models : {},
+        purposes: isRecord(source.purposes) ? source.purposes : {},
         total: usageNumber(source.total),
         requests: usageNumber(source.requests),
         input: usageNumber(source.input),
@@ -151,6 +152,12 @@ function recordTokenUsage(provider, tokens, details = {}) {
             day.models[modelKey] = { provider: providerKey, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 };
         day.models[modelKey].provider = providerKey;
         bumpUsageStat(day.models[modelKey], delta, readable);
+    }
+    // 仅按调用方明确提供的用途归档，不通过模型名反推历史业务。
+    if (details.purpose && ['chat', 'vision', 'topic_switch', 'identity_judge', 'retaliation_score'].includes(details.purpose)) {
+        if (!day.purposes[details.purpose])
+            day.purposes[details.purpose] = { total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 };
+        bumpUsageStat(day.purposes[details.purpose], delta, readable);
     }
     bumpUsageStat(day, delta, readable);
     if (!state.flushTimer) {
@@ -759,6 +766,7 @@ async function executeChatCompletions(messages, config, extraBody, tools) {
             turn?.traceModel?.('model.success', { ...trace, elapsedMs: Date.now() - attemptStartedAt });
             recordTokenUsage(attempt.provider || 'unknown', getUsageTotal(response.usage), {
                 capability,
+                purpose,
                 model: attempt.model,
                 usage: response.usage,
                 readable: response.usageReadable,

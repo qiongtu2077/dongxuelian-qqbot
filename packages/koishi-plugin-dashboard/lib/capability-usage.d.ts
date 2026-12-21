@@ -32,6 +32,7 @@ export declare function aggregateCapabilityUsage(root: Record<string, unknown>, 
     days: {
         providers: Record<string, UsageStat>;
         models: Record<string, UsageStat>;
+        purposes: Record<string, UsageStat>;
         key: string;
         label: string;
         provider?: string;
@@ -51,6 +52,7 @@ export declare function aggregateCapabilityUsage(root: Record<string, unknown>, 
     } | null;
     providers: UsageStat[];
     models: UsageStat[];
+    purposes: UsageStat[];
     readable: boolean;
     unavailable: boolean;
 };

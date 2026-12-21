@@ -1,6 +1,13 @@
 /** 参与开关管理：管理员鉴权、首次启用默认值和多文件原子事务。 */
 import type { IncomingMessage, ServerResponse } from 'http';
+declare const policy: typeof import("koishi-plugin-dongxuelian-ai/lib/core/participation-policy");
+interface UpdateBody {
+    kind: 'private' | 'group' | 'group-abusive';
+    enabled: boolean;
+    groupId?: string;
+}
 export declare function readSavedGroupNames(): Record<string, string>;
+export declare function saveParticipationUpdate(body: UpdateBody): ReturnType<typeof policy.readParticipationPolicy>;
 declare function handleManageGroup(req: IncomingMessage, res: ServerResponse): void;
 declare function handleGetGroupSettings(req: IncomingMessage, res: ServerResponse): void;
 declare function handlePutGroupSettings(req: IncomingMessage, res: ServerResponse): void;

@@ -1,6 +1,15 @@
 package app.lian.mobile
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationManager
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import app.lian.mobile.alerts.Alerts
+import app.lian.mobile.alerts.AlertWorker
+import app.lian.mobile.data.Section
+import java.util.concurrent.TimeUnit
 import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -142,6 +151,7 @@ class DeviceFlowTest {
         checkHome()
         snapshot("home")
         click("控制")
+        settled()
         ui.onNodeWithText("开启维护模式").assertIsEnabled()
         snapshot("control")
         click("资源")
@@ -154,7 +164,7 @@ class DeviceFlowTest {
         click("验证")
         val model = settled()
         assertTrue(model.notice, model.traces?.lines?.isNotEmpty() == true)
-        ui.onAllNodesWithText("测试群")[0].performClick()
+        ui.onAllNodesWithText("测试群")[0].performScrollTo().performClick()
         assertTrue(settled().steps.isNotEmpty())
         ui.onNodeWithContentDescription("返回").performClick()
         assertEquals(Page.Logs, settled().page)
@@ -172,6 +182,139 @@ class DeviceFlowTest {
         click("检查服务器身份")
         checkHome()
         assertEquals(fixture.getString("alternate"), settled().profile?.connection?.target?.origin)
+    }
+
+    // --- 原生页面与异常提醒 --- //
+
+    /** 复核成功后重读当前页。 */
+    private fun unlock() {
+        assertEquals(Prompt.Unlock, settled().prompt)
+        ui.onNode(hasSetTextAction()).performTextInput("fixture-only")
+        click("验证")
+        assertNull(settled().prompt)
+    }
+
+    /** 在隔离服务上对照统计、日志、控制回执和授权页面。 */
+    @Test fun consoleFlow() {
+        checkHome()
+        click("验证管理员 · 查看今日概览与异常")
+        unlock()
+        val model = settled()
+        assertNotNull(model.notice, model.dashboard)
+        val today = model.dashboard!!.today.getJSONObject("today")
+        click("确认回复")
+        assertEquals(today.getInt("replied"), settled().traces!!.result.getInt("total"))
+        ui.onNodeWithContentDescription("返回").performClick()
+        assertEquals(Page.Home,settled().page)
+        click("日志")
+        settled()
+        for (section in listOf(Section.Incidents, Section.Activity, Section.Raw)) {
+            click(section.label)
+            assertNotNull(model.notice, settled().traces)
+            assertEquals(section, model.query.section)
+            click("组合筛选")
+            click("应用筛选")
+            assertNotNull(model.notice, settled().traces)
+        }
+        click("控制")
+        assertNotNull(model.notice, settled().controls)
+        for (enable in listOf(true,false)) {
+            click(if (enable) "开启维护模式" else "关闭维护模式")
+            assertEquals(Prompt.Command, settled().prompt)
+            click("确认")
+            assertEquals(model.notice, enable, settled().profile!!.snapshot!!.maintenance)
+            assertEquals("confirmed",model.controls!!.getJSONObject("operation").getString("state"))
+        }
+        click("群聊与私聊")
+        assertNotNull(settled().controls)
+        ui.onNodeWithContentDescription("返回").performClick()
+        click("资源")
+        settled()
+        click("模型用量")
+        assertNotNull(model.notice, settled().usage)
+        ui.onNodeWithContentDescription("返回").performClick()
+        click("其他")
+        click("授权设备")
+        assertNotNull(model.notice, settled().devices)
+    }
+
+    /** 控制已受理但连接断开时，只允许按原操作编号续查，禁止重发。 */
+    @Test fun controlRecovery() {
+        checkHome()
+        click("控制")
+        val model = settled()
+        click("管理员验证 · 加载控制项")
+        unlock()
+        click("开启维护模式")
+        click("确认")
+        assertFalse(settled().online)
+        val id=model.operationId
+        assertTrue(id.isNotEmpty())
+        click("重新连接")
+        checkHome()
+        click("控制")
+        settled()
+        click("管理员验证 · 加载控制项")
+        unlock()
+        val result=model.controls!!.getJSONObject("operation")
+        assertEquals(id,result.getString("id"))
+        assertEquals("confirmed",result.getString("state"))
+        click("关闭维护模式")
+        click("确认")
+        assertFalse(settled().profile!!.snapshot!!.maintenance)
+    }
+
+    /** 拒绝系统权限时不能消费服务端提醒。 */
+    @Test fun denied() {
+        checkHome()
+        val model = settled()
+        ui.runOnIdle { model.setAlerts(true) }
+        assertFalse(settled().alertsEnabled)
+        assertTrue(model.notice.contains("通知权限"))
+    }
+
+    /** 同一设备先执行真实后台任务，再经过前台轮询和通知点击，验证限频和重新鉴权。 */
+    @Test fun notifications() {
+        checkHome()
+        val model = settled()
+        val context = ui.activity.applicationContext
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val work = WorkManager.getInstance(context)
+        val job = OneTimeWorkRequestBuilder<AlertWorker>().build()
+        Alerts.enable(context, model.profile!!.connection)
+        assertTrue(Alerts.enabled(context, model.profile!!.connection))
+        // 仅缩短测试调度等待时间，真实执行联网、设备签名、通知与签收。
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        try {
+            assertFalse(Alerts.foreground)
+            work.enqueue(job).result.get(10,TimeUnit.SECONDS)
+            ui.waitUntil(20000) { work.getWorkInfoById(job.id).get()?.state?.isFinished == true }
+            assertEquals(WorkInfo.State.SUCCEEDED, work.getWorkInfoById(job.id).get()!!.state)
+            ui.waitUntil(5000) { manager.activeNotifications.isNotEmpty() }
+        } finally {
+            ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        // Android 自动生成的分组摘要不属于业务提醒。
+        val first = manager.activeNotifications.filter { it.id == 1 }
+        assertTrue(first.size in 1..3)
+        for (entry in first) {
+            val note = entry.notification
+            assertEquals(Notification.VISIBILITY_SECRET,note.visibility)
+            assertTrue(note.extras.getString(Notification.EXTRA_TITLE)!!.matches(Regex("(服务|协议|模型|配置|消息|资源|媒体)异常")))
+            assertTrue(note.extras.getString(Notification.EXTRA_TEXT)!!.matches(Regex("仍需处理 · 共 [0-9]+ 次")))
+        }
+        settled()
+        ui.runOnIdle { model.setAlerts(true) }
+        assertTrue(settled().alertsEnabled)
+        assertEquals(first.map { it.tag }.toSet(),manager.activeNotifications.filter { it.id == 1 }.map { it.tag }.toSet())
+        val entry = first.first()
+        entry.notification.contentIntent.send()
+        ui.waitUntil(15000) { model.page == Page.Incident }
+        unlock()
+        assertEquals(entry.tag, settled().incident!!.getJSONObject("item").getString("id"))
+        click("标记知悉 · 所有设备")
+        assertTrue(settled().incident!!.getJSONObject("item").getBoolean("known"))
+        ui.waitUntil(5000) { manager.activeNotifications.none { it.tag == entry.tag } }
     }
 
     /** 非当前实例不换服、不暴露原设备密钥，也不破坏旧连接。 */
@@ -209,6 +352,7 @@ class DeviceFlowTest {
         click("确认")
         assertEquals(Page.Welcome, settled().page)
         assertNull(settled().profile)
+        assertNotificationsCleared()
     }
 
     /** 粘贴使用扫码入口同一份完整载荷。 */
@@ -218,6 +362,13 @@ class DeviceFlowTest {
         ui.onNode(hasSetTextAction()).performTextInput(fixture.toString())
         click("检查服务器身份")
         confirmPin()
+        val model = settled()
+        click("其他")
+        click("异常通知")
+        click("开启异常通知")
+        assertTrue(model.notice,settled().alertsEnabled)
+        val manager=ui.activity.getSystemService(NotificationManager::class.java)
+        ui.waitUntil(5000) { manager.activeNotifications.any { it.id==1 } }
     }
 
     /** 用网页编码器的真实像素做本地解码，只替代相机取景结果，走完整的扫码回调及指纹确认。 */
@@ -266,6 +417,15 @@ class DeviceFlowTest {
         assertEquals(previous, model.profile!!.connection.deviceId)
     }
 
+    /** 解绑与撤销都必须移除通知及周期任务。 */
+    private fun assertNotificationsCleared() {
+        val context = ui.activity.applicationContext
+        ui.waitUntil(5000) {
+            context.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty() &&
+                WorkManager.getInstance(context).getWorkInfosForUniqueWork("lian-incidents-poll").get().all { it.state.isFinished }
+        }
+    }
+
     /** 已撤销的密钥不能重建会话，同时清除旧缓存。 */
     @Test fun revoked() {
         val model = settled()
@@ -273,5 +433,6 @@ class DeviceFlowTest {
         assertNull(model.profile)
         assertFalse(model.online)
         assertTrue(model.notice.contains("撤销"))
+        assertNotificationsCleared()
     }
 }

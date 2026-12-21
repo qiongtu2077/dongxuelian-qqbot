@@ -166,6 +166,8 @@ function resolveNapcatRestartQq(): string {
 // --- Route Handlers ---
 
 function handleGetBotStatus(req: IncomingMessage, res: ServerResponse): void {
+  const { connectionEvidence } = require('./mobile-control') as typeof import('./mobile-control')
+  const evidence = connectionEvidence(Date.now())
   try {
     let running = 0
     if (process.platform === 'win32') {
@@ -175,8 +177,8 @@ function handleGetBotStatus(req: IncomingMessage, res: ServerResponse): void {
       running = out.split('\n').filter(Boolean).length
     }
     const qq = readKoishiSelfId()
-    return json(res, { running: running > 0, workers: running, qq })
-  } catch { return json(res, { running: false, workers: 0 }) }
+    return json(res, { running: running > 0 || evidence.uptimeMs!==null, workers: running, qq, evidence })
+  } catch { return json(res, { running: evidence.uptimeMs!==null, workers: 0, evidence }) }
 }
 
 function handleGetLogging(req: IncomingMessage, res: ServerResponse): void {

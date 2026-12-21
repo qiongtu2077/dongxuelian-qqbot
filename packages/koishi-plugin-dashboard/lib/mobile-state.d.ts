@@ -40,7 +40,20 @@ export interface Failure {
     count: number;
     until: number;
 }
+export declare const controlActions: readonly ["start", "stop", "restart", "maintenance", "rate", "private", "group", "protocol", "protocolRestart", "connect"];
+export declare const controlId: RegExp;
+export interface ControlReceipt {
+    id: string;
+    actor: string;
+    action: typeof controlActions[number];
+    digest: string;
+    at: number;
+    owner: number;
+    state: 'running' | 'confirmed' | 'failed' | 'unknown';
+    steps: string[];
+}
 export interface MobileRegistry {
+    controls?: ControlReceipt[];
     version: 1;
     maxDevices: number;
     devices: MobileDevice[];

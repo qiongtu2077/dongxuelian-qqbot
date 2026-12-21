@@ -17,6 +17,7 @@ const { join, dirname, basename } = require('node:path')
 const run = require('node:util').promisify(execFile)
 const { LIAN_TEST_ADB: bridge, LIAN_TEST_SERIAL: serial } = process.env
 const app = 'app.lian.mobile.debug'
+const permission='android.permission.POST_NOTIFICATIONS'
 const runner = app + '.test/androidx.test.runner.AndroidJUnitRunner'
 const fixtureFile = 'files/fixture.json'
 const profile = 'no_backup/lianboard/connection.v1'
@@ -114,6 +115,10 @@ async function localServer(root) {
       res.writeHead(404)
       return res.end('{}')
     }
+    if (faults.loseControl && req.method==='POST' && url.pathname.endsWith('/mobile/control')) {
+      faults.loseControl=false
+      res.end=()=>res.destroy()
+    }
     if (faults.losePairResponse && url.pathname.endsWith('/mobile/pair')) {
       // 真正提交注册事务后才断开响应，模拟配对后掉线。
       faults.losePairResponse=false
@@ -172,7 +177,7 @@ async function checkMapping(server, port) {
 }
 
 // 用两条独立回环映射模拟同证换址、断链、恢复和换证。
-async function exercise(root,server,requests,ports,faults) {
+async function exercise(root,server,requests,ports,faults,runtime,granted) {
   const mobile = require('../../packages/koishi-plugin-dashboard/lib/mobile-auth')
   const state = require('../../packages/koishi-plugin-dashboard/lib/mobile-state')
   const {publicMobileIdentity} = require('../../packages/koishi-plugin-dashboard/lib/mobile-identity')
@@ -202,6 +207,21 @@ async function exercise(root,server,requests,ports,faults) {
   assert.equal(requests.slice(start).filter(path=>path.endsWith('/authenticate')).length,3,'冷启动、401 续期、恢复网络各登录一次')
   assert(!requests.slice(start).some(path=>path.endsWith('/pair')))
   await scenario('resumeAndNavigate')
+  await scenario('consoleFlow')
+  const accepted=state.readMobileRegistry().controls.length
+  faults.loseControl=true
+  await scenario('controlRecovery')
+  assert.equal(state.readMobileRegistry().controls.length,accepted+2,'断链后只能回查，不得自动重发')
+  if (runtime) {
+    if (granted) await adb('shell','pm','revoke',app,permission)
+    const before=requests.length
+    await scenario('denied')
+    assert(!requests.slice(before).some(path=>path.includes('/reminders')))
+    await adb('shell','pm','grant',app,permission)
+  }
+  const notificationsStart=requests.length
+  await scenario('notifications')
+  assert(requests.slice(notificationsStart).some(path=>path.endsWith('/reminders/confirm')))
   faults.alternateInstance=true
   await scenario('rejectOtherServer')
   faults.alternateInstance=false
@@ -256,13 +276,15 @@ async function main() {
   assert((await adb('shell','pm','list','instrumentation')).includes(runner))
   const exists = await adb('shell',`run-as ${app} sh -c 'if test -e ${profile} || test -e ${profile}.bak || test -e ${profile}.new || test -e ${fixtureFile}; then echo busy; fi'`)
   assert.equal(exists,'','请使用没有已绑定资料的独立测试包')
+  const runtime=Number(await adb('shell','getprop','ro.build.version.sdk'))>=33
+  const granted=runtime && (await adb('shell','dumpsys','package',app)).includes(permission+': granted=true')
   const root = fs.mkdtempSync(join(tmpdir(),'lian-client-flow-'))
   const ports=[]
   let server
   try {
     const isolated=await localServer(root)
     server=isolated.server
-    await exercise(root,server,isolated.requests,ports,isolated.faults)
+    await exercise(root,server,isolated.requests,ports,isolated.faults,runtime,granted)
     await readScreens()
   } finally {
     const port=server?.address()?.port
@@ -271,6 +293,7 @@ async function main() {
     if (dirname(root)===tmpdir() && basename(root).startsWith('lian-client-flow-')) fs.rmSync(root,{recursive:true,force:true})
     // 只恢复指定模拟器的连接以便回收临时映射，测试本身失败不做重放。
     await run(bridge,['connect',serial],{windowsHide:true,timeout:10000})
+    if (runtime) await adb('shell','pm',granted?'grant':'revoke',app,permission)
     const list=await adb('reverse','--list')
     for(const target of ports) {
       if (list.split('\n').some(line=>line.trim().endsWith(` tcp:${target} tcp:${port}`))) {

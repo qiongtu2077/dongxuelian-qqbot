@@ -4,7 +4,7 @@ const fs=require('node:fs')
 const http=require('node:http')
 const https=require('node:https')
 const {checkServerIdentity}=require('node:tls')
-const {createHash,generateKeyPairSync,sign,X509Certificate}=require('node:crypto')
+const {randomUUID,createHash,generateKeyPairSync,sign,X509Certificate}=require('node:crypto')
 const {tmpdir}=require('node:os')
 const {join}=require('node:path')
 const root=fs.mkdtempSync(join(tmpdir(),'lian-device-test-'))
@@ -56,8 +56,9 @@ async function checkCorruptRegistry(request,token) {
   duplicate.sessions.push(duplicate.sessions[0])
   const badKey=JSON.parse(saved)
   badKey.devices[0].key=badKey.devices[1].key
+  const corruptReceipt={...JSON.parse(saved),controls:[{id:randomUUID(),state:'running',owner:-1}]}
   try {
-    for (const invalid of ['{broken',JSON.stringify(altered),JSON.stringify(duplicate),JSON.stringify(badKey)]) {
+    for (const invalid of ['{broken',JSON.stringify(altered),JSON.stringify(duplicate),JSON.stringify(badKey),JSON.stringify(corruptReceipt)]) {
       fs.writeFileSync(file,invalid)
       assert.equal((await request('logging',undefined,token)).status,503)
       assert.equal((await request('login',{password:'invalid'})).status,503)
@@ -105,7 +106,103 @@ async function checkBrokenIdentity(request) {
   }
 }
 
-// 真实回环入口独立验证网页与手机会话、配对和权限撤销。
+/** 两台临时设备共用同一配置，验证权限、并发、重放和断线后按编号回查。 */
+async function checkControls(request,first,second) {
+  const path='mobile/control'
+  assert.equal((await request(path)).status,401)
+  assert.equal((await request(path,undefined,second)).status,403)
+  assert.equal((await request('admin/verify',{password:'fixture-admin'},second)).status,200)
+  const {revision}=await request(path,undefined,first)
+  assert.match(revision,/^[a-f0-9]{64}$/)
+  assert.equal((await request(path,undefined,second)).revision,revision)
+  const tokens=[first,second]
+  const commands=tokens.map((_,i)=>({action:'rate',value:23+i,id:randomUUID(),revision}))
+  assert.equal((await request(path,{...commands[0],value:-1},first)).status,400)
+  const results=await Promise.all(commands.map((body,i)=>request(path,body,tokens[i])))
+  assert.deepEqual(results.map(row=>row.status).sort(),[202,409])
+  const index=results.findIndex(row=>row.status===202)
+  const command=commands[index], owner=tokens[index], other=tokens[1-index]
+  const read=path+'?id='+command.id
+  const latest=await request(read,undefined,owner)
+  assert.equal(latest.operation.state,'confirmed')
+  assert.equal(latest.operation.id,command.id)
+  assert.equal(latest.maxPerMinute,command.value)
+  assert.notEqual(latest.revision,revision)
+  assert.equal((await request(read,undefined,other)).operation,null)
+  assert.equal((await request(path,command,owner)).operation.state,'confirmed')
+  assert.equal((await request(path,command,other)).code,'OPERATION_CONFLICT')
+  assert.equal((await request(path,{...command,value:99},owner)).code,'OPERATION_CONFLICT')
+  assert.equal((await request(path,{...command,id:randomUUID()},other)).code,'CONFIG_CHANGED')
+  const {audits}=state.readMobileRegistry()
+  assert.equal(audits.filter(row=>row.event==='control.accepted.rate').length,1)
+  assert.equal(audits.filter(row=>row.event==='control.confirmed.rate').length,1)
+}
+
+/** 仅替代服务管理器，控制路由、互斥与回执使用真实持久化路径。 */
+async function checkServiceEvidence(request,token) {
+  const runtime=require('../lib/protocol-runtime')
+  const {withProtocolLock,serviceState,systemctl,switchProtocol}=runtime
+  const path='mobile/control'
+  const read=()=>request(path,undefined,token)
+  let release
+  const wait=new Promise(resolve=>{release=resolve})
+  const calls=[]
+  let serviceStatus='inactive'
+  runtime.withProtocolLock=run=>run()
+  runtime.serviceState=async()=>({state:serviceStatus})
+  runtime.systemctl=async(action,unit)=>{
+    calls.push([action,unit])
+    await wait
+    if (action==='restart') throw new Error('private-failure')
+    serviceStatus=action==='stop'?'inactive':'active'
+  }
+  runtime.switchProtocol=async selected=>({selected,[selected]:{state:'active'}})
+  try {
+    const start={id:randomUUID(),revision:(await read()).revision,action:'start'}
+    assert.equal((await request(path,start,token)).operation.state,'running')
+    assert.equal((await request(path,start,token)).operation.state,'running')
+    assert.equal((await request(path,{...start,id:randomUUID()},token)).code,'CONTROL_BUSY')
+    release()
+    assert.equal((await read()).operation.state,'confirmed')
+    for (const action of ['restart','stop','protocolRestart']) {
+      const body={id:randomUUID(),revision:(await read()).revision,action}
+      assert.equal((await request(path,body,token)).status,202)
+      const result=await read()
+      assert.equal(result.operation.state,action==='restart'?'failed':'confirmed')
+      assert(!JSON.stringify(result).includes('private-failure'))
+    }
+    assert.deepEqual(calls,['start','restart','stop'].map(action=>[action,'lian-koishi.service']))
+  } finally {
+    release()
+    Object.assign(runtime,{withProtocolLock,serviceState,systemctl,switchProtocol})
+  }
+  // 模拟执行进程退出且没有持久化最终回执，查询时只能展示结果未知。
+  const child=spawnSync(process.execPath,['-e','process.exit(0)'],{windowsHide:true})
+  assert.equal(child.status,0)
+  const interrupted=state.updateMobileRegistry(data=>{
+    const row=data.controls.at(-1)
+    row.owner=child.pid
+    row.state='running'
+    row.steps=['设备与配置版本已核对']
+    return row.id
+  })
+  const afterExit=await read()
+  assert.equal(afterExit.operation.state,'unknown')
+  assert.equal(afterExit.operation.id,interrupted)
+  const file=join(root,'data','bot-connection.json')
+  const now=Date.now()
+  const {connectionEvidence}=require('../lib/routes/mobile-control')
+  const heartbeat={pid:process.pid,adapter:'connected',account:'online',at:now,startedAt:now-1500,masked:'••••123'}
+  fs.writeFileSync(file,JSON.stringify(heartbeat))
+  assert.equal(connectionEvidence(now).account,'online')
+  assert.equal(connectionEvidence(now+75001).account,'unknown')
+  fs.writeFileSync(file,JSON.stringify({...heartbeat,masked:'123456789',account:'mismatch'}))
+  assert.equal(connectionEvidence(now).account,'mismatch')
+  assert(!JSON.stringify(connectionEvidence(now)).includes('123456789'))
+  fs.unlinkSync(file)
+}
+
+/** 真实回环入口独立验证网页与手机会话、配对和权限撤销。 */
 async function main(){
   let secure,local
   let calls=0
@@ -205,6 +302,8 @@ async function main(){
     assert.equal(verified.status,200)
     assert.equal(verified.device,true)
     assert.equal(verified.token,undefined)
+    await checkControls(request,session.token,competing.find(row=>row.status===200).token)
+    await checkServiceEvidence(request,session.token)
     assert.equal((await request('mobile/policy',{maxDevices:10},session.token,{method:'PUT'})).status,200)
     assert(state.readMobileRegistry().audits.some(row=>row.event==='device.policy' && row.actorId===key.id))
     assert.equal((await request('mobile/devices',undefined,session.token)).devices.length,2)

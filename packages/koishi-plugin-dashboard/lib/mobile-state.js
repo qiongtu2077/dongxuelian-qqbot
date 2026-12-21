@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MOBILE_ROOT = void 0;
+exports.controlId = exports.controlActions = exports.MOBILE_ROOT = void 0;
 exports.readMobileRegistry = readMobileRegistry;
 exports.updateMobileRegistry = updateMobileRegistry;
 // MODULE: 通用设备认证持久层，仅在私有数据目录内原子更新，事务不进行异步等待。
@@ -11,6 +11,8 @@ const { DATA_DIR } = require('./paths');
 exports.MOBILE_ROOT = (0, node_path_1.join)(DATA_DIR, 'lianboard-devices');
 const file = (0, node_path_1.join)(exports.MOBILE_ROOT, 'registry.json');
 const lock = (0, node_path_1.join)(exports.MOBILE_ROOT, 'registry.lock');
+exports.controlActions = ['start', 'stop', 'restart', 'maintenance', 'rate', 'private', 'group', 'protocol', 'protocolRestart', 'connect'];
+exports.controlId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 // --- 持久化授权边界 --- //
 const registryLimit = 1024 * 1024;
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -28,6 +30,20 @@ function checkRegistry(data) {
             (device.legacy !== undefined && !digestPattern.test(device.legacy)))
             throw new Error('设备身份记录无效');
         identities.add(device.id);
+    }
+    // 旧设备没有控制记录。拒绝损坏或重复的回执，以免将重放误当新命令。
+    if (data.controls !== undefined) {
+        if (!Array.isArray(data.controls) || data.controls.length > 128)
+            throw new Error('控制记录格式无效');
+        const ids = new Set();
+        for (const row of data.controls) {
+            if (!row || !exports.controlId.test(row.id) || ids.has(row.id) || !exports.controlActions.includes(row.action) ||
+                !digestPattern.test(row.actor) || !digestPattern.test(row.digest) || !Number.isSafeInteger(row.at) ||
+                !Number.isSafeInteger(row.owner) || row.owner <= 0 || !['running', 'confirmed', 'failed', 'unknown'].includes(row.state) ||
+                !Array.isArray(row.steps) || !row.steps.every(step => typeof step === 'string'))
+                throw new Error('控制回执无效');
+            ids.add(row.id);
+        }
     }
     const sessions = new Set();
     for (const session of data.sessions) {

@@ -97,7 +97,7 @@ function initialGroupTargets(groupId: string): WriteTarget[] {
 }
 
 // 保存总开关；首次启用默认配置和总开关一起提交，失败时一起恢复。
-function saveParticipationUpdate(body: UpdateBody): ReturnType<typeof policy.readParticipationPolicy> {
+export function saveParticipationUpdate(body: UpdateBody): ReturnType<typeof policy.readParticipationPolicy> {
   const next = policy.readParticipationPolicy()
   const targets: WriteTarget[] = []
   if (body.kind === 'private') next.privateEnabled = body.enabled

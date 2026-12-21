@@ -11,7 +11,14 @@ export interface Pairing {id:string;hash:string;createdAt:number;expiresAt:numbe
 export interface MobileSession {hash:string;deviceId:string;expiresAt:number;adminUntil:number;adminStamp?:string}
 export interface LoginAudit {at:number;source:string;event:string;deviceId?:string;actorId?:string;ok:boolean}
 export interface Failure {first:number;count:number;until:number}
+export const controlActions = ['start','stop','restart','maintenance','rate','private','group','protocol','protocolRestart','connect'] as const
+export const controlId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+export interface ControlReceipt {
+  id:string; actor:string; action:typeof controlActions[number]; digest:string; at:number; owner:number
+  state:'running'|'confirmed'|'failed'|'unknown'; steps:string[]
+}
 export interface MobileRegistry {
+  controls?: ControlReceipt[]
   version:1;maxDevices:number;devices:MobileDevice[];pairings:Pairing[];sessions:MobileSession[];audits:LoginAudit[];failures:Record<string,Failure>
 }
 
@@ -32,6 +39,18 @@ function checkRegistry(data: MobileRegistry): void {
         (device.revokedAt !== undefined && (!Number.isSafeInteger(device.revokedAt) || device.revokedAt <= 0)) ||
         (device.legacy !== undefined && !digestPattern.test(device.legacy))) throw new Error('设备身份记录无效')
     identities.add(device.id)
+  }
+  // 旧设备没有控制记录。拒绝损坏或重复的回执，以免将重放误当新命令。
+  if (data.controls !== undefined) {
+    if (!Array.isArray(data.controls) || data.controls.length>128) throw new Error('控制记录格式无效')
+    const ids=new Set<string>()
+    for (const row of data.controls) {
+      if (!row || !controlId.test(row.id) || ids.has(row.id) || !controlActions.includes(row.action) ||
+          !digestPattern.test(row.actor) || !digestPattern.test(row.digest) || !Number.isSafeInteger(row.at) ||
+          !Number.isSafeInteger(row.owner) || row.owner<=0 || !['running','confirmed','failed','unknown'].includes(row.state) ||
+          !Array.isArray(row.steps) || !row.steps.every(step=>typeof step==='string')) throw new Error('控制回执无效')
+      ids.add(row.id)
+    }
   }
   const sessions = new Set<string>()
   for (const session of data.sessions) {

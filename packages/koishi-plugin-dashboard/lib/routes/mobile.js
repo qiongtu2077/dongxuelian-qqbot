@@ -7,6 +7,7 @@ const mobile_state_1 = require("../mobile-state");
 const mobile_transport_1 = require("../mobile-transport");
 const trusted_access_1 = require("../trusted-access");
 const trace_receipts_1 = require("../trace-receipts");
+const mobile_control_1 = require("./mobile-control");
 const { requireAdmin } = require('../auth');
 const { json, collectBody, isLoopbackAddress } = require('../utils');
 // --- 管理与登录的来源边界 --- //
@@ -197,6 +198,7 @@ function logoutMobile(req, res) {
     }
 }
 exports.routes = {
+    ...mobile_control_1.routes,
     'POST /dashboard/api/mobile/logout': logoutMobile,
     'GET /dashboard/api/mobile/info': publicOperation,
     'POST /dashboard/api/mobile/pairing-info': publicOperation,

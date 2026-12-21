@@ -8,6 +8,7 @@ import { readMobileRegistry, updateMobileRegistry } from '../mobile-state'
 import { isMobileRequest } from '../mobile-transport'
 import { isSshRequest, hasTrustedDashboardAccess } from '../trusted-access'
 import { forgetReminders } from '../trace-receipts'
+import { routes as controlRoutes } from './mobile-control'
 const { requireAdmin } = require('../auth') as typeof import('../auth')
 const { json,collectBody,isLoopbackAddress } = require('../utils') as typeof import('../utils')
 
@@ -152,6 +153,7 @@ function logoutMobile(req:IncomingMessage,res:ServerResponse) {
 }
 
 export const routes={
+  ...controlRoutes,
   'POST /dashboard/api/mobile/logout':logoutMobile,
   'GET /dashboard/api/mobile/info':publicOperation,
   'POST /dashboard/api/mobile/pairing-info':publicOperation,

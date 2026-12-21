@@ -33,7 +33,7 @@ async function main(){
     await page.setViewport({width:1280,height:950})
     await page.evaluateOnNewDocument(()=>{
       localStorage.setItem('dashboard_deploy_guide_skipped','true')
-      localStorage.setItem('dashboard_active_tab','settings')
+      localStorage.setItem('dashboard_active_tab','deploy')
       localStorage.setItem('dashboard_theme','light')
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedPairing=text}}})
     })
@@ -48,8 +48,10 @@ async function main(){
       await handle.asElement().click();await handle.dispose()
     }
     const fit=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
-    await page.goto(origin+'/dashboard/',{waitUntil:'networkidle0'})
+    // 手机入口优先于本机上次栏目，进入后地址栏不保留片段。
+    await page.goto(origin+'/dashboard/#section=settings',{waitUntil:'networkidle0'})
     await wait('设备与连接')
+    assert.equal(page.url(),origin+'/dashboard/')
     await page.click('.pairing-section summary')
     await wait('当前完整指纹')
     await page.type('.pairing-form input[type=url]','https://192.0.2.25:8443/dashboard/')
@@ -106,8 +108,17 @@ async function main(){
     await page.waitForFunction(()=>!document.querySelector('.pairing-code'))
     await another.close()
     await fit()
+    // 复用当前标签页时也只允许已登记栏目，外部地址不能成为跳转目标。
+    await page.evaluate(()=>{location.hash='section=logs'})
+    await page.waitForFunction(()=>document.querySelector('.active-view-label')?.textContent==='日志中心' && !location.hash)
+    await page.evaluate(()=>new Promise(resolve=>{
+      window.addEventListener('hashchange',()=>resolve(),{once:true})
+      location.hash='section=https://invalid.example'
+    }))
+    assert.equal(new URL(page.url()).origin,origin)
+    assert.equal(await page.$eval('.active-view-label',el=>el.textContent),'日志中心')
     assert.deepEqual(errors,[])
-    console.log('PASS real device UI: local QR, full fingerprint, signed binding, immediate list update, cancel/revoke confirmation, secret hiding and 390px layout')
+    console.log('PASS real device UI: local QR, full fingerprint, signed binding, immediate list update, cancel/revoke confirmation, secret hiding, 390px layout and allowlisted section links')
   } catch(error){
     if(page) console.error(errors,'设备页面检查未通过，省略可能含凭据的页面内容')
     throw error

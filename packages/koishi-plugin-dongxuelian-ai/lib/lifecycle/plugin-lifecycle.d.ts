@@ -11,11 +11,19 @@ interface TodayCacheSnapshot {
     }>;
 }
 interface LifecycleBotLike {
+    platform?: string;
+    status?: number;
     selfId?: string;
     userId?: string;
     sendPrivateMessage?: (target: string, content: string) => Promise<unknown> | unknown;
     sendMessage?: (target: string, content: unknown) => Promise<unknown> | unknown;
     internal?: {
+        getStatus?: () => Promise<{
+            online: boolean;
+        }>;
+        getLoginInfo?: () => Promise<{
+            user_id: number;
+        }>;
         sendPrivateMsg?: (target: string, segments: unknown) => Promise<unknown> | unknown;
         sendGroupMsg?: (target: string, segments: unknown[]) => Promise<unknown> | unknown;
     };

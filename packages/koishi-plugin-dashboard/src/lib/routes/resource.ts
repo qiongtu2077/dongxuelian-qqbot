@@ -577,6 +577,7 @@ function collectResourceEvents(mods: ResourceModuleSet, limit = RESOURCE_EVENT_L
 
 // 合成资源中心总览状态。
 async function buildResourceStatus(mods: ResourceModuleSet): Promise<Record<string, unknown>> {
+  const { hostCpu } = require('./mobile-control') as typeof import('./mobile-control')
   const media = await mods.media.readMediaBackpressureStatus()
   const snapshot = mods.scheduler.readResourceSnapshot()
   const gate = mods.gate.getResourceGateStatus()
@@ -595,6 +596,7 @@ async function buildResourceStatus(mods: ResourceModuleSet): Promise<Record<stri
   return {
     ok: true,
     mode: snapshot.botMode,
+    cpu: hostCpu(),
     resourceState: snapshot.resourceState,
     serverMode: snapshot.serverMode,
     serverModeSource: snapshot.serverModeSource || '',

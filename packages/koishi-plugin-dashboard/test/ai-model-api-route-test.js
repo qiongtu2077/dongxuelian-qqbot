@@ -297,6 +297,7 @@ async function testUsageDateRange() {
   }
   root['2026-09-02'] = { capabilities: { text: {
     total: 20, requests: 1, input: 12, output: 8, cacheRead: 3, readableRequests: 1,
+    purposes: { chat: { total: 20, requests: 1, readableRequests: 1 } },
     providers: { dashscope: { total: 20, requests: 1, readableRequests: 1 } },
     models: { 'qwen-plus': { provider: 'dashscope', total: 20, requests: 1, readableRequests: 1 } },
   } } }
@@ -305,6 +306,9 @@ async function testUsageDateRange() {
   fs.writeFileSync(usageFile, JSON.stringify(root), 'utf8')
   const between = parseResponse(await callRoute('GET', '/dashboard/api/keys/usage?capability=text&startDate=2026-09-02&endDate=2026-09-03'))
   assert.deepStrictEqual(between.days.map(day => day.date), ['2026-09-02', '2026-09-03'])
+  assert.deepStrictEqual(between.purposes.map(row=>[row.key,row.total]), [['chat',20]])
+  assert.strictEqual(between.days[0].purposes.chat.requests,1)
+  assert.deepStrictEqual(between.days[1].purposes,{})
   assert.strictEqual(between.summary.total, 32)
   assert.strictEqual(between.summary.requests, 3)
   assert.strictEqual(between.summary.input, 19)

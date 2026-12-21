@@ -79,6 +79,13 @@ function setTheme(id: string) {
 /** 将旧栏目键映射到唯一新入口，首次恢复定位到原来的内容。 */
 async function restoreTab() {
   if (!deployGuideSkipped.value) { activeTab.value = 'deploy'; return }
+  // 手机只提供栏目名。通过会话和部署引导后才允许导航，禁止跳转至任意 URL。
+  const section = new URLSearchParams(window.location.hash.slice(1)).get('section')
+  if (section && tabs.value.some(item => item.id === section)) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    await doSwitchTab(section)
+    return
+  }
   const value = localStorage.getItem('dashboard_active_tab') || 'features'
   let tab = value
   if (value === 'config' || value === 'keys') tab = 'ai-model-api'
@@ -122,7 +129,8 @@ function resize() {
 function skipDeployGuide() {
   deployGuideSkipped.value = true
   localStorage.setItem('dashboard_deploy_guide_skipped', 'true')
-  void doSwitchTab('features')
+  if (window.location.hash.startsWith('#section=')) void restoreTab()
+  else void doSwitchTab('features')
 }
 
 // --- 会话和管理员操作 ---
@@ -224,7 +232,13 @@ function storageChanged(event: StorageEvent) {
   if (['dashboard_token', 'dashboard_server_token', 'dashboard_admin_token'].includes(event.key || '') || event.key === null) void probeSession()
 }
 
+/** 已打开的控制台也可响应手机发起的栏目导航。 */
+function sectionChanged() {
+  if (loggedIn.value && window.location.hash.startsWith('#section=')) void restoreTab()
+}
+
 onMounted(() => {
+  window.addEventListener('hashchange', sectionChanged)
   void probeSession()
   window.addEventListener('focus', probeSession)
   window.addEventListener('storage', storageChanged)
@@ -232,6 +246,7 @@ onMounted(() => {
   viewport.addEventListener('change', resize)
 })
 onUnmounted(() => {
+  window.removeEventListener('hashchange', sectionChanged)
   sessionRead?.abort()
   window.removeEventListener('focus', probeSession)
   window.removeEventListener('storage', storageChanged)

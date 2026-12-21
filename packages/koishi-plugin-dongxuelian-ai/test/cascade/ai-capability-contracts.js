@@ -150,13 +150,14 @@ async function runAiCapabilityContracts(context) {
   check('failure notification includes capability provider and model', notifications.every(item => item.message.startsWith('文字模型调用失败') && item.message.includes('供应商：GPT') && item.message.includes('模型：gpt-4o')), JSON.stringify(notifications))
   notifier.resetCapabilityFailureNotifier()
 
-  api.recordTokenUsage('openai', 15, { capability: 'text', model: 'capability-usage-readable', usage: { input_tokens: 10, output_tokens: 5 }, readable: true })
+  api.recordTokenUsage('openai', 15, { capability: 'text', purpose: 'identity_judge', model: 'capability-usage-readable', usage: { input_tokens: 10, output_tokens: 5 }, readable: true })
   api.recordTokenUsage('openai', 0, { capability: 'vision', model: 'capability-usage-unreadable', readable: false })
   api.recordTokenUsage('openai', 99, { capability: 'chat', model: 'legacy-capability-must-not-write', readable: true })
   api.flushTokenUsage()
   const usageRoot = JSON.parse(fs.readFileSync(path.join(constants.DATA_DIR, 'token-usage.json'), 'utf8'))
   const usageDay = Object.values(usageRoot).find(day => day.capabilities?.text?.models?.['capability-usage-readable'])
   check('token usage persists under capability nodes only', usageDay.capabilities.text.models['capability-usage-readable'].total === 15 && usageDay.capabilities.vision.models['capability-usage-unreadable'].unreadableRequests === 1, JSON.stringify(usageDay))
+  check('token usage groups explicit purposes without attributing legacy requests', usageDay.capabilities.text.purposes.identity_judge.total >= 15 && !usageDay.capabilities.vision.purposes['capability-usage-unreadable'], JSON.stringify(usageDay))
   check('token usage ignores legacy capability names', !usageDay.capabilities.chat, JSON.stringify(usageDay.capabilities))
 }
 

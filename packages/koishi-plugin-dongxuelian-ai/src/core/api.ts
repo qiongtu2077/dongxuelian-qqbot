@@ -141,6 +141,7 @@ interface UsageDetails {
 }
 
 interface TokenUsageDay {
+  purposes: Record<string, TokenUsageStat>
   providers: Record<string, TokenUsageStat>
   models: Record<string, TokenUsageStat & { provider?: string }>
   total: number
@@ -235,11 +236,12 @@ function usageNumber(value: unknown): number {
 
 // 把一个能力在一天内的持久化统计规范为可安全累计的结构。
 function normalizeTokenUsageDay(day: unknown): TokenUsageDay {
-  if (!day || typeof day !== 'object' || Array.isArray(day)) return { providers: {}, models: {}, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 }
+  if (!day || typeof day !== 'object' || Array.isArray(day)) return { providers: {}, models: {}, purposes: {}, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 }
   const source = day as Record<string, unknown>
   return {
     providers: isRecord(source.providers) ? source.providers as Record<string, TokenUsageStat> : {},
     models: isRecord(source.models) ? source.models as Record<string, TokenUsageStat & { provider?: string }> : {},
+    purposes: isRecord(source.purposes) ? source.purposes as Record<string, TokenUsageStat> : {},
     total: usageNumber(source.total),
     requests: usageNumber(source.requests),
     input: usageNumber(source.input),
@@ -292,7 +294,7 @@ function bumpUsageStat(target: TokenUsageStat, delta: Omit<TokenUsageStat, 'requ
 }
 
 // 只把带统一能力标识的新调用写入 capabilities 节点；旧记录保持原样且不会被推断迁移。
-function recordTokenUsage(provider: string, tokens: number, details: { capability?: unknown; model?: string; usage?: UsageDetails; readable?: boolean } = {}): void {
+function recordTokenUsage(provider: string, tokens: number, details: { capability?: unknown; model?: string; purpose?: string; usage?: UsageDetails; readable?: boolean } = {}): void {
   if (!provider || !isAiCapability(details.capability)) return
   const date = todayCst()
   const state = getTokenUsageState()
@@ -329,6 +331,11 @@ function recordTokenUsage(provider: string, tokens: number, details: { capabilit
     if (!day.models[modelKey] || typeof day.models[modelKey] !== 'object') day.models[modelKey] = { provider: providerKey, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 }
     day.models[modelKey].provider = providerKey
     bumpUsageStat(day.models[modelKey], delta, readable)
+  }
+  // 仅按调用方明确提供的用途归档，不通过模型名反推历史业务。
+  if (details.purpose && ['chat','vision','topic_switch','identity_judge','retaliation_score'].includes(details.purpose)) {
+    if (!day.purposes[details.purpose]) day.purposes[details.purpose] = { total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, readableRequests: 0, unreadableRequests: 0 }
+    bumpUsageStat(day.purposes[details.purpose], delta, readable)
   }
   bumpUsageStat(day, delta, readable)
   if (!state.flushTimer) {
@@ -885,6 +892,7 @@ async function executeChatCompletions(messages: ChatMessage[], config: ApiConfig
       turn?.traceModel?.('model.success', { ...trace, elapsedMs: Date.now() - attemptStartedAt })
       recordTokenUsage(attempt.provider || 'unknown', getUsageTotal(response.usage), {
         capability,
+        purpose,
         model: attempt.model,
         usage: response.usage,
         readable: response.usageReadable,

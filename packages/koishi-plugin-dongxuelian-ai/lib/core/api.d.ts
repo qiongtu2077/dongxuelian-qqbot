@@ -142,6 +142,7 @@ interface SessionLike {
 declare function recordTokenUsage(provider: string, tokens: number, details?: {
     capability?: unknown;
     model?: string;
+    purpose?: string;
     usage?: UsageDetails;
     readable?: boolean;
 }): void;

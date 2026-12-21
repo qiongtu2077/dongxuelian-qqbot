@@ -11,6 +11,10 @@ import app.lian.mobile.auth.*
 import app.lian.mobile.auth.Target
 import app.lian.mobile.data.*
 import java.io.IOException
+import java.util.UUID
+import org.json.JSONObject
+import app.lian.mobile.alerts.Alerts
+import app.lian.mobile.alerts.scope
 import java.security.GeneralSecurityException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
@@ -20,12 +24,13 @@ import kotlinx.coroutines.withContext
 
 enum class Page(val label: String) {
     Welcome("莲莲控制台"), Paste("粘贴配对信息"), Manual("手动配对"), Verify("核对证书指纹"),
-    Home("莲莲控制台"), Control("控制"), Logs("消息追踪"), Resources("资源"), More("其他"),
-    About("关于莲莲控制台"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题")
+    Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"),
+    About("关于莲莲控制台"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
+    Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件")
 }
 
 enum class Appearance(val text: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
-enum class Prompt { Unlock, Maintenance, Unbind, Clear }
+enum class Prompt { Unlock, Command, Unbind, Clear, Revoke, Debug }
 
 val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.More)
 
@@ -33,10 +38,41 @@ val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.
 class BoardModel(application: Application) : AndroidViewModel(application) {
     private val repo = BoardRepository(application)
     private val prefs = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    private val stack = mutableListOf<Page>()
+    private data class Destination(val page: Page, val query: Query)
+    private val stack = mutableListOf<Destination>()
+    val nestedLogs get() = page == Page.Logs && stack.isNotEmpty()
     private var pending: Candidate? = null
     private var manualCode = ""
-    private var maintenanceTarget: Boolean? = null
+    private val app = application
+    private var command: JSONObject? = null
+    private var revokeId = ""
+    private var clicked: Pair<String,String>? = null
+    private var admin = false
+    private var incidentId = ""
+    private var polling = false
+    var query by mutableStateOf(Query())
+        private set
+    var dashboard by mutableStateOf<Dashboard?>(null)
+        private set
+    var evidence by mutableStateOf<JSONObject?>(null)
+        private set
+    var incident by mutableStateOf<JSONObject?>(null)
+        private set
+    var controls by mutableStateOf<JSONObject?>(null)
+        private set
+    var devices by mutableStateOf<JSONObject?>(null)
+        private set
+    var usage by mutableStateOf<JSONObject?>(null)
+        private set
+    var capability by mutableStateOf("text")
+        private set
+    var confirmation by mutableStateOf("")
+        private set
+    var alertsEnabled by mutableStateOf(false)
+        private set
+    var rawAuto by mutableStateOf(false)
+    var operationId by mutableStateOf("")
+        private set
     private var networkLost = false
     private var refreshWhenIdle = false
     var page by mutableStateOf(Page.Welcome)
@@ -95,8 +131,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         if (busy || prompt != null) return
         notice = ""
         if (destination in mainPages) root(destination)
-        else { stack.add(page); page = destination }
-        if (online && destination in listOf(Page.Logs, Page.Resources)) refresh()
+        else { stack.add(Destination(page,query)); page = destination }
+        if (online && destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage, Page.Home, Page.Control)) refresh()
     }
 
     /** 离开确认页时销毁未提交配对信息。 */
@@ -104,7 +140,15 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         if (page == Page.Verify) clearChallenge()
         notice = ""
-        page = stack.removeLastOrNull() ?: if (profile != null) Page.Home else Page.Welcome
+        val previous = stack.removeLastOrNull()
+        page = previous?.page ?: if (profile != null) Page.Home else Page.Welcome
+        // 关联消息是下钻页。返回异常后恢复此前栏目及其分页快照。
+        if (previous != null && previous.query != query) {
+            query = previous.query
+            traces = null
+        }
+        if (online && page == Page.Logs && traces == null) refresh()
+        if (online && page == Page.Home && admin && dashboard == null) refresh()
     }
 
     /** 存储纯界面偏好，不存放任何身份材料。 */
@@ -117,6 +161,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun foreground() {
         networkLost = false
         if (profile == null || page == Page.Verify || prompt != null) return
+        alertsEnabled = Alerts.enabled(app, checkNotNull(profile).connection)
         if (busy) {
             refreshWhenIdle = true
             return
@@ -134,12 +179,30 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 无网络时保留有时间戳的非敏感快照，清除管理员数据。 */
     fun offline() {
         online = false
-        traces = null
+        clearProtected()
+        evidence = null
         selected = null
         steps = emptyList()
         resources = null
         prompt = null
-        maintenanceTarget = null
+        command = null
+    }
+
+    /** 会话或实例变化时清空管理员界面、筛选条件与待确认命令。 */
+    private fun clearProtected() {
+        admin = false
+        traces = null
+        dashboard = null
+        devices = null
+        controls = null
+        usage = null
+        incident = null
+        selected = null
+        steps = emptyList()
+        command = null
+        revokeId = ""
+        confirmation = ""
+        rawAuto = false
     }
 
     // --- 首次配对、换址与重新核对 --- //
@@ -163,7 +226,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         pending = next
         candidate = next.target
         if (profile != null) offline()
-        if (page != Page.Verify) stack.add(page)
+        if (page != Page.Verify) stack.add(Destination(page,query))
         page = Page.Verify
     }
 
@@ -204,7 +267,19 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         // 身份确认后还需读取当前实例的状态，失败时不可用旧快照发起控制操作。
         offline()
         withContext(Dispatchers.IO) { repo.refresh() }
+        evidence = repo.evidence
         online = !networkLost
+        profile = repo.profile
+        val saved = checkNotNull(profile).connection
+        alertsEnabled = Alerts.enabled(app,saved)
+        val click = clicked
+        clicked = null
+        if (online && click != null && saved.scope() == click.first && alertsEnabled) {
+            incidentId = click.second
+            stack.add(Destination(Page.Home,query))
+            page = Page.Incident
+            loadPage()
+        }
     }
 
     /** 主动重连不会重复配对或执行上次未确认的写入。 */
@@ -212,15 +287,106 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     // --- 页面数据和管理操作 --- //
 
-    /** 刷新当前栏目，日志和资源只存在于内存。 */
-    fun refresh() = runAction {
-        if (!online) return@runAction
+    /** 加载当前页。首页和控制页默认仅获取普通状态，敏感数据需主动复核。 */
+    private suspend fun loadPage() {
         when (page) {
-            Page.Logs -> traces = withContext(Dispatchers.IO) { repo.traces() }
+            Page.Logs -> {
+                val previous = if (polling && query.section == Section.Raw) traces?.result else null
+                traces = withContext(Dispatchers.IO) { repo.logs(query, previous) }
+            }
             Page.Resources -> resources = withContext(Dispatchers.IO) { repo.resources() }
             Page.Detail -> selected?.let { steps = withContext(Dispatchers.IO) { repo.timeline(it.id) } }
-            else -> withContext(Dispatchers.IO) { repo.refresh() }
+            Page.Incident -> incident = withContext(Dispatchers.IO) { repo.incident(incidentId, 1) }
+            Page.Groups -> readControls()
+            Page.Devices -> devices = withContext(Dispatchers.IO) { repo.devices() }
+            Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability) }
+            Page.Control, Page.Home -> {
+                withContext(Dispatchers.IO) { repo.refresh() }
+                evidence = repo.evidence
+                if (admin && page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+                if (admin && page == Page.Control) readControls()
+            }
+            else -> Unit
         }
+    }
+
+    /** 显式刷新，不对处于离线或确认中的控制动作发起重试。 */
+    fun refresh() = runAction { if (online) loadPage() }
+
+    /** 前台轮询不弹出复核框，也不替换正在翻页或填写的筛选条件。 */
+    fun tick() {
+        if (!online || busy || prompt != null || !Alerts.foreground) return
+        val reload = page == Page.Home || (page == Page.Logs && query.section == Section.Raw && rawAuto)
+        val checking = operationId.isNotBlank() && page in listOf(Page.Control, Page.Groups)
+        if (!reload && !checking && !alertsEnabled) return
+        polling = true
+        runAction {
+            if (alertsEnabled) withContext(Dispatchers.IO) { repo.reminders() }
+            if (reload) loadPage() else if (checking && admin) readControls()
+        }
+    }
+
+    /** 更改日志栏目与分页时清理旧结果，返回详情时保留原筛选。 */
+    fun search(next: Query) {
+        if (busy || !online) return
+        if (page != Page.Logs) {
+            stack.add(Destination(page,query))
+            page = Page.Logs
+        }
+        query = next
+        traces = null
+        refresh()
+    }
+
+    /** 按服务端返回的异常编号下钻，避免复用其他实例的详情。 */
+    fun openIncident(id: String) {
+        if (busy || !online || !id.matches(Regex("[a-f0-9]{24}"))) return
+        incidentId = id
+        incident = null
+        navigate(Page.Incident)
+        refresh()
+    }
+
+    /** 翻页和知悉都回读同一异常，知悉时清除旧列表。 */
+    fun incidentPage(number: Int, known: Boolean = false) = runAction {
+        if (!online) return@runAction
+        incident = withContext(Dispatchers.IO) { repo.incident(incidentId, number, known) }
+        if (known) {
+            dashboard = null
+            if (query.section == Section.Incidents) traces = withContext(Dispatchers.IO) { repo.logs(query) }
+        }
+    }
+
+    /** 单条复制由服务器产出脱敏文本。 */
+    fun copyTrace(copy: (String) -> Unit) = runAction {
+        val line = selected ?: return@runAction
+        val text = withContext(Dispatchers.IO) { repo.copyTrace(line.id) }
+        if (online) copy(text)
+    }
+
+    /** 切换统计能力时不沿用上一种能力的数据。 */
+    fun selectUsage(value: String) {
+        if (!busy) { capability = value; usage = null; refresh() }
+    }
+
+    // --- 系统提醒 --- //
+
+    /** 用户显式启停提醒，拒绝授权时不登记任务。 */
+    fun setAlerts(enable: Boolean) {
+        val connection = profile?.connection ?: return
+        if (enable && online && Alerts.allowed(app)) Alerts.enable(app, connection)
+        else Alerts.stop(app,false)
+        alertsEnabled = Alerts.enabled(app,connection)
+        if (enable && !alertsEnabled) notice = "未开启提醒，请检查系统通知权限和网络"
+        if (alertsEnabled) tick()
+    }
+
+    /** 通知点击只接收本实例的匿名编号，先重新登录再按管理权限读取。 */
+    fun notification(scope: String, id: String) {
+        if (!id.matches(Regex("[a-f0-9]{24}")) || !scope.matches(Regex("[a-f0-9]{64}"))) return
+        if (profile != null && profile?.connection?.scope() != scope) return
+        clicked = scope to id
+        if (!busy && profile != null && page != Page.Verify && prompt == null) retry()
     }
 
     /** 详情返回时保留原列表。 */
@@ -238,17 +404,44 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         prompt = null
         runAction {
             withContext(Dispatchers.IO) { repo.verify(password) }
-            if (page == Page.Logs) traces = withContext(Dispatchers.IO) { repo.traces() }
-            if (page == Page.Detail) selected?.let { steps = withContext(Dispatchers.IO) { repo.timeline(it.id) } }
-            if (maintenanceTarget != null) prompt = Prompt.Maintenance
+            admin = true
+            loadPage()
         }
     }
 
-    /** 控制页以已读到的状态为准，弹窗中提示影响范围。 */
-    fun requestMaintenance() {
+    // --- 控制命令与断线回查 --- //
+
+    /** 只查询当前设备的命令编号，配置冲突后必须由用户重新选择。 */
+    private suspend fun readControls() {
+        val id = operationId.ifBlank { null }
+        controls = withContext(Dispatchers.IO) { repo.control(id = id) }
+        val result = controls?.optJSONObject("operation")
+        if (result == null && id != null) notice = "未查到操作回执，请核对实际状态"
+        operationId = if (result?.getString("state") == "running") result.getString("id") else ""
+    }
+
+    /** 确认前固定目标值、配置版本及唯一操作编号。 */
+    fun requestControl(action: String, label: String, value: Any? = null, group: String? = null) {
+        if (busy || !online) return
+        val state = controls
+        if (state == null) { prompt = Prompt.Unlock; return }
+        if (operationId.isNotEmpty()) return
+        if (action == "maintenance" && state.getBoolean("enabled") != profile?.snapshot?.maintenance) {
+            notice = "维护状态已变化，请刷新后重新选择"
+            return
+        }
+        command = JSONObject().put("action",action).put("revision",state.getString("revision"))
+            .put("id",UUID.randomUUID().toString()).put("value",value).put("groupId",group)
+        confirmation = label
+        prompt = Prompt.Command
+    }
+
+    /** 撤销他机需明确确认，禁止此路径撤销本机。 */
+    fun revoke(id: String, name: String) {
         if (!online || busy) return
-        maintenanceTarget = !(profile?.snapshot?.maintenance ?: return)
-        prompt = Prompt.Maintenance
+        revokeId = id
+        confirmation = name + " · " + id.take(10)
+        prompt = Prompt.Revoke
     }
 
     /** 敏感操作只响应显式确认，退出本机和服务器解绑分开。 */
@@ -257,12 +450,21 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         prompt = null
         runAction {
             when (action) {
-                Prompt.Maintenance -> {
-                    val target = maintenanceTarget ?: return@runAction
+                Prompt.Command -> {
+                    val body = command ?: return@runAction
+                    command = null
                     if (!online) return@runAction
-                    withContext(Dispatchers.IO) { repo.maintenance(target) }
-                    maintenanceTarget = null
-                    notice = "维护状态已更新"
+                    operationId = body.getString("id")
+                    controls = withContext(Dispatchers.IO) { repo.control(body, operationId) }
+                    if (controls?.optJSONObject("operation")?.getString("state") != "running") operationId = ""
+                    withContext(Dispatchers.IO) { repo.refresh() }
+                    evidence = repo.evidence
+                }
+                Prompt.Revoke -> if (online) devices = withContext(Dispatchers.IO) { repo.devices(revokeId) }
+                Prompt.Debug -> if (online) {
+                    val config = traces?.result?.getJSONObject("config") ?: return@runAction
+                    withContext(Dispatchers.IO) { repo.debug(config) }
+                    loadPage()
                 }
                 Prompt.Unbind, Prompt.Clear -> {
                     if (action == Prompt.Unbind && !online) return@runAction
@@ -277,7 +479,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 取消复核时一并取消排队的维护意图。 */
     fun dismissPrompt() {
         prompt = null
-        maintenanceTarget = null
+        command = null
     }
 
     /** 清除旧实例的界面状态，防止下一台服务器看到旧信息。 */
@@ -286,7 +488,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         offline()
         profile = null
         secureFileError = false
-        maintenanceTarget = null
+        query = Query()
+        operationId = ""
+        clicked = null
+        alertsEnabled = false
+        command = null
         root(Page.Welcome)
     }
 
@@ -296,7 +502,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     private fun runAction(work: suspend () -> Unit) {
         if (busy) return
         busy = true
-        notice = ""
+        if (!polling) notice = ""
         viewModelScope.launch {
             try { work() }
             catch (error: CancellationException) { throw error }
@@ -317,8 +523,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                 }
                 // 断网期间迟到的读请求不能重新启用写操作。
                 if (networkLost) offline()
+                polling = false
                 busy = false
-                if (refreshWhenIdle) {
+                if (clicked != null && online && page != Page.Verify && prompt == null) {
+                    clicked?.let { if (it.first == profile?.connection?.scope()) retry() else clicked = null }
+                } else if (refreshWhenIdle) {
                     refreshWhenIdle = false
                     foreground()
                 }
@@ -334,7 +543,16 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                 reset()
                 notice = "设备未登记或授权已撤销，请重新配对。"
             }
-            "ADMIN_REQUIRED" -> { traces = null; steps = emptyList(); prompt = Prompt.Unlock }
+            "ADMIN_REQUIRED" -> {
+                clearProtected()
+                if (page == Page.Detail) page = stack.removeLastOrNull()?.page ?: Page.Logs
+                if (!polling) prompt = Prompt.Unlock
+            }
+            "CONFIG_CHANGED", "CONTROL_BUSY", "OPERATION_CONFLICT" -> {
+                operationId = ""
+                controls = null
+                notice = if (error.code == "CONTROL_BUSY") "其他设备正在操作，请稍后刷新" else "配置已变化，请刷新并重新确认"
+            }
             "ADMIN_PASSWORD_INCORRECT" -> { dismissPrompt(); notice = "管理员密码不正确" }
             "FINGERPRINT_MISMATCH" -> notice = "证书指纹不一致，请重新核对"
             "INSTANCE_MISMATCH", "IDENTITY_MISMATCH" -> { offline(); notice = "服务器或设备身份已变化，请重新核对" }
@@ -343,7 +561,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             "CLIENT_UPGRADE_REQUIRED" -> { offline(); notice = "请先升级莲莲控制台客户端" }
             else -> notice = when (error.status) {
                 401 -> { offline(); "登录已过期，请重新连接" }
-                404 -> "服务端缺少当前功能，请升级控制台"
+                404 -> if (page in listOf(Page.Incident, Page.Detail)) "记录已清理或不存在" else "服务端缺少当前功能，请升级控制台"
                 429 -> "验证失败次数过多，请稍后再试"
                 else -> "服务暂不可用，请稍后再试"
             }

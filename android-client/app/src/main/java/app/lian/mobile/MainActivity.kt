@@ -1,6 +1,13 @@
 package app.lian.mobile
 
 import android.net.ConnectivityManager
+import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import app.lian.mobile.alerts.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.net.Network
 import android.os.Bundle
 import android.view.WindowManager
@@ -43,8 +50,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) readAlert(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Activity 不可见时取消前台轮询。
+                while (true) {
+                    delay(30000)
+                    model.tick()
+                }
+            }
+        }
         setContent {
-            val sensitive = model.page in listOf(Page.Paste, Page.Manual, Page.Verify, Page.Logs, Page.Detail) ||
+            val sensitive = model.page in listOf(Page.Paste, Page.Manual, Page.Verify, Page.Logs, Page.Detail, Page.Incident, Page.Devices, Page.Groups, Page.Usage) ||
                 model.prompt == Prompt.Unlock
             DisposableEffect(sensitive) {
                 if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -66,9 +83,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 已有前台实例也走同一套通知验证。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readAlert(intent)
+    }
+
+    /** 显式通知只传递匿名范围与事件编号。 */
+    private fun readAlert(intent: Intent) {
+        val id = intent.getStringExtra(ALERT_ID) ?: return
+        model.notification(intent.getStringExtra(ALERT_SCOPE).orEmpty(), id)
+    }
+
     /** 旋转或回到前台时只保留一个网络订阅。 */
     override fun onStart() {
         super.onStart()
+        Alerts.foreground = true
         foreground = true
         connectivity.registerDefaultNetworkCallback(callback)
         // 后台断网时错过了 onLost，重新注册也不会为不存在的默认网络补发事件。
@@ -77,6 +107,7 @@ class MainActivity : ComponentActivity() {
 
     /** 后台不再响应网络变化。 */
     override fun onStop() {
+        Alerts.foreground = false
         foreground = false
         connectivity.unregisterNetworkCallback(callback)
         currentNetwork = null
