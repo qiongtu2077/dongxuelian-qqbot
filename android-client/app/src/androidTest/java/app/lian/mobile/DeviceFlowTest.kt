@@ -130,6 +130,7 @@ class DeviceFlowTest {
         snapshot("start")
         click("关于")
         ui.onNodeWithText(BuildConfig.VERSION_NAME).assertExists()
+        ui.onNodeWithText("检查应用更新").assertExists()
         ui.onNodeWithContentDescription("返回").performClick()
         val wrong = JSONObject(fixture.toString()).put("fingerprint", "0".repeat(64))
         click("粘贴配对信息")

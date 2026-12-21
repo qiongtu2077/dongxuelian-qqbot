@@ -29,7 +29,25 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 | `lian.originalRepository` | [原始项目](https://github.com/qiongtu2077/dongxuelian-qqbot) |
 | `lian.repository` | 当前发行仓库，默认沿用原始项目 |
 | `lian.feedback`、`lian.updates` | 默认采用发行仓库的 `/issues` 和 `/releases` |
+| `lian.updateManifest` | 默认取发行仓库的 `/releases/latest/download/latest.json`，也可指定自建 HTTPS 清单 |
+| `lian.autoUpdate` | 正式构建为 `true`，调试构建为 `false`。设为 `false` 仅手动检查 |
 | 环境变量 `SOURCE_DATE_EPOCH` | 用 Unix 秒数固定关于页的构建时间，缺省采用本次构建时间 |
+
+## 发布与升级
+
+从其他仓库发行时设置 `-Plian.repository=https://github.com/OWNER/REPO`。自建更新源可单独设置 `-Plian.updateManifest=https://downloads.example.org/android/latest.json`。关于页的更新日志链接由 `lian.updates` 控制。下载请求使用系统信任链，不带设备登录信息。自建源只允许同源重定向，GitHub 发行资产允许跳转至其下载域名。
+
+在本机生成 `:app:assembleRelease`，以发行密钥签名并验证后，使用 PowerShell 7 在本目录生成发行文件。下例变量分别指向本次签名包、上次签名包和一个新目录。首次发行可省略 `-Previous`。
+
+```powershell
+.\tools\release-index.ps1 -Apk $signed -Previous $last -Output $destination -Notes '本版更新说明'
+```
+
+脚本检查签名、包名和版本递增，从 APK 提取 `name` 和 `code`，写入 `date`、`notes`、`bytes` 和 `sha256`。将生成的 `latest.json` 及 `LianBoard.apk` 作为同一发行版的附件，或放在自建源同一目录下。脚本不上传文件。确保更新时清单与包保持一致，并保留上一版发行文件用于核对。
+
+- 新安装可直接配对。已有私人版须先在私人渠道升级至过渡版，核对新入口和完整指纹，成功登录并写入[连接资料](connection-v1.md)后再覆盖。不要卸载或清除数据。
+- 登录并进入首页后每次启动最多自动检查一次。在「关于 → 检查应用更新」可主动重试。用户确认下载后，客户端依次核对长度、摘要、包名、版本号、版本名和签名。失败或取消可继续使用当前版本。
+- 通过检查后，由用户允许此来源安装并在系统安装界面确认。系统只获得已验证 APK 的临时只读权限。安装后重新登录原设备，检查首页及管理员权限，再依次处理下一台。
 
 ## 连接与恢复
 
@@ -78,7 +96,23 @@ MuMu 的 ADB 36.0.0 在重复创建映射时曾报告 `disallowed connect`，导
 
 Android 13 及以上预期输出 16 次 `PASS Android`，包括两次撤销。低版本没有运行时通知授权，少一个拒绝场景。测试仅临时切换调试包的通知权限，结束时恢复。覆盖三种配对、错误指纹、客户端和服务器版本冲突、登录和续期、断网及切网恢复、五栏与详情、主题、同证改址、拒绝换实例、换证重核、解绑、撤销和配对回包丢失。额外核对统计下钻、四栏筛选、维护回读、丢包续查、模型用量、设备页及前后台通知。用一次性任务触发同一后台 Worker，核验系统通知、重新鉴权、异常定位和知悉清理。脚本在 `android-client/app/build/reports/device-flow/` 保存五张不含真实数据的截图。复测窄屏时先保存默认截图，在模拟器设置中缩小可用宽度并放大系统字号，复跑后恢复原设置。
 
-扫码测试用网页生成的二维码像素在 Android 中解码，替代相机取景结果。断网测试使用临时映射和网络回调。本阶段采用模拟验收，未测试蜂窝数据、真机相机、硬件密钥或正式覆盖安装。
+扫码测试用网页生成的二维码像素在 Android 中解码，替代相机取景结果。断网测试使用临时映射和网络回调。模拟验收不覆盖蜂窝数据、真机相机和硬件密钥。
+
+### 更新回归
+
+使用上面已安装当前调试包和测试包的专用模拟器。在仓库根目录执行以下命令。指定高于当前安装的内部编号，示例基于默认编号 20。测试结束后重新构建当前版本，避免把下一版调试包误作当前版本安装。
+
+```powershell
+Push-Location android-client
+.\gradlew.bat :app:assembleDebug "-Plian.versionCode=21" "-Plian.versionName=2.0.1"
+Pop-Location
+node android-client/tools/update-flow.cjs android-client/app/build/outputs/apk/debug/app-debug.apk
+Push-Location android-client
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+Pop-Location
+```
+
+驱动要求 `ANDROID_HOME`、JDK 17 的 `java` 和 `keytool`。用临时证书重签测试副本，在设备上验证同签升级、旧包、不同包、版本错配、错误签名和篡改。另模拟检查断网、下载取消、系统安装返回及重试，并核对授权范围。预期两项测试通过。全程不安装候选包、不访问发行站点。
 
 ## 开发交接
 

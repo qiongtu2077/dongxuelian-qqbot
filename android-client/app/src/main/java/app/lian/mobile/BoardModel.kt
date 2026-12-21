@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import app.lian.mobile.auth.*
 import app.lian.mobile.auth.Target
 import app.lian.mobile.data.*
+import app.lian.mobile.update.Updates
 import java.io.IOException
 import java.util.UUID
 import org.json.JSONObject
@@ -36,6 +37,7 @@ val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.
 
 /** 单一前台操作与页面栈，网络请求不在主线程执行，敏感数据不进入可保存的界面状态。 */
 class BoardModel(application: Application) : AndroidViewModel(application) {
+    val updates = Updates(application, viewModelScope)
     private val repo = BoardRepository(application)
     private val prefs = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private data class Destination(val page: Page, val query: Query)
@@ -279,7 +281,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             stack.add(Destination(Page.Home,query))
             page = Page.Incident
             loadPage()
-        }
+        } else if (online) updates.checkNow(false)
     }
 
     /** 主动重连不会重复配对或执行上次未确认的写入。 */

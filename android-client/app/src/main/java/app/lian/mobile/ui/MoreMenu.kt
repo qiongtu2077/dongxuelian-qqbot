@@ -79,7 +79,7 @@ fun MoreMenu(model:BoardModel) {
     Heading("应用设置")
     MenuRow(Icons.Outlined.Settings,"外观与主题","原生 · "+model.appearance.text) {model.navigate(Page.Appearance)}
     MenuRow(Icons.Outlined.Notifications,"异常通知","原生 · "+if(model.alertsEnabled) "已开启" else "已关闭") {model.navigate(Page.AlertsPage)}
-    ReleaseLink("应用更新 · 发行网页", BuildConfig.UPDATES)
+    MenuRow(Icons.Outlined.Info,"应用更新","原生 · 检查新版本") {model.navigate(Page.About)}
     MenuRow(Icons.Outlined.Info,"关于莲莲控制台","原生 · "+BuildConfig.VERSION_NAME) {model.navigate(Page.About)}
 }
 

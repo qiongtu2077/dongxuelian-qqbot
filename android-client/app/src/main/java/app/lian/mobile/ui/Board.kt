@@ -82,6 +82,7 @@ fun Board(model: BoardModel) {
         }
     }
     model.prompt?.let { ActionPrompt(model, it) }
+    UpdateDialog(model.updates, model.prompt == null && page in listOf(Page.Home,Page.About))
 }
 
 /** 顶部标题在断网和离线缓存时仍保留连接配置入口。 */

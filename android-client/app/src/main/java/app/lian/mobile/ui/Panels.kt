@@ -54,6 +54,7 @@ private fun About(model: BoardModel) {
     val versionInfo = "莲莲控制台 " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" +
         "构建 " + BuildConfig.BUILD_TIME + "\n服务端 " + (model.profile?.snapshot?.version?.takeIf { it.isNotBlank() } ?: "未知")
     OutlinedButton({ copyText(context,versionInfo) }) { Text("复制脱敏版本信息") }
+    UpdateSettings(model.updates)
     MenuRow(Icons.Outlined.Info,"许可与第三方组件","原生") { model.navigate(Page.Licenses) }
     ReleaseLink("项目仓库", BuildConfig.REPOSITORY)
     if (BuildConfig.REPOSITORY != BuildConfig.ORIGINAL_REPO) ReleaseLink("原始项目", BuildConfig.ORIGINAL_REPO)

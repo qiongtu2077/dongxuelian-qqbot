@@ -29,7 +29,7 @@
 2. 旧通道 `POST migration/challenge` 提交 `publicKey`，返回 `id, nonce, expiresAt, purpose, deviceId, instanceId, fingerprint, address` 等字段。旧授权必须唯一匹配当前绑定名额、强制命令及同一公钥。待用配对身份不具备资格。
 3. 核对地址和完整指纹，旧通道 `POST migration/authorize` 提交 `challengeId, publicKey, fingerprint, confirmFingerprint: true, signature`。挑战有效一分钟且单次消费。成功取得带 `purpose: "migrate"` 的两分钟资格，字段同配对信息。相同设备新资格替换之前未用的资格。
 4. 再次核对实际证书后向 HTTPS `POST migrate` 提交与普通配对相同的字段，使用迁移兑换签名数组。服务端重新读取原授权、核对服务器身份并在同一注册表事务中登记。普通配对码与迁移资格不可混用。未确认新连接前保留原登录，不自动删改旧授权。
-5. 回包丢失按上文同密钥重新登录。若旧手机已登记或被撤销，不签发新的迁移资格。切换另一部手机应独立走完流程，不能复用第一部的凭据。私人过渡包在第七阶段实现。
+5. 回包丢失按上文同密钥重新登录。若旧手机已登记或被撤销，不签发新的迁移资格。切换另一部手机应独立走完流程，不能复用第一部的凭据。私人过渡包仅在原渠道分发。新登录成功后按[连接资料 v1](../../android-client/connection-v1.md)交接。覆盖安装原生版并再次验证自动登录后，才可清理对应的旧授权。两台都稳定运行两周后再评估关闭旧手机入口，保留电脑远程通道。
 
 ## 控制命令与回执
 

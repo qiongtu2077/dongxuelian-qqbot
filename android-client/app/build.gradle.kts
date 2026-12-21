@@ -10,6 +10,9 @@ plugins {
 val originalRepo = providers.gradleProperty("lian.originalRepository")
     .getOrElse("https://github.com/qiongtu2077/dongxuelian-qqbot").trimEnd('/')
 val releaseRepo = providers.gradleProperty("lian.repository").getOrElse(originalRepo).trimEnd('/')
+val manifestUrl = providers.gradleProperty("lian.updateManifest")
+    .getOrElse("$releaseRepo/releases/latest/download/latest.json")
+val autoUpdate = providers.gradleProperty("lian.autoUpdate").orNull?.toBooleanStrict()
 val builtAt = providers.environmentVariable("SOURCE_DATE_EPOCH").orNull?.let { Instant.ofEpochSecond(it.toLong()) } ?: Instant.now()
 
 android {
@@ -29,22 +32,26 @@ android {
             "ORIGINAL_REPO" to originalRepo,
             "REPOSITORY" to releaseRepo,
             "FEEDBACK" to providers.gradleProperty("lian.feedback").getOrElse("$releaseRepo/issues"),
+            "UPDATE_MANIFEST" to manifestUrl,
             "UPDATES" to providers.gradleProperty("lian.updates").getOrElse("$releaseRepo/releases")
         )
         links.forEach { (name, url) ->
             val uri = URI(url)
-            require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
+            require(uri.toASCIIString() == url && uri.scheme == "https" && uri.host != null &&
+                uri.port in -1..65535 && uri.port != 0 && uri.userInfo == null && uri.query == null && uri.fragment == null)
             buildConfigField("String", name, "\"$url\"")
         }
         buildConfigField("String", "BUILD_TIME", "\"$builtAt\"")
     }
     buildTypes {
         debug {
+            buildConfigField("boolean", "AUTO_UPDATE", (autoUpdate ?: false).toString())
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             manifestPlaceholders["displayName"] = providers.gradleProperty("lian.name").getOrElse("莲莲控制台") + " · 测试"
         }
         release {
+            buildConfigField("boolean", "AUTO_UPDATE", (autoUpdate ?: true).toString())
             // 构建未签名发行包，原发行证书只在本机发布时使用。
             isMinifyEnabled = false
         }
