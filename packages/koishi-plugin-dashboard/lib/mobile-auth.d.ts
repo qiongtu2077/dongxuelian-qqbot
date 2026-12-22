@@ -88,6 +88,7 @@ export declare function mobileSession(req: IncomingMessage): {
     device: MobileDevice;
     session: import("./mobile-state").MobileSession;
     instanceId: string;
+    viaBearer: boolean;
 } | null;
 export declare function elevateMobileSession(req: IncomingMessage, adminStamp: string): void;
 export declare function closeMobileSession(req: IncomingMessage): void;

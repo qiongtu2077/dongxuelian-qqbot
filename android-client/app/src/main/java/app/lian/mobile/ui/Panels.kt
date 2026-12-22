@@ -13,9 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -91,13 +88,11 @@ fun Settings(model: BoardModel) {
     }
 }
 
-/** 管理员复核与高风险动作分成两步，密码不进入恢复状态或持久化。 */
+/** 使用已配对的设备身份，提交操作前明确展示影响范围。 */
 @Composable
 fun ActionPrompt(model: BoardModel, prompt: Prompt) {
-    var password by remember(prompt) { mutableStateOf("") }
     val name = model.profile?.connection?.target?.name.orEmpty()
     val title = when (prompt) {
-        Prompt.Unlock -> "管理员验证"
         Prompt.Unbind -> "解除本机绑定？"
         Prompt.Clear -> "仅清除本机资料？"
         Prompt.Command -> "确认执行操作？"
@@ -107,9 +102,6 @@ fun ActionPrompt(model: BoardModel, prompt: Prompt) {
     AlertDialog(onDismissRequest = model::dismissPrompt, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(title) }, text = {
         when (prompt) {
-            Prompt.Unlock -> OutlinedTextField(password, { password = it }, label = { Text("管理员密码") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             Prompt.Command -> Text("$name · " + (model.evidence?.optString("masked").orEmpty().ifBlank { "账号未知" }) +
                 "\n" + model.confirmation + "\n操作将影响这台服务器的消息处理，断线后请查看回执。")
             Prompt.Revoke -> Text("撤销 $name 上的 " + model.confirmation + "，该设备将停止接收提醒并需要重新配对。")
@@ -118,9 +110,6 @@ fun ActionPrompt(model: BoardModel, prompt: Prompt) {
             Prompt.Clear -> Text("这不会撤销服务器上的授权。请在受信控制台中单独撤销旧设备。")
         }
     }, confirmButton = {
-        TextButton(enabled = prompt != Prompt.Unlock || password.isNotBlank(),
-            onClick = { if (prompt == Prompt.Unlock) model.unlock(password) else model.acceptPrompt() }) {
-            Text(if (prompt == Prompt.Unlock) "验证" else "确认")
-        }
+        TextButton(onClick = model::acceptPrompt) { Text("确认") }
     }, dismissButton = { TextButton(onClick = model::dismissPrompt) { Text("取消") } })
 }

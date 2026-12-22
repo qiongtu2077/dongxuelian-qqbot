@@ -344,7 +344,9 @@ function mobileSession(req) {
             }
         });
     }
-    return device ? { device, session, instanceId: (0, mobile_identity_1.getMobileIdentity)().instanceId } : null;
+    // 记录实际通过验证的凭据来源。无效授权头回落到网页 Cookie 时不能取得应用权限。
+    return device ? { device, session, instanceId: (0, mobile_identity_1.getMobileIdentity)().instanceId,
+        viaBearer: req.headers.authorization === 'Bearer ' + token } : null;
 }
 // 只给刚通过复核的设备会话写入限时授权及复核时的凭据标记。
 function elevateMobileSession(req, adminStamp) {

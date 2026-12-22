@@ -21,7 +21,7 @@
    手动输入只需地址和一次性码。先取得 `GET info` 并核对证书，随后向 `POST pairing-info` 发送 `protocol, instanceId, fingerprint, confirmFingerprint: true, code`。响应提供 `pairingId, expiresAt` 及服务器身份，不回显一次性码，也不消费配对资格。仅普通有效待用码可查询，此接口与配对共享失败锁定。
 2. 通过 HTTPS 向 `POST pair` 发送 `protocol, instanceId, fingerprint, confirmFingerprint: true, pairingId, code, publicKey, signature`，可附加 `name, version`。普通配对码有效十分钟。返回 `deviceId, instanceId, protocol, token, expiresAt`。签名不通过、过期、已取消、设备超限或实例不符时不签发会话。
 3. `recover: true` 仅证明同一设备已登记，不含会话。用 `POST challenge` 提交 `instanceId, deviceId`，核实响应中实例、设备、用途、指纹及截止时间。向 `POST authenticate` 发送 `instanceId, deviceId, challengeId, signature` 和可选的 `version`，其中 `challengeId` 取前一步的 `id`。一分钟内只能使用一次，重启后重新申请。
-4. 使用 `Authorization: Bearer <token>`。设备会话有效一天，同一设备重新登录后旧会话失效。管理员复核最长十五分钟，改密或重置后须重新复核。设备可直接 `POST unbind` 提交空对象，成功后清除本机资料、缓存及提醒。其他设备的撤销只允许管理员执行。五分钟内失败十次锁定来源十五分钟。
+4. 使用 `Authorization: Bearer <token>`。设备会话有效一天，同一设备重新登录后旧会话失效。原生应用凭有效设备会话直接查看概览、消息追踪、原始日志、用量、资源和设备，管理 Bot、知悉异常、切换调试与撤销设备。撤销后该设备旧会话立即失效。网页 Cookie 不享有这些额外权限。设备可直接 `POST unbind` 提交空对象，成功后清除本机资料、缓存及提醒。撤销他机需在应用内确认。五分钟内失败十次锁定来源十五分钟。
 
 ## 已绑定旧设备的迁移
 
@@ -33,7 +33,7 @@
 
 ## 控制命令与回执
 
-`GET /dashboard/api/mobile/control` 需要当前设备通过管理员复核。返回共享设置、受管服务能力、`revision` 和本设备最后一次操作。加 `?id=<操作编号>` 可回查指定回执。无匹配项返回空，不回显其他设备的操作细节。
+`GET /dashboard/api/mobile/control` 需要未撤销的设备会话，应用使用 Bearer 凭据，无需额外密码。返回共享设置、受管服务能力、`revision` 和本设备最后一次操作。加 `?id=<操作编号>` 可回查指定回执。无匹配项返回空，不回显其他设备的操作细节。
 
 `POST /dashboard/api/mobile/control` 只提交一次。正文包括 UUID 格式的 `id`、读取时的 `revision` 和 `action`。维护、私聊、群聊使用布尔目标值，群聊另带已配置的 `groupId`。频率为正整数，协议目标为 `sl` 或 `napcat`。服务操作只使用已登记动作和固定单元。
 
@@ -47,7 +47,7 @@
 
 ## 运行边界
 
-- 受信来源可查看设备。签发或取消配对、撤销他机、调整设备上限及修改追踪配置要求复核。普通受信网页提交管理员密码后使用管理令牌，手机复核仅提升本会话权限。本机部署器沿用原有本地模式。
+- 受信来源可查看设备。网页签发或取消配对、撤销他机、调整设备上限及修改追踪配置仍需复核。原生应用的直接访问范围以 `pairedDeviceActions` 中的请求方法和路径为准，不能用于部署、修改密码或签发配对码。旧版管理员复核接口仍受十五分钟和凭据轮换限制。本机部署器沿用原有本地模式。
 - 第一次生成身份前设置 `DASHBOARD_MOBILE_PUBLIC_ORIGIN`。首次签发将该地址的主机加入证书备用名称。已有证书不会随地址变更自动重签。使用标准主机名校验的客户端仅能访问证书覆盖的地址，地址与指纹都要核对。
 - 在途挑战仅在当前进程内有效。持久化目录为 `DONGXUELIAN_AI_DATA_DIR/lianboard-devices/`，证书私钥、注册表、待用凭据摘要均不随发布包、备份或回滚覆盖。
 - 正常签名核对和持久化失败应分别提示。遇到锁定请等待，遇到文件损坏或服务错误保留原资料交由维护者处理，不自动重新生成密钥。

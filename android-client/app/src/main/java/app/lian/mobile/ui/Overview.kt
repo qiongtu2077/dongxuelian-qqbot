@@ -74,8 +74,8 @@ fun Overview(model: BoardModel) {
     BotCard(model)
     val board = model.dashboard
     if (model.online && board == null) {
-        OutlinedButton({ model.prompt = Prompt.Unlock },Modifier.fillMaxWidth(),enabled = !model.busy) {
-            Text("验证管理员 · 查看今日概览与异常")
+        OutlinedButton(model::refresh,Modifier.fillMaxWidth(),enabled = !model.busy) {
+            Text(if (model.busy) "正在加载今日概览…" else "重新加载今日概览")
         }
     }
     if (board != null) {
@@ -162,9 +162,9 @@ fun Control(model: BoardModel) {
         Heading("维护模式")
         Hint("开启时暂停部分业务回复，保留状态查询。")
         FilledTonalButton({ model.requestControl("maintenance",label,maintenance != true) },Modifier.fillMaxWidth(),
-            enabled=enabled && maintenance != null) { Text(label) }
-        if (state == null && model.online) TextButton({model.prompt = Prompt.Unlock},enabled=!model.busy) {
-            Text("管理员验证 · 加载控制项")
+            enabled=enabled && state != null && maintenance != null) { Text(label) }
+        if (state == null && model.online) TextButton(model::refresh,enabled=!model.busy) {
+            Text(if (model.busy) "正在加载控制项…" else "重新加载控制项")
         }
     }
     if (state == null) return

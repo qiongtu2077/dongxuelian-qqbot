@@ -147,7 +147,7 @@ class DeviceFlowTest {
         confirmPin()
     }
 
-    /** 重启后经原设备签名登录，检查五个栏目、管理员验证和跨页返回。 */
+    /** 重启后经原设备签名登录，检查五个栏目、直接访问及跨页返回。 */
     @Test fun resumeAndNavigate() {
         checkHome()
         snapshot("home")
@@ -160,9 +160,7 @@ class DeviceFlowTest {
         assertNotNull(resourcePage.notice, resourcePage.resources)
         snapshot("resources")
         click("日志")
-        assertEquals(Prompt.Unlock, settled().prompt)
-        ui.onNode(hasSetTextAction()).performTextInput("fixture-only")
-        click("验证")
+        assertNull(settled().prompt)
         val model = settled()
         assertTrue(model.notice, model.traces?.lines?.isNotEmpty() == true)
         ui.onAllNodesWithText("测试群")[0].performScrollTo().performClick()
@@ -187,19 +185,10 @@ class DeviceFlowTest {
 
     // --- 原生页面与异常提醒 --- //
 
-    /** 复核成功后重读当前页。 */
-    private fun unlock() {
-        assertEquals(Prompt.Unlock, settled().prompt)
-        ui.onNode(hasSetTextAction()).performTextInput("fixture-only")
-        click("验证")
-        assertNull(settled().prompt)
-    }
-
     /** 在隔离服务上对照统计、日志、控制回执和授权页面。 */
     @Test fun consoleFlow() {
         checkHome()
-        click("验证管理员 · 查看今日概览与异常")
-        unlock()
+        assertNull(settled().prompt)
         val model = settled()
         assertNotNull(model.notice, model.dashboard)
         val today = model.dashboard!!.today.getJSONObject("today")
@@ -258,8 +247,8 @@ class DeviceFlowTest {
         checkHome()
         click("控制")
         val model = settled()
-        click("管理员验证 · 加载控制项")
-        unlock()
+        assertNotNull(model.controls)
+        assertNull(model.prompt)
         click("开启维护模式")
         click("确认")
         assertFalse(settled().online)
@@ -269,8 +258,7 @@ class DeviceFlowTest {
         checkHome()
         click("控制")
         settled()
-        click("管理员验证 · 加载控制项")
-        unlock()
+        assertNull(model.prompt)
         val result=model.controls!!.getJSONObject("operation")
         assertEquals(id,result.getString("id"))
         assertEquals("confirmed",result.getString("state"))
@@ -331,7 +319,7 @@ class DeviceFlowTest {
         val entry = first.first()
         entry.notification.contentIntent.send()
         ui.waitUntil(15000) { model.page == Page.Incident }
-        unlock()
+        assertNull(settled().prompt)
         assertEquals(entry.tag, settled().incident!!.getJSONObject("item").getString("id"))
         click("标记知悉 · 所有设备")
         assertTrue(settled().incident!!.getJSONObject("item").getBoolean("known"))

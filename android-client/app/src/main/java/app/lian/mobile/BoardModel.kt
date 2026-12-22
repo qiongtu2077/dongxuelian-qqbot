@@ -31,7 +31,7 @@ enum class Page(val label: String) {
 }
 
 enum class Appearance(val text: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
-enum class Prompt { Unlock, Command, Unbind, Clear, Revoke, Debug }
+enum class Prompt { Command, Unbind, Clear, Revoke, Debug }
 
 val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.More)
 
@@ -49,7 +49,6 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     private var command: JSONObject? = null
     private var revokeId = ""
     private var clicked: Pair<String,String>? = null
-    private var admin = false
     private var incidentId = ""
     private var polling = false
     var query by mutableStateOf(Query())
@@ -150,7 +149,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             traces = null
         }
         if (online && page == Page.Logs && traces == null) refresh()
-        if (online && page == Page.Home && admin && dashboard == null) refresh()
+        if (online && page == Page.Home && dashboard == null) refresh()
     }
 
     /** 存储纯界面偏好，不存放任何身份材料。 */
@@ -192,7 +191,6 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 会话或实例变化时清空管理员界面、筛选条件与待确认命令。 */
     private fun clearProtected() {
-        admin = false
         traces = null
         dashboard = null
         devices = null
@@ -281,7 +279,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             stack.add(Destination(Page.Home,query))
             page = Page.Incident
             loadPage()
-        } else if (online) updates.checkNow(false)
+        } else if (online) {
+            // 签名登录后直接展示概览，更新检查仍只读取清单。
+            updates.checkNow(false)
+            dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+        }
     }
 
     /** 主动重连不会重复配对或执行上次未确认的写入。 */
@@ -289,7 +291,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     // --- 页面数据和管理操作 --- //
 
-    /** 加载当前页。首页和控制页默认仅获取普通状态，敏感数据需主动复核。 */
+    /** 使用当前设备会话加载所在页面。 */
     private suspend fun loadPage() {
         when (page) {
             Page.Logs -> {
@@ -305,8 +307,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             Page.Control, Page.Home -> {
                 withContext(Dispatchers.IO) { repo.refresh() }
                 evidence = repo.evidence
-                if (admin && page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
-                if (admin && page == Page.Control) readControls()
+                if (page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+                if (page == Page.Control) readControls()
             }
             else -> Unit
         }
@@ -324,7 +326,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         polling = true
         runAction {
             if (alertsEnabled) withContext(Dispatchers.IO) { repo.reminders() }
-            if (reload) loadPage() else if (checking && admin) readControls()
+            if (reload) loadPage() else if (checking) readControls()
         }
     }
 
@@ -400,17 +402,6 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    /** 管理员口令只用于这一次复核，通过后需要用户再次确认写入。 */
-    fun unlock(password: String) {
-        if (busy || !online) return
-        prompt = null
-        runAction {
-            withContext(Dispatchers.IO) { repo.verify(password) }
-            admin = true
-            loadPage()
-        }
-    }
-
     // --- 控制命令与断线回查 --- //
 
     /** 只查询当前设备的命令编号，配置冲突后必须由用户重新选择。 */
@@ -426,7 +417,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun requestControl(action: String, label: String, value: Any? = null, group: String? = null) {
         if (busy || !online) return
         val state = controls
-        if (state == null) { prompt = Prompt.Unlock; return }
+        if (state == null) { refresh(); return }
         if (operationId.isNotEmpty()) return
         if (action == "maintenance" && state.getBoolean("enabled") != profile?.snapshot?.maintenance) {
             notice = "维护状态已变化，请刷新后重新选择"
@@ -478,7 +469,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 取消复核时一并取消排队的维护意图。 */
+    /** 取消确认时丢弃尚未提交的操作。 */
     fun dismissPrompt() {
         prompt = null
         command = null
@@ -548,14 +539,13 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             "ADMIN_REQUIRED" -> {
                 clearProtected()
                 if (page == Page.Detail) page = stack.removeLastOrNull()?.page ?: Page.Logs
-                if (!polling) prompt = Prompt.Unlock
+                if (!polling) notice = "服务器未授权此设备操作，请检查配对状态和控制台版本。"
             }
             "CONFIG_CHANGED", "CONTROL_BUSY", "OPERATION_CONFLICT" -> {
                 operationId = ""
                 controls = null
                 notice = if (error.code == "CONTROL_BUSY") "其他设备正在操作，请稍后刷新" else "配置已变化，请刷新并重新确认"
             }
-            "ADMIN_PASSWORD_INCORRECT" -> { dismissPrompt(); notice = "管理员密码不正确" }
             "FINGERPRINT_MISMATCH" -> notice = "证书指纹不一致，请重新核对"
             "INSTANCE_MISMATCH", "IDENTITY_MISMATCH" -> { offline(); notice = "服务器或设备身份已变化，请重新核对" }
             "PAIRING_INVALID", "PAIRING_USED" -> notice = "配对码失效或已使用，请重新生成"

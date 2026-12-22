@@ -3,6 +3,7 @@ package app.lian.mobile.update
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.FileProvider
 import app.lian.mobile.BuildConfig
@@ -51,6 +52,12 @@ class Updates(
     var message by mutableStateOf("")
         private set
     var ready by mutableStateOf<File?>(null)
+        private set
+    var installing by mutableStateOf(false)
+        private set
+    var installRequested by mutableStateOf(false)
+        private set
+    var confirmation by mutableStateOf<Intent?>(null)
         private set
 
     /** 自动查询仅从成功登录后的首页触发，更新源在编译时固定。 */
@@ -104,6 +111,7 @@ class Updates(
                     } finally { temp.delete() }
                 }
                 ready = file
+                installRequested = true
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) { if (isActive) message = "下载或校验失败，已保留当前版本。请检查网络或发行文件。" }
             // 用户取消后可以立即重试，旧任务退出时不得重置新任务的进度。
@@ -111,11 +119,48 @@ class Updates(
         }
     }
 
+    // --- 经用户确认的安装 --- //
+
+    /** 界面前台消费一次安装意图，旋转或从权限设置返回时不会重复提交。 */
+    fun install(legacy: (Intent) -> Unit) {
+        val file = ready ?: return
+        if (installing) return
+        installRequested = false
+        if (!context.packageManager.canRequestPackageInstalls()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            try { legacy(installer(context,file)) }
+            catch (_: Exception) { message = "系统无法打开安装界面，请检查安装权限后重试。" }
+            return
+        }
+        installing = true
+        message = ""
+        job = scope.launch {
+            try {
+                message = installSelfUpdate(context,file) { confirmation = it }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { message = "安装未完成，请检查系统安装权限后重试。" }
+            finally { installing = false; confirmation = null }
+        }
+    }
+
+    /** 系统需要人工操作时只打开它返回的确认界面，不重复下载。 */
+    fun confirmInstall(open: (Intent) -> Unit) {
+        val intent = confirmation ?: return
+        confirmation = null
+        try { open(intent) }
+        catch (_: Exception) {
+            job?.cancel()
+            message = "系统未能显示安装确认，请检查安装权限后重试。"
+        }
+    }
+
     /** 仅关闭当前提示，取消下载后不能自动弹出安装器。 */
     fun later() {
+        if (installing) return
         job?.cancel()
         offer = null
         ready = null
+        installRequested = false
         progress = null
         message = ""
     }

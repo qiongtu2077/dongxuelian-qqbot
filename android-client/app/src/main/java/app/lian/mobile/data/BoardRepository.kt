@@ -148,16 +148,9 @@ class BoardRepository(private val context: Context) {
             data.getInt("queueLength"), data.getString("serverMode"), data, api().call("resource/tasks?limit=60").rows("tasks"))
     }
 
-    /** 管理员确认仅提升当前设备会话，不接收或复用网页令牌。 */
-    fun verify(password: String) {
-        val result = api().call("admin/verify", JSONObject().put("password", password))
-        if (!result.getBoolean("device")) throw ClientFailure("未取得设备管理权限")
-    }
-
-
     // --- 控制、查询和提醒 --- //
 
-    /** 首页沿用管理权限，四项指标与下钻共享服务端接收日。 */
+    /** 四项指标与下钻共享服务端接收日。 */
     fun dashboard(): Dashboard {
         val today = api().call("message-trace/today")
         val recent = api().call("message-trace/activity?range=today").rows("items")

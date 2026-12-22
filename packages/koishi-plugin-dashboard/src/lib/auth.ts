@@ -328,11 +328,25 @@ function isLocalAuthBypass(req: IncomingMessage | null | undefined): boolean {
   return isLoopbackAddress(getRemoteAddress(req)) && isRequestSiteTrusted(req)
 }
 
-// 已授权的手机使用限时复核。设备授权及隐私写入不能仅靠受信来源获得管理员权限。
+// 仅开放原生客户端实际使用的操作。网页 Cookie、部署、改密、生成配对码和策略配置保持原有权限。
+const pairedDeviceActions = new Set([
+  'GET /dashboard/api/mobile/control', 'POST /dashboard/api/mobile/control',
+  'GET /dashboard/api/mobile/devices', 'POST /dashboard/api/mobile/revoke',
+  'GET /dashboard/api/message-trace/today', 'GET /dashboard/api/message-trace/activity',
+  'GET /dashboard/api/message-trace/list', 'GET /dashboard/api/message-trace/detail',
+  'GET /dashboard/api/message-trace/copy', 'GET /dashboard/api/message-trace/incidents',
+  'GET /dashboard/api/message-trace/incident', 'POST /dashboard/api/message-trace/known',
+  'GET /dashboard/api/bot/activity', 'PUT /dashboard/api/logging',
+  'GET /dashboard/api/resource/status', 'GET /dashboard/api/resource/tasks',
+  'GET /dashboard/api/keys/usage',
+])
+
+// 每次由 mobileSession 核实有效会话和未撤销的设备，不使用客户端自报的身份或版本。
 function requireAdmin(req: IncomingMessage, res: ServerResponse, mode: 'normal' | 'verified' = 'normal'): boolean {
   try {
     const mobile=mobileSession(req)
     if (mobile) {
+      if (mobile.viaBearer && pairedDeviceActions.has(req.method + ' ' + new URL(req.url || '/', 'http://localhost').pathname)) return true
       if (hasMobileAdmin(mobile.session)) return true
       json(res,{ok:false,message:'需要管理员密码复核',code:'ADMIN_REQUIRED'},403)
       return false

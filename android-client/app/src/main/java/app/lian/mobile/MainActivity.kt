@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val sensitive = model.page in listOf(Page.Paste, Page.Manual, Page.Verify, Page.Logs, Page.Detail, Page.Incident, Page.Devices, Page.Groups, Page.Usage) ||
-                model.prompt == Prompt.Unlock
+                model.prompt != null
             DisposableEffect(sensitive) {
                 if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
