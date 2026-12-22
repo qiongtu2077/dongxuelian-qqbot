@@ -49,38 +49,39 @@ fun openWeb(context:Context,model:BoardModel,tab:String) {
 
 // --- 原生入口和独立网页 --- //
 
-/** 低频编辑与扫码由已有受权网页提供。 */
+/** 网页共用一条说明，离线时明确禁用跳转。 */
 @Composable
 private fun WebRow(model:BoardModel,title:String,section:String) {
     val context=LocalContext.current
-    MenuRow(Icons.Outlined.Info,title,if(model.online) "授权网页 · 独立登录" else "授权网页 · 离线不可用") {
-        openWeb(context,model,section)
+    TextButton({ openWeb(context,model,section) }, Modifier.fillMaxWidth(), enabled = model.online) {
+        Text(title, Modifier.weight(1f))
+        Text("↗")
     }
 }
 
-/** 按实际实现方式分类，每个入口说明权限及去向。 */
+/** 优先展示手机设置，机器人操作统一放在控制页。 */
 @Composable
 fun MoreMenu(model:BoardModel) {
-    Heading("机器人配置")
-    WebRow(model,"模型与接口","ai-model-api")
-    WebRow(model,"人格实验室","persona")
-    WebRow(model,"功能与指令","features")
-    WebRow(model,"黑白名单","whitelist")
-    MenuRow(Icons.Outlined.Person,"群聊与私聊","原生 · 管理员") {model.navigate(Page.Groups)}
-    Heading("扩展")
-    WebRow(model,"工作台","agent")
-    WebRow(model,"莲莲图集","gallery")
-    WebRow(model,"部署管理","deploy")
-    Hint("网页需单独登录。浏览器无法核验证书时请改用受信控制台，不要忽略证书警告。")
-    Heading("连接与安全")
-    MenuRow(Icons.Outlined.Lock,"服务器连接","原生 · 改址与解绑") {model.navigate(Page.Server)}
-    MenuRow(Icons.Outlined.Person,"授权设备","原生 · 管理员") {model.navigate(Page.Devices)}
-    WebRow(model,"安全设置","settings")
     Heading("应用设置")
-    MenuRow(Icons.Outlined.Settings,"外观与主题","原生 · "+model.appearance.text) {model.navigate(Page.Appearance)}
-    MenuRow(Icons.Outlined.Notifications,"异常通知","原生 · "+if(model.alertsEnabled) "已开启" else "已关闭") {model.navigate(Page.AlertsPage)}
-    MenuRow(Icons.Outlined.Info,"应用更新","原生 · 检查新版本") {model.navigate(Page.About)}
-    MenuRow(Icons.Outlined.Info,"关于莲莲控制台","原生 · "+BuildConfig.VERSION_NAME) {model.navigate(Page.About)}
+    MenuRow(Icons.Outlined.Settings,"外观与主题",model.appearance.text) {model.navigate(Page.Appearance)}
+    MenuRow(Icons.Outlined.Notifications,"异常通知",if(model.alertsEnabled) "已开启" else "已关闭") {model.navigate(Page.AlertsPage)}
+    MenuRow(Icons.Outlined.Info,Page.About.label,"当前版本 "+BuildConfig.VERSION_NAME) {model.navigate(Page.About)}
+    Heading("连接与安全")
+    MenuRow(Icons.Outlined.Lock,"服务器连接","修改地址与解除绑定") {model.navigate(Page.Server)}
+    MenuRow(Icons.Outlined.Person,"授权设备","管理已配对设备和查看记录") {model.navigate(Page.Devices)}
+    Heading("网页工具")
+    Hint(if(model.online) "在浏览器中单独登录。证书无法验证时请改用受信控制台。" else "连接服务器后可使用网页工具。")
+    Panel {
+        WebRow(model,"模型与接口","ai-model-api")
+        WebRow(model,"人格实验室","persona")
+        WebRow(model,"功能与指令","features")
+        WebRow(model,"黑白名单","whitelist")
+        HorizontalDivider()
+        WebRow(model,"工作台","agent")
+        WebRow(model,"莲莲图集","gallery")
+        WebRow(model,"部署管理","deploy")
+        WebRow(model,"安全设置","settings")
+    }
 }
 
 /** 授权设备列表只显示必要的设备资料，当前设备通过专用解绑流程退出。 */

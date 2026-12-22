@@ -50,9 +50,9 @@ private fun About(model: BoardModel) {
     }
     val versionInfo = "莲莲控制台 " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" +
         "构建 " + BuildConfig.BUILD_TIME + "\n服务端 " + (model.profile?.snapshot?.version?.takeIf { it.isNotBlank() } ?: "未知")
-    OutlinedButton({ copyText(context,versionInfo) }) { Text("复制脱敏版本信息") }
     UpdateSettings(model.updates)
-    MenuRow(Icons.Outlined.Info,"许可与第三方组件","原生") { model.navigate(Page.Licenses) }
+    OutlinedButton({ copyText(context,versionInfo) }) { Text("复制脱敏版本信息") }
+    MenuRow(Icons.Outlined.Info,"许可与第三方组件") { model.navigate(Page.Licenses) }
     ReleaseLink("项目仓库", BuildConfig.REPOSITORY)
     if (BuildConfig.REPOSITORY != BuildConfig.ORIGINAL_REPO) ReleaseLink("原始项目", BuildConfig.ORIGINAL_REPO)
     ReleaseLink("更新日志", BuildConfig.UPDATES)
@@ -102,7 +102,7 @@ fun ActionPrompt(model: BoardModel, prompt: Prompt) {
     AlertDialog(onDismissRequest = model::dismissPrompt, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(title) }, text = {
         when (prompt) {
-            Prompt.Command -> Text("$name · " + (model.evidence?.optString("masked").orEmpty().ifBlank { "账号未知" }) +
+            Prompt.Command -> Text(name + model.botStatus?.onlineQq.orEmpty().let { if (it.isBlank()) "" else " · $it" } +
                 "\n" + model.confirmation + "\n操作将影响这台服务器的消息处理，断线后请查看回执。")
             Prompt.Revoke -> Text("撤销 $name 上的 " + model.confirmation + "，该设备将停止接收提醒并需要重新配对。")
             Prompt.Debug -> Text("更改服务器调试日志采集，可能增加磁盘占用。消息追踪开关保持不变。")

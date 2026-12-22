@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 enum class Page(val label: String) {
     Welcome("莲莲控制台"), Paste("粘贴配对信息"), Manual("手动配对"), Verify("核对证书指纹"),
     Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"),
-    About("关于莲莲控制台"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
+    About("关于与更新"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
     Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件")
 }
 
@@ -55,7 +55,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         private set
     var dashboard by mutableStateOf<Dashboard?>(null)
         private set
-    var evidence by mutableStateOf<JSONObject?>(null)
+    var botStatus by mutableStateOf<BotStatus?>(null)
         private set
     var incident by mutableStateOf<JSONObject?>(null)
         private set
@@ -181,7 +181,6 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun offline() {
         online = false
         clearProtected()
-        evidence = null
         selected = null
         steps = emptyList()
         resources = null
@@ -191,6 +190,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 会话或实例变化时清空管理员界面、筛选条件与待确认命令。 */
     private fun clearProtected() {
+        botStatus = null
         traces = null
         dashboard = null
         devices = null
@@ -266,8 +266,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         root(Page.Home)
         // 身份确认后还需读取当前实例的状态，失败时不可用旧快照发起控制操作。
         offline()
-        withContext(Dispatchers.IO) { repo.refresh() }
-        evidence = repo.evidence
+        botStatus = withContext(Dispatchers.IO) { repo.refresh() }
         online = !networkLost
         profile = repo.profile
         val saved = checkNotNull(profile).connection
@@ -305,8 +304,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             Page.Devices -> devices = withContext(Dispatchers.IO) { repo.devices() }
             Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability) }
             Page.Control, Page.Home -> {
-                withContext(Dispatchers.IO) { repo.refresh() }
-                evidence = repo.evidence
+                botStatus = withContext(Dispatchers.IO) { repo.refresh() }
                 if (page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
                 if (page == Page.Control) readControls()
             }
@@ -320,7 +318,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 前台轮询不弹出复核框，也不替换正在翻页或填写的筛选条件。 */
     fun tick() {
         if (!online || busy || prompt != null || !Alerts.foreground) return
-        val reload = page == Page.Home || (page == Page.Logs && query.section == Section.Raw && rawAuto)
+        val reload = page == Page.Home || page == Page.Control || (page == Page.Logs && query.section == Section.Raw && rawAuto)
         val checking = operationId.isNotBlank() && page in listOf(Page.Control, Page.Groups)
         if (!reload && !checking && !alertsEnabled) return
         polling = true
@@ -450,8 +448,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                     operationId = body.getString("id")
                     controls = withContext(Dispatchers.IO) { repo.control(body, operationId) }
                     if (controls?.optJSONObject("operation")?.getString("state") != "running") operationId = ""
-                    withContext(Dispatchers.IO) { repo.refresh() }
-                    evidence = repo.evidence
+                    botStatus = withContext(Dispatchers.IO) { repo.refresh() }
                 }
                 Prompt.Revoke -> if (online) devices = withContext(Dispatchers.IO) { repo.devices(revokeId) }
                 Prompt.Debug -> if (online) {

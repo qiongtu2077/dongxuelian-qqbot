@@ -38,6 +38,19 @@ private fun Choice(label: String, options: Map<String,String>, value: String?, c
 /** 将服务器提供的筛选标签转为本地菜单。 */
 private fun JSONObject.labels(): Map<String,String> = keys().asSequence().associateWith { getString(it) }
 
+/** 将四个日志栏目固定在结果列表上方，筛选或滚动后仍能直接切换。 */
+@Composable
+fun LogSections(model: BoardModel) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Section.entries.forEach { section ->
+            FilterChip(model.query.section == section,{
+                model.search(Query(section,if(section==Section.Messages) mapOf("range" to "today") else emptyMap()))
+            },{Text(section.label)},enabled=model.online && !model.busy)
+        }
+    }
+}
+
 /** 浏览时保留已应用条件，输入不会在打字期间触发查询。 */
 @Composable
 private fun Filters(model: BoardModel) {
@@ -46,13 +59,6 @@ private fun Filters(model: BoardModel) {
     var open by remember(query) { mutableStateOf(false) }
     var values by remember(query) { mutableStateOf(query.filters) }
     val raw = query.section == Section.Raw
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        Section.entries.forEach { section ->
-            FilterChip(query.section == section,{
-                model.search(Query(section,if(section==Section.Messages) mapOf("range" to "today") else emptyMap()))
-            },{Text(section.label)},enabled=model.online && !model.busy)
-        }
-    }
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         TextButton({open=!open}) {Text(if(open) "收起筛选" else "组合筛选")}
         TextButton({model.search(Query(query.section,emptyMap()))},enabled=!model.busy && model.online) {Text("清除条件")}

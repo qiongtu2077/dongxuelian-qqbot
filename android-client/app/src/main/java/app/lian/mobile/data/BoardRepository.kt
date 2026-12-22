@@ -27,10 +27,16 @@ fun JSONObject.rows(key: String): List<JSONObject> {
 /** 可空字段明确区分缺失与数字零。 */
 fun JSONObject.label(key: String, missing: String = "未知") = if (isNull(key)) missing else getString(key)
 
+/** 只有服务运行、协议已连接且登录账号已核对时，才展示完整 QQ 号。 */
+class BotStatus(bot: JSONObject) {
+    val evidence = bot.optJSONObject("evidence")
+    // 停机时服务器也可能返回配置号，不能据此认定有账号在线。
+    val onlineQq = if (bot.getBoolean("running") && evidence?.optString("adapter") == "connected" &&
+        evidence.optString("account") == "online") bot.label("qq", "") else ""
+}
+
 /** 单服务器资料与会话。只在串行的后台任务内访问，不保存配对码及管理员密码。 */
 class BoardRepository(private val context: Context) {
-    var evidence: JSONObject? = null
-        private set
     private val store = ConnectionStore(context)
     private var current: DeviceClient? = null
     var profile: StoredConnection? = null
@@ -105,7 +111,6 @@ class BoardRepository(private val context: Context) {
     /** 本机清除不会撤销其他设备或删除旧私人通道。 */
     fun clearLocal() {
         Alerts.stop(context,true)
-        evidence = null
         store.clear(profile?.connection)
         current = null
         profile = null
@@ -117,7 +122,7 @@ class BoardRepository(private val context: Context) {
     private fun api(): DeviceClient = current ?: throw ClientFailure("请重新连接服务器")
 
     /** 进程与协议选择分开读取，进程存在不能证明账号在线。 */
-    fun refresh() {
+    fun refresh(): BotStatus {
         val service = api()
         val bot = service.call("bot/status")
         val mode = service.call("maintenance")
@@ -132,10 +137,10 @@ class BoardRepository(private val context: Context) {
         }
         val snapshot = Snapshot(System.currentTimeMillis(), bot.getBoolean("running"), mode.getBoolean("enabled"),
             label, release?.optString("version").orEmpty().take(64))
-        evidence = bot.optJSONObject("evidence")
         val next = checkNotNull(profile).copy(snapshot = snapshot)
         store.write(next)
         profile = next
+        return BotStatus(bot)
     }
 
     /** 按真实接口读取内存和排队数，不使用原型占位数字。 */

@@ -92,6 +92,8 @@ async function localServer(root) {
   Object.assign(process.env,{KOISHI_DIR:root,KOISHI_APP_DIR:root,DONGXUELIAN_AI_DATA_DIR:data,GLOBAL_LOCAL_MODE:'0',
     DASHBOARD_MOBILE_PUBLIC_ORIGIN:'https://127.0.0.1',DASHBOARD_LEGACY_MOBILE_DIR:'',DASHBOARD_LEGACY_AUTHORIZED_KEYS:''})
   fs.mkdirSync(data)
+  // 隔离服务器只使用虚构的机器人号码，验证手机端不误用心跳尾号。
+  fs.writeFileSync(join(root,'koishi.yml'),"selfId: '230165468'\n")
   fs.writeFileSync(join(data,'dashboard-admin-pwd.txt'),'fixture-only',{mode:0o600})
   fs.writeFileSync(join(data,'dashboard-group-names.json'),JSON.stringify({'10001':'测试群'}))
   const {seedTraces} = require('../../packages/koishi-plugin-dashboard/test/trace-samples')
@@ -214,8 +216,15 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   assert.equal(faults.slowStatus,false,'弱网场景未经过延迟响应')
   assert.equal(requests.slice(start).filter(path=>path.endsWith('/authenticate')).length,3,'冷启动、401 续期、恢复网络各登录一次')
   assert(!requests.slice(start).some(path=>path.endsWith('/pair')))
-  await scenario('resumeAndNavigate')
-  await scenario('consoleFlow')
+  // 只在验证在线界面时写入本进程的模拟心跳，移除后仍有配置号但不再展示。
+  const heartbeat=join(root,'data','bot-connection.json')
+  const startedAt=Date.now()
+  for(const name of ['resumeAndNavigate','consoleFlow']) {
+    fs.writeFileSync(heartbeat,JSON.stringify({pid:process.pid,adapter:'connected',account:'online',
+      at:Date.now(),startedAt,masked:'••••468'}))
+    await scenario(name)
+  }
+  fs.unlinkSync(heartbeat)
   const accepted=state.readMobileRegistry().controls.length
   faults.loseControl=true
   await scenario('controlRecovery')

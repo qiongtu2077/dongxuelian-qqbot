@@ -60,7 +60,7 @@ fun Resources(model: BoardModel) {
         Fact("已用磁盘",if(disk==null || disk.isNull("usedPercent")) "暂无采样" else disk.label("usedPercent")+"%")
         if (disk!=null && !disk.isNull("availableMb")) Fact("可用空间",disk.label("availableMb")+" MB")
     }
-    MenuRow(Icons.AutoMirrored.Outlined.List,"模型用量","原生 · 按模型、业务和日期查看") {model.navigate(Page.Usage)}
+    MenuRow(Icons.AutoMirrored.Outlined.List,"模型用量","按模型、业务和日期查看") {model.navigate(Page.Usage)}
     Panel {
         Heading("运行与限制")
         Fact("服务器策略",when(resource.mode) {"small"->"小内存"; "large"->"大内存"; else->"未知"})
@@ -77,7 +77,6 @@ fun Resources(model: BoardModel) {
                 else -> "限制原因待核实"
             })
         }
-        TextButton(model::refresh,enabled=model.online && !model.busy) {Text("检查恢复情况")}
     }
     Heading("最近任务 · "+resource.tasks.size)
     if(resource.tasks.isEmpty()) Hint("近期没有任务记录")

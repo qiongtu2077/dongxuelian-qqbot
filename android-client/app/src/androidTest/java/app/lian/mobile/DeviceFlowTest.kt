@@ -150,9 +150,20 @@ class DeviceFlowTest {
     /** 重启后经原设备签名登录，检查五个栏目、直接访问及跨页返回。 */
     @Test fun resumeAndNavigate() {
         checkHome()
+        ui.onNodeWithText("230165468").assertExists()
+        // 首页保留按指标查看日志的入口，不再平铺菜单和连接设置。
+        ui.onNodeWithContentDescription("服务器连接").assertDoesNotExist()
+        for (label in listOf("快捷操作", "群聊与私聊", "模型配置", "消息追踪")) {
+            ui.onNodeWithText(label).assertDoesNotExist()
+        }
         snapshot("home")
+        click("运行详情")
+        ui.onNodeWithText("数据时间").assertExists()
+        click("收起运行详情")
         click("控制")
         settled()
+        ui.onNodeWithText("群聊与私聊").assertExists()
+        ui.onNodeWithText("230165468").assertExists()
         ui.onNodeWithText("开启维护模式").assertIsEnabled()
         snapshot("control")
         click("资源")
@@ -168,6 +179,12 @@ class DeviceFlowTest {
         ui.onNodeWithContentDescription("返回").performClick()
         assertEquals(Page.Logs, settled().page)
         click("其他")
+        ui.onNodeWithText("群聊与私聊").assertDoesNotExist()
+        ui.onNodeWithText("应用更新").assertDoesNotExist()
+        ui.onNodeWithText("模型与接口").assertExists()
+        click("关于与更新")
+        ui.onNodeWithText("检查应用更新").assertExists()
+        ui.onNodeWithContentDescription("返回").performClick()
         click("外观与主题")
         click("浅色")
         assertEquals(Appearance.Light, settled().appearance)
@@ -225,6 +242,7 @@ class DeviceFlowTest {
         for (enable in listOf(true,false)) {
             click(if (enable) "开启维护模式" else "关闭维护模式")
             assertEquals(Prompt.Command, settled().prompt)
+            ui.onNodeWithText(" · 230165468\n", substring = true).assertExists()
             click("确认")
             assertEquals(model.notice, enable, settled().profile!!.snapshot!!.maintenance)
             assertEquals("confirmed",model.controls!!.getJSONObject("operation").getString("state"))
@@ -247,6 +265,7 @@ class DeviceFlowTest {
         checkHome()
         click("控制")
         val model = settled()
+        ui.onNodeWithText("230165468").assertDoesNotExist()
         assertNotNull(model.controls)
         assertNull(model.prompt)
         click("开启维护模式")
@@ -416,9 +435,12 @@ class DeviceFlowTest {
     /** 在一次前台会话内模拟网络切换，断网时不可写，恢复后只自动刷新读取。 */
     @Test fun networkRecovery() {
         checkHome()
+        // 此时配置号已存在，但没有在线心跳，首页不得展示号码。
+        ui.onNodeWithText("230165468").assertDoesNotExist()
         val model = settled()
         val previous = model.profile!!.connection.deviceId
         ui.runOnIdle { model.networkUnavailable() }
+        ui.onNodeWithText("230165468").assertDoesNotExist()
         click("控制")
         ui.onNodeWithText("开启维护模式").assertIsNotEnabled()
         ui.runOnIdle { model.foreground() }

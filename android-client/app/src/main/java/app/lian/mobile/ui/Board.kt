@@ -34,10 +34,12 @@ fun Board(model: BoardModel) {
     val tab = page in mainPages
     val canBack = page != Page.Welcome && page != Page.Home
     BackHandler(enabled = canBack || model.busy) { model.back() }
-    val logsScroll = rememberScrollState()
+    // 切换日志栏目回到顶部，同一栏目查看详情后保留浏览位置。
+    val logsScroll = key(model.query.section) { rememberScrollState() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         if (page != Page.Welcome) Header(model, canBack && (!tab || model.nestedLogs))
+        if (page == Page.Logs) LogSections(model)
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         key(page) {
             val scroll = if (page == Page.Logs) logsScroll else rememberScrollState()
@@ -85,7 +87,7 @@ fun Board(model: BoardModel) {
     UpdateDialog(model.updates, model.prompt == null && page in listOf(Page.Home,Page.About))
 }
 
-/** 顶部标题在断网和离线缓存时仍保留连接配置入口。 */
+/** 首页显示当前连接，连接管理统一放在其他页。 */
 @Composable
 private fun Header(model: BoardModel, showBack: Boolean) {
     Row(Modifier.fillMaxWidth().padding(start = if (showBack) 4.dp else 20.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
@@ -98,9 +100,6 @@ private fun Header(model: BoardModel, showBack: Boolean) {
                 val name = model.profile?.connection?.target?.name
                 Hint(if (name == null || name == model.page.label) connection else "$name  ·  $connection")
             }
-        }
-        if (model.page == Page.Home) {
-            IconButton(onClick = { model.navigate(Page.Server) }) { Icon(Icons.Outlined.Settings, "服务器连接") }
         }
         if (model.online && (model.page in mainPages && model.page != Page.More ||
                 model.page in listOf(Page.Groups, Page.Devices, Page.Incident, Page.Usage, Page.Detail))) {

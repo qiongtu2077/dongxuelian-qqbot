@@ -3,7 +3,6 @@ package app.lian.mobile.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,7 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 @Composable
 private fun BotCard(model: BoardModel) {
     val snapshot = model.profile?.snapshot
-    val evidence = model.evidence
+    val evidence = model.botStatus?.evidence
     val account = when (evidence?.optString("account")) {
         "online" -> "已核对在线"
         "offline" -> "账号离线"
@@ -50,27 +49,31 @@ private fun BotCard(model: BoardModel) {
             Portrait(56.dp)
             Column(Modifier.weight(1f)) {
                 Text(title,style = MaterialTheme.typography.headlineSmall,fontWeight = FontWeight.Bold)
-                Text(evidence?.optString("masked").orEmpty().ifBlank { "机器人服务" })
+                model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Text(it) }
             }
         }
         if (!model.online) Text("离线快照 · 禁止远程写入")
-        Fact("控制台", if (model.online) "请求正常" else "未连接")
-        Fact("进程", when(snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
         if (evidence != null && !evidence.isNull("uptimeMs")) {
             val minutes = evidence.getLong("uptimeMs") / 60000
             Fact("已运行", "${minutes / 60} 小时 ${minutes % 60} 分钟")
         }
-        Fact("协议", listOfNotNull(snapshot?.protocol,adapter.takeUnless { it == "未知" }).joinToString(" · ").ifBlank { "未知" })
-        Fact("账号",account)
-        Fact("维护模式", when(snapshot?.maintenance) { true -> "开启"; false -> "关闭"; null -> "未知" })
-        Fact("数据时间", snapshot?.let { localTime(it.at) } ?: "暂无快照")
+        // 首屏优先显示当前状态与今日概览，排障信息按需展开。
+        var expanded by remember { mutableStateOf(false) }
+        TextButton({ expanded = !expanded }) { Text(if (expanded) "收起运行详情" else "运行详情") }
+        if (expanded) {
+            Fact("控制台", if (model.online) "请求正常" else "未连接")
+            Fact("进程", when(snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
+            Fact("协议", listOfNotNull(snapshot?.protocol,adapter.takeUnless { it == "未知" }).joinToString(" · ").ifBlank { "未知" })
+            Fact("账号",account)
+            Fact("维护模式", when(snapshot?.maintenance) { true -> "开启"; false -> "关闭"; null -> "未知" })
+            Fact("数据时间", snapshot?.let { localTime(it.at) } ?: "暂无快照")
+        }
     }
 }
 
 /** 首页按服务器接收日展示统计，用相同时间和指标进入追踪。 */
 @Composable
 fun Overview(model: BoardModel) {
-    val context = LocalContext.current
     BotCard(model)
     val board = model.dashboard
     if (model.online && board == null) {
@@ -108,20 +111,18 @@ fun Overview(model: BoardModel) {
         val focus = info.rows("focus")
         if (focus.isNotEmpty()) Heading("仍需处理")
         focus.take(3).forEach { IncidentRow(model,it) }
-    }
-    Heading("快捷操作")
-    MenuRow(Icons.Outlined.Build, "维护模式", "管理机器人参与状态") { model.navigate(Page.Control) }
-    MenuRow(Icons.AutoMirrored.Outlined.List, "消息追踪", "查看处理结果和时间线") { model.search(Query()) }
-    MenuRow(Icons.Outlined.Settings,"模型配置","授权网页 · 独立登录") { openWeb(context,model,"ai-model-api") }
-    MenuRow(Icons.Outlined.Person,"群聊与私聊","管理参与范围") { model.navigate(Page.Groups) }
-    if (board != null) {
-        Heading("最近动态")
-        board.recent.forEach { row ->
-            MenuRow(Icons.Outlined.Info,row.getString("title"),localTime(row.getLong("at"))) {
-                model.search(Query(Section.Activity))
+        // 每条动态没有单独的详情页，整组只需一个入口。
+        Panel {
+            Heading("最近动态")
+            board.recent.take(3).forEach { row ->
+                Text(row.getString("title"))
+                Hint(localTime(row.getLong("at")))
+            }
+            if (board.recent.isEmpty()) Hint("今日暂无运行动态")
+            else TextButton({ model.search(Query(Section.Activity)) }, enabled = model.online && !model.busy) {
+                Text("查看全部动态")
             }
         }
-        if (board.recent.isEmpty()) Hint("今日暂无运行动态")
     }
 }
 
@@ -156,7 +157,12 @@ fun Control(model: BoardModel) {
     val enabled = model.online && !model.busy && model.operationId.isEmpty()
     val maintenance = model.profile?.snapshot?.maintenance
     val label = if (maintenance == true) "关闭维护模式" else "开启维护模式"
-    BotCard(model)
+    // 执行操作前保留目标账号和进程状态，详细运行数据由首页展示。
+    val snapshot = model.profile?.snapshot
+    Panel(MaterialTheme.colorScheme.primaryContainer) {
+        model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Fact("在线 QQ", it) }
+        Fact("机器人服务", when (snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
+    }
     Receipt(model)
     Panel {
         Heading("维护模式")
@@ -177,7 +183,7 @@ fun Control(model: BoardModel) {
                 enabled=enabled && managed && (key!="start" || model.profile?.snapshot?.running==false)) { Text(text+"机器人") }
         }
     }
-    MenuRow(Icons.Outlined.Person,"群聊与私聊","原生 · 按群管理") { model.navigate(Page.Groups) }
+    MenuRow(Icons.Outlined.Person,"群聊与私聊","管理群聊参与和私聊回复") { model.navigate(Page.Groups) }
     Panel {
         Heading("回复频率")
         val current=state.getInt("maxPerMinute")
@@ -191,7 +197,7 @@ fun Control(model: BoardModel) {
         Heading("协议与账号")
         val sl=state.getString("provider")=="sl"
         val next=if (sl) "NapCat" else "SnowLuma"
-        Hint("切换可能中断现有连接。登录后请核对顶部账号。")
+        Hint("当前使用 ${if (sl) "SnowLuma" else "NapCat"}。切换可能中断连接，登录后请核对顶部账号。")
         OutlinedButton({model.requestControl("protocol","停止当前协议并切换至 $next",if(sl) "napcat" else "sl")},enabled=enabled && managed){Text("切换至 $next")}
         OutlinedButton({model.requestControl("protocolRestart","重启当前协议，机器人可能短暂离线")},enabled=enabled && managed){Text("重启当前协议")}
         val context=LocalContext.current
