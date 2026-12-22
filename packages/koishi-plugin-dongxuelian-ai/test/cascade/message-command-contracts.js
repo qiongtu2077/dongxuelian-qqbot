@@ -190,9 +190,18 @@ async function runMessageCommandContracts(context) {
   check('agent dashboard web_fetch follows config', dashboardTools.includes('web_fetch') === modules.agentConfig.isToolEnabled('dashboard', 'web_fetch'))
   check('agent qq exposes read_agent_skill', qqTools.includes('read_agent_skill'))
   check('agent qq exposes safe uploaded file variant tool', qqTools.includes('create_uploaded_file_variant'))
-  check('agent qq exposes one-shot reminder tool', qqTools.includes('create_reminder'))
-  check('agent qq exposes reminder management tools', qqTools.includes('list_reminders') && qqTools.includes('cancel_reminder'))
-  check('agent tool summary marks reminder tools dangerous', modules.agentToolRegistry.getToolSummaries('qq').find(item => item.name === 'create_reminder')?.dangerous === true && modules.agentToolRegistry.getToolSummaries('qq').find(item => item.name === 'cancel_reminder')?.dangerous === true)
+  const remindersEnabled = process.env.DONGXUELIAN_REMINDER_API_ENABLED === '1'
+  const reminderNames = ['create_reminder', 'list_reminders', 'cancel_reminder']
+  for (const name of reminderNames) {
+    check('agent reminder switch controls ' + name, qqTools.includes(name) === remindersEnabled && dashboardTools.includes(name) === remindersEnabled)
+    if (!remindersEnabled) {
+      check('agent does not register ' + name, !modules.agentToolRegistry.toolRegistry[name])
+      check('agent rejects direct ' + name, !(await modules.agentToolRegistry.executeTool(name)).ok)
+    }
+  }
+  if (remindersEnabled) {
+    check('agent reminder writes require confirmation', ['create_reminder', 'cancel_reminder'].every(name => modules.agentSafety.check(name).action === 'confirm' && modules.agentToolRegistry.getToolSummaries('qq').find(item => item.name === name)?.dangerous))
+  }
   check('agent tool summary marks memory writes dangerous', modules.agentToolRegistry.getToolSummaries('dashboard').find(item => item.name === 'remember_memory')?.dangerous === true && modules.agentToolRegistry.getToolSummaries('dashboard').find(item => item.name === 'forget_memory')?.dangerous === true)
   check('agent tool summary does not mark readOnly and write together', modules.agentToolRegistry.getToolSummaries('dashboard').every(item => !(item.readOnly && item.write)))
   check('agent qq does not expose file read', !qqTools.includes('read_file'))
@@ -220,8 +229,6 @@ async function runMessageCommandContracts(context) {
   check('agent safety treats edit_file as dangerous', modules.agentSafety.DANGEROUS_TOOLS && modules.agentSafety.DANGEROUS_TOOLS.has('edit_file'))
   check('agent safety treats web_search as safe external tool', modules.agentSafety.DANGEROUS_TOOLS && !modules.agentSafety.DANGEROUS_TOOLS.has('web_search'))
   check('agent safety treats web_fetch as safe external tool', modules.agentSafety.DANGEROUS_TOOLS && !modules.agentSafety.DANGEROUS_TOOLS.has('web_fetch'))
-  check('agent safety confirms create_reminder', modules.agentSafety.check('create_reminder').action === 'confirm')
-  check('agent safety confirms cancel_reminder', modules.agentSafety.check('cancel_reminder').action === 'confirm')
   check('agent safety confirms uploaded file variant and memory writes', modules.agentSafety.check('create_uploaded_file_variant').action === 'confirm' && modules.agentSafety.check('remember_memory').action === 'confirm' && modules.agentSafety.check('forget_memory').action === 'confirm')
   check('agent safety confirms plan and scheduled write tools', modules.agentSafety.check('update_task_status').action === 'confirm' && modules.agentSafety.check('pause_scheduled_task').action === 'confirm' && modules.agentSafety.check('delete_scheduled_task').action === 'confirm' && modules.agentSafety.check('run_scheduled_task_now').action === 'confirm')
   check('agent memory safe user id is Windows portable', modules.agentMemory.safeUserId('private:10001') === 'private_10001')
@@ -742,14 +749,17 @@ async function runMessageCommandContracts(context) {
       function: { name: 'create_reminder', arguments: JSON.stringify({ text: 'cascade blocked reminder', runAt: Date.now() + 10 * 60 * 1000 }) },
     }, { channel: 'qq', channelKey: 'g-chat', userId: 'u-chat', userText: '十分钟后提醒我', allowParsedReminderAction: true })
     const blockedReminderFile = fs.existsSync(reminderCronFile) ? read(reminderCronFile) : ''
-    check('chat dangerousPolicy block prevents reminder cron write', String(blockedReminderText).includes('block 模式') && !blockedReminderFile.includes('cascade blocked reminder'), JSON.stringify({ blockedReminderText, blockedReminderFile }))
+    check('chat dangerousPolicy block prevents reminder cron write', String(blockedReminderText).includes(remindersEnabled ? 'block 模式' : '当前渠道未启用') && !blockedReminderFile.includes('cascade blocked reminder'), JSON.stringify({ blockedReminderText, blockedReminderFile }))
     await isolatedConfig.patchAgentConfig({ dangerousPolicy: 'confirm' })
     const confirmReminderText = await isolatedChatTools.executeChatTool({
       function: { name: 'create_reminder', arguments: JSON.stringify({ text: 'cascade confirm reminder', runAt: Date.now() + 10 * 60 * 1000 }) },
     }, { channel: 'qq', channelKey: 'g-chat', userId: 'u-chat', userText: '十分钟后提醒我', allowParsedReminderAction: true })
     const pendingReminder = isolatedPending.listPendingTools().find(item => item.channelKey === 'g-chat' && item.userId === 'u-chat' && item.toolName === 'create_reminder')
     const confirmReminderFile = fs.existsSync(reminderCronFile) ? read(reminderCronFile) : ''
-    check('chat dangerousPolicy confirm queues reminder without cron write', String(confirmReminderText).includes('需要确认') && pendingReminder && pendingReminder.argsSummary.includes('cascade confirm reminder') && !confirmReminderFile.includes('cascade confirm reminder'), JSON.stringify({ confirmReminderText, pendingReminder, confirmReminderFile }))
+    const expectedConfirmation = remindersEnabled
+      ? String(confirmReminderText).includes('需要确认') && pendingReminder && pendingReminder.argsSummary.includes('cascade confirm reminder')
+      : String(confirmReminderText).includes('当前渠道未启用') && !pendingReminder
+    check('chat reminder switch gates confirmation before cron write', expectedConfirmation && !confirmReminderFile.includes('cascade confirm reminder'), JSON.stringify({ confirmReminderText, pendingReminder, confirmReminderFile }))
     if (pendingReminder) isolatedPending.clearPendingToolById(pendingReminder.id)
     await isolatedConfig.patchAgentConfig({
       channels: {
@@ -850,7 +860,7 @@ async function runMessageCommandContracts(context) {
       isolatedWebFetch.execute = originalDisabledFetchExecute
     }
     const enabledDashboardTools = isolatedChatTools.getChatToolDefinitions({ channel: 'dashboard', userText: '读一下刚才文件，十分钟后提醒我' }).map(item => item.function?.name)
-    check('chat tool definitions still allow enabled dashboard tools', enabledDashboardTools.includes('analyze_file') && enabledDashboardTools.includes('create_reminder') && enabledDashboardTools.includes('get_current_time'), JSON.stringify(enabledDashboardTools))
+    check('chat tool definitions still allow enabled dashboard tools', enabledDashboardTools.includes('analyze_file') && enabledDashboardTools.includes('create_reminder') === remindersEnabled && enabledDashboardTools.includes('get_current_time'), JSON.stringify(enabledDashboardTools))
     const isolatedFileFollowupEvidence = require(path.join(LIB, 'chat', 'file-followup-evidence'))
     const isolatedAnalyzeFile = require(path.join(LIB, 'agent', 'tools', 'analyze-file'))
     const originalAnalyzeFileExecute = isolatedAnalyzeFile.execute

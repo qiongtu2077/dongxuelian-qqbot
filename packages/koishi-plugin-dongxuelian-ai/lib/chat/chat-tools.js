@@ -8,7 +8,7 @@
 const { getMemorySummary } = require('../conversation');
 const { readGroupContext } = require('../routing/group-scene-index');
 const { filterExternalToolDefinitions, buildExternalToolPolicyHint } = require('../routing/external-tool-policy');
-const { isToolEnabled } = require('../agent/config');
+const { isToolEnabled, REMINDER_API_ENABLED } = require('../agent/config');
 const safety = require('../agent/safety');
 const pending = require('../agent/pending');
 const toolPolicy = require('./chat-tool-policy');
@@ -226,7 +226,9 @@ function getChatToolDefinitions(options = {}) {
             type: 'function',
             function: {
                 name: 'create_scheduled_task',
-                description: '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时说话、定时总结、定时分析、到点运行 agent 时调用。短的一次性提醒也可以用 create_reminder。',
+                description: REMINDER_API_ENABLED
+                    ? '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时说话、定时总结、定时分析、到点运行 agent 时调用。短的一次性提醒也可以用 create_reminder。'
+                    : '创建周期定时任务或定时运行 agent。一次性文字提醒已停用，不要代为设置或承诺提醒。',
                 parameters: {
                     type: 'object',
                     properties: {

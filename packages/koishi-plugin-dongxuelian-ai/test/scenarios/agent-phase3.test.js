@@ -331,6 +331,18 @@ async function run(t) {
     config.cron.enabled = true
     await agentConfig.saveAgentConfig(config)
     const scheduledTools = require('../../lib/agent/tools/scheduled-task-tools')
+    if (process.env.DONGXUELIAN_REMINDER_API_ENABLED !== '1') {
+      const context = { channelKey: 'g-remind', userId: 'u1', channel: 'qq' }
+      const before = (await cron.loadCrons()).crons
+      const saved = before.find(item => item.mode === 'once' && item.prompt.includes('喝水'))
+      const blocked = await scheduledTools.executeCreateScheduledTask({ mode: 'once', type: 'text', delayMinutes: 5, prompt: '喝水' }, context)
+      t.check('scheduled tool cannot recreate disabled reminders', blocked.includes('已停用'), blocked)
+      const list = await scheduledTools.executeListScheduledTasks({ status: 'all' }, context)
+      t.check('scheduled list hides saved reminders', saved && !list.includes(saved.id), list)
+      const removed = await scheduledTools.executeDeleteScheduledTask({ id: saved?.id }, context)
+      const after = (await cron.loadCrons()).crons
+      t.check('scheduled tools leave saved reminders intact', removed.includes('没找到') && after.length === before.length && after.some(item => item.id === saved?.id), removed)
+    }
     const scheduledCreate = await scheduledTools.createScheduledTaskTool.execute({ mode: 'cron', type: 'text', schedule: '0 8 * * *', title: '早安', prompt: '早安', scheduleText: '每天 08:00' }, { channelKey: 'g-schedule', userId: 'u1', channel: 'qq' })
     t.check('scheduled task tool creates recurring text task', scheduledCreate.includes('已创建周期任务'), scheduledCreate)
     const scheduledList = await scheduledTools.listScheduledTasksTool.execute({ status: 'active' }, { channelKey: 'g-schedule', userId: 'u1', channel: 'qq' })

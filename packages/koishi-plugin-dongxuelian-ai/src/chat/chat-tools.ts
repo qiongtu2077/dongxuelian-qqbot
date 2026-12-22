@@ -7,7 +7,7 @@
 const { getMemorySummary } = require('../conversation') as typeof import('../conversation')
 const { readGroupContext } = require('../routing/group-scene-index') as typeof import('../routing/group-scene-index')
 const { filterExternalToolDefinitions, buildExternalToolPolicyHint } = require('../routing/external-tool-policy') as typeof import('../routing/external-tool-policy')
-const { isToolEnabled } = require('../agent/config') as typeof import('../agent/config')
+const { isToolEnabled, REMINDER_API_ENABLED } = require('../agent/config') as typeof import('../agent/config')
 const safety = require('../agent/safety') as typeof import('../agent/safety')
 const pending = require('../agent/pending') as typeof import('../agent/pending')
 const toolPolicy = require('./chat-tool-policy') as typeof import('./chat-tool-policy')
@@ -286,7 +286,9 @@ function getChatToolDefinitions(options: ChatToolOptions = {}): ChatToolDefiniti
       type: 'function',
       function: {
         name: 'create_scheduled_task',
-        description: '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时说话、定时总结、定时分析、到点运行 agent 时调用。短的一次性提醒也可以用 create_reminder。',
+        description: REMINDER_API_ENABLED
+          ? '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时说话、定时总结、定时分析、到点运行 agent 时调用。短的一次性提醒也可以用 create_reminder。'
+          : '创建周期定时任务或定时运行 agent。一次性文字提醒已停用，不要代为设置或承诺提醒。',
         parameters: {
           type: 'object',
           properties: {

@@ -5,7 +5,7 @@
  * 边界: 不新建调度器；不绕过 cron/push/queue 权限。
  */
 const { truncateText } = require('../../core/utils');
-const { getAgentConfig } = require('../config');
+const { getAgentConfig, REMINDER_API_ENABLED } = require('../config');
 const { registerCron, registerOnceTask, loadCrons, getCron, pauseCron, resumeCron, unregisterCron, runCronNow, createCronId, } = require('../cron');
 const MIN_DELAY_MS = 1000;
 const MAX_DELAY_MS = 370 * 24 * 60 * 60 * 1000;
@@ -71,7 +71,12 @@ function normalizeContextPolicy(params = {}) {
         allowedTools: Array.isArray(input.allowedTools) ? input.allowedTools : [],
     };
 }
+function isDisabledReminder(mode, type, taskKind) {
+    return !REMINDER_API_ENABLED && (taskKind === 'reminder' || (mode === 'once' && type === 'text'));
+}
 function isTaskVisibleToContext(cron = { id: '' }, context = {}) {
+    if (isDisabledReminder(cron.mode, cron.type, cron.taskKind))
+        return false;
     const target = resolveTarget(context);
     const userId = String(context.userId || '').trim();
     if (target && String(cron.targetChannel || '') !== target)
@@ -93,6 +98,9 @@ async function executeCreateScheduledTask(params = {}, context = {}) {
         return '无法确定定时任务发送目标。';
     const mode = normalizeMode(params);
     const type = normalizeTaskType(params);
+    const taskKind = normalizeTaskKind(params, type, mode);
+    if (isDisabledReminder(mode, type, taskKind))
+        return '一次性提醒功能已停用。';
     const prompt = normalizePrompt(params);
     const title = compactText(params.title || prompt, 120);
     const now = Date.now();
@@ -100,7 +108,7 @@ async function executeCreateScheduledTask(params = {}, context = {}) {
         id: compactText(params.id || createCronId(mode === 'once' ? 'once' : 'task'), 80).replace(/[^a-zA-Z0-9_-]/g, '_'),
         mode,
         type,
-        taskKind: normalizeTaskKind(params, type, mode),
+        taskKind,
         title,
         description: compactText(params.description || prompt, 500),
         prompt,
@@ -228,7 +236,9 @@ async function executeRunScheduledTaskNow(params = {}, context = {}) {
 const createScheduledTaskTool = {
     definition: {
         name: 'create_scheduled_task',
-        description: '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时发送文本、定时运行 agent、定时总结/分析时调用。一次性短提醒也可以调用 create_reminder。',
+        description: REMINDER_API_ENABLED
+            ? '创建一次性或周期定时任务。用户要求每天/每周/每隔一段时间执行、定时发送文本、定时运行 agent、定时总结/分析时调用。一次性短提醒也可以调用 create_reminder。'
+            : '创建周期定时任务或定时运行 agent。一次性文字提醒已停用，不要代为设置或承诺提醒。',
         parameters: {
             type: 'object',
             properties: {

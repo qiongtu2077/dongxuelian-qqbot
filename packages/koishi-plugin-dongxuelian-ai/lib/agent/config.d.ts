@@ -115,6 +115,7 @@ declare function getEnabledSkills(): string[];
 declare function getAgentPersonaConfig(): AgentConfig['persona'];
 declare function resetAgentConfigCache(): void;
 declare const _default: {
+    REMINDER_API_ENABLED: boolean;
     DEFAULT_CONFIG: AgentConfig;
     getAgentConfig: typeof getAgentConfig;
     saveAgentConfig: typeof saveAgentConfig;

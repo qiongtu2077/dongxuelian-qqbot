@@ -31,7 +31,7 @@ const analyzeImageTool = require('./analyze-image') as typeof import('./analyze-
 const analyzeFileTool = require('./analyze-file') as typeof import('./analyze-file') & AgentTool
 const planTools = require('../plan/plan-tools') as typeof import('../plan/plan-tools')
 const memoryTools = require('./memory-tools') as typeof import('./memory-tools') & ToolGroup
-const { getAgentConfig } = require('../config') as typeof import('../config')
+const { getAgentConfig, REMINDER_API_ENABLED } = require('../config') as typeof import('../config')
 
 interface AgentToolDefinition {
   name: string
@@ -87,7 +87,7 @@ interface ToolObjectResult {
 
 type RegistryChannelName = 'qq' | 'dashboard'
 
-const tools: AgentTool[] = [getTimeTool, calculatorTool, webSearchTool, webFetchTool, readAgentSkillTool, readFileTool, listFilesTool, findFilesTool, writeFileTool, editFileTool, shellTool, browserActionTool, appendFileTool, grepSearchTool, executeJavascriptTool, sendFileToUserTool, createUploadedFileVariantTool, getTokenUsageTool, setUserTimezoneTool, queryLogsTool, ...reminderTools.tools, ...scheduledTaskTools.tools, readImageUrlsTool, analyzeImageTool, analyzeFileTool, ...planTools.tools as AgentTool[], ...memoryTools.tools]
+const tools: AgentTool[] = [getTimeTool, calculatorTool, webSearchTool, webFetchTool, readAgentSkillTool, readFileTool, listFilesTool, findFilesTool, writeFileTool, editFileTool, shellTool, browserActionTool, appendFileTool, grepSearchTool, executeJavascriptTool, sendFileToUserTool, createUploadedFileVariantTool, getTokenUsageTool, setUserTimezoneTool, queryLogsTool, ...(REMINDER_API_ENABLED ? reminderTools.tools : []), ...scheduledTaskTools.tools, readImageUrlsTool, analyzeImageTool, analyzeFileTool, ...planTools.tools as AgentTool[], ...memoryTools.tools]
 
 const TOOL_TIMEOUT_MS = 90000
 

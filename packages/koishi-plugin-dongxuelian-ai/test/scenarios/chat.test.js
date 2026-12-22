@@ -633,7 +633,7 @@ async function run(t) {
     } catch {}
     t.check('scenario casual reminder misuse does not create cron', !Array.isArray(cronData.crons) || cronData.crons.length === 0, JSON.stringify(cronData))
     const prompt = JSON.stringify(calls.map(call => call.requestBody?.messages || []))
-    t.check('scenario casual reminder misuse tool result says not executed', prompt.includes('未执行') && prompt.includes('明确的写状态意图'), prompt)
+    t.check('scenario casual reminder misuse tool result says not executed', process.env.DONGXUELIAN_REMINDER_API_ENABLED === '1' ? prompt.includes('未执行') && prompt.includes('明确的写状态意图') : prompt.includes('当前渠道未启用'), prompt)
   }, {
     input: '你在吗',
     waitFor: message => String(message).includes('我在'),
@@ -1065,123 +1065,8 @@ async function run(t) {
     }
   } catch {}
 
-  await runChatCase(t, 'reminder refusal fallback creates once cron', [
-    { json: { choices: [{ message: { content: '十分钟后提醒起床这件事，我真的做不到哦，我不是能设闹钟的助手。' } }] } },
-  ], async (result, mocked, session, calls, data) => {
-    checkSentIncludes(t, 'scenario reminder refusal fallback sends created reply', result, '已创建提醒')
-    const cronData = require('fs').existsSync(data.pathFor('agent-crons.json')) ? data.readJson('agent-crons.json') : { crons: [] }
-    const once = (cronData.crons || []).find(item => item.mode === 'once')
-    t.check('scenario reminder refusal fallback creates once cron', once && once.prompt.includes('起床') && once.targetChannel === '10001', JSON.stringify(cronData))
-    t.check('scenario reminder refusal fallback did not need model tool call', calls.length === 1 && !(calls[0]?.requestBody?.messages || []).some(item => item.role === 'tool'), JSON.stringify(calls[0]?.requestBody?.messages || []))
-  }, {
-    input: '说错了，十分钟后提醒我起床',
-    setup(session, { data }) {
-      data.writeJson('ai-tool-config.json', {
-        channels: {
-          qq: { enabled: true, tools: { create_reminder: true, list_reminders: true, cancel_reminder: true } },
-          dashboard: { enabled: true, tools: {} },
-        },
-        autoRoute: { qq: { enabled: false }, dashboard: { enabled: false } },
-        dangerousPolicy: 'auto',
-        enabledSkills: [],
-        readFileRoots: [],
-      })
-    },
-    waitFor: message => String(message).includes('已创建提醒'),
-  })
-
-  await runChatCase(t, 'reminder fallback confirm queues pending', [
-    { json: { choices: [{ message: { content: '十分钟后提醒起床这件事，我真的做不到哦，我不是能设闹钟的助手。' } }] } },
-  ], async (result, mocked, session, calls, data) => {
-    checkSentIncludes(t, 'scenario reminder fallback confirm sends pending prompt', result, '需要确认')
-    const cronData = require('fs').existsSync(data.pathFor('agent-crons.json')) ? data.readJson('agent-crons.json') : { crons: [] }
-    t.check('scenario reminder fallback confirm does not create cron', !(cronData.crons || []).some(item => item.mode === 'once' && String(item.prompt || '').includes('起床')), JSON.stringify(cronData))
-    const pending = require(path.join(AI_ROOT, 'lib', 'agent', 'pending.js'))
-    const items = pending.listPendingTools()
-    t.check('scenario reminder fallback confirm queues pending create_reminder', items.some(item => item.toolName === 'create_reminder' && item.argsSummary.includes('起床')), JSON.stringify(items))
-    const created = items.find(item => item.toolName === 'create_reminder' && item.argsSummary.includes('起床'))
-    if (created) pending.clearPendingToolById(created.id)
-  }, {
-    input: '说错了，十分钟后提醒我起床',
-    waitFor: message => String(message).includes('需要确认'),
-  })
-
-  await withScenario({}, async ({ makeSession, run, data }) => {
-    data.writeJson('ai-tool-config.json', {
-      channels: {
-        qq: { enabled: true, tools: { create_reminder: true, list_reminders: true, cancel_reminder: true } },
-        dashboard: { enabled: true, tools: {} },
-      },
-      autoRoute: { qq: { enabled: false }, dashboard: { enabled: false } },
-      dangerousPolicy: 'auto',
-      enabledSkills: [],
-      readFileRoots: [],
-    })
-    const mocked = mockFetch([
-      { json: { choices: [{ message: { content: '好的，十分钟后我会提醒你起床。别睡过头啦！' } }] } },
-      { json: { choices: [{ message: { content: '呀吼～指挥官！我帮你记住了！一分钟后叫你起床哦！' } }] } },
-    ])
-    await withFetch(mocked, async () => {
-      const firstSession = makeSession({
-        content: '十分钟后提醒我起床',
-        messageId: 'reminder-first',
-        isDirect: true,
-        guildId: undefined,
-        channelId: undefined,
-        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '十分钟后提醒我起床' } }] },
-      })
-      const firstResult = await run(firstSession, { flushTicks: 180 })
-      await firstSession.waitForSend(message => String(message).includes('已创建提醒'), 10000)
-      checkSentIncludes(t, 'scenario unbacked reminder first promise creates cron', firstResult, '已创建提醒')
-
-      const secondSession = makeSession({
-        content: '一分钟后提醒我起床',
-        messageId: 'reminder-second',
-        isDirect: true,
-        guildId: undefined,
-        channelId: undefined,
-        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '一分钟后提醒我起床' } }] },
-      })
-      const secondResult = await run(secondSession, { flushTicks: 180 })
-      await secondSession.waitForSend(message => String(message).includes('已创建提醒'), 10000)
-      checkSentIncludes(t, 'scenario unbacked reminder second promise creates cron', secondResult, '已创建提醒')
-      checkSentExcludes(t, 'scenario unbacked reminder second promise not sent as fake success', secondResult, '我帮你记住了')
-
-      const cronData = data.readJson('agent-crons.json')
-      const pending = (cronData.crons || []).filter(item => item.mode === 'once' && item.enabled !== false)
-      t.check('scenario repeated reminder requests create two pending once crons', pending.length === 2 && pending.every(item => item.prompt.includes('起床')), JSON.stringify(cronData))
-      const runAts = pending.map(item => item.runAt).sort((a, b) => a - b)
-      t.check('scenario repeated reminder requests keep distinct due times', runAts.length === 2 && runAts[1] - runAts[0] >= 8 * 60 * 1000, JSON.stringify(pending))
-
-      const listSession = makeSession({
-        content: '我还有哪些提醒',
-        messageId: 'reminder-list',
-        isDirect: true,
-        guildId: undefined,
-        channelId: undefined,
-        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '我还有哪些提醒' } }] },
-      })
-      const listResult = await run(listSession, { flushTicks: 80 })
-      await listSession.waitForSend(message => String(message).includes('once_') && String(message).includes('起床'), 10000)
-      checkSentIncludes(t, 'scenario reminder list fallback uses cron tool', listResult, '提醒：起床')
-
-      const cancelSession = makeSession({
-        content: '取消最近一条提醒',
-        messageId: 'reminder-cancel',
-        isDirect: true,
-        guildId: undefined,
-        channelId: undefined,
-        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '取消最近一条提醒' } }] },
-      })
-      const cancelResult = await run(cancelSession, { flushTicks: 80 })
-      await cancelSession.waitForSend(message => String(message).includes('已取消提醒'), 10000)
-      checkSentIncludes(t, 'scenario reminder cancel fallback uses cron tool', cancelResult, '已取消提醒')
-
-      const afterCancelCronData = data.readJson('agent-crons.json')
-      const afterCancelPending = (afterCancelCronData.crons || []).filter(item => item.mode === 'once' && item.enabled !== false)
-      t.check('scenario reminder cancel fallback removes exactly one pending cron', afterCancelPending.length === 1, JSON.stringify(afterCancelCronData))
-    })
-  })
+  if (process.env.DONGXUELIAN_REMINDER_API_ENABLED === '1') await runEnabledReminderCases(t)
+  else await runDisabledReminderCases(t)
 
   await withScenario({}, async ({ makeSession, run, data }) => {
     data.writeJson('ai-tool-config.json', {
@@ -1776,6 +1661,139 @@ async function run(t) {
       })
     },
     waitFor: message => String(message).includes('legacy-ok'),
+  })
+}
+
+async function runDisabledReminderCases(t) {
+  for (const input of ['我们已经认识了很久，你有什么想提醒我的？', '十分钟后提醒我起床', '取消最近一条提醒']) {
+    await runChatCase(t, 'disabled reminder fallback', [
+      { json: { choices: [{ message: { content: '先照顾好自己呀。' } }] } },
+    ], async (result, mocked, session, calls, data) => {
+      checkSentIncludes(t, 'disabled reminder fallback preserves reply for ' + input, result, '先照顾好自己')
+      const tools = JSON.stringify(calls[0]?.requestBody?.tools || [])
+      t.check('disabled reminder tools not advertised', !/create_reminder|cancel_reminder|list_reminders/.test(tools), tools)
+      t.check('disabled reminder does not write cron', !require('fs').existsSync(data.pathFor('agent-crons.json')))
+    }, { input })
+  }
+}
+
+async function runEnabledReminderCases(t) {
+  await runChatCase(t, 'reminder refusal fallback creates once cron', [
+    { json: { choices: [{ message: { content: '十分钟后提醒起床这件事，我真的做不到哦，我不是能设闹钟的助手。' } }] } },
+  ], async (result, mocked, session, calls, data) => {
+    checkSentIncludes(t, 'scenario reminder refusal fallback sends created reply', result, '已创建提醒')
+    const cronData = require('fs').existsSync(data.pathFor('agent-crons.json')) ? data.readJson('agent-crons.json') : { crons: [] }
+    const once = (cronData.crons || []).find(item => item.mode === 'once')
+    t.check('scenario reminder refusal fallback creates once cron', once && once.prompt.includes('起床') && once.targetChannel === '10001', JSON.stringify(cronData))
+    t.check('scenario reminder refusal fallback did not need model tool call', calls.length === 1 && !(calls[0]?.requestBody?.messages || []).some(item => item.role === 'tool'), JSON.stringify(calls[0]?.requestBody?.messages || []))
+  }, {
+    input: '说错了，十分钟后提醒我起床',
+    setup(session, { data }) {
+      data.writeJson('ai-tool-config.json', {
+        channels: {
+          qq: { enabled: true, tools: { create_reminder: true, list_reminders: true, cancel_reminder: true } },
+          dashboard: { enabled: true, tools: {} },
+        },
+        autoRoute: { qq: { enabled: false }, dashboard: { enabled: false } },
+        dangerousPolicy: 'auto',
+        enabledSkills: [],
+        readFileRoots: [],
+      })
+    },
+    waitFor: message => String(message).includes('已创建提醒'),
+  })
+
+  await runChatCase(t, 'reminder fallback confirm queues pending', [
+    { json: { choices: [{ message: { content: '十分钟后提醒起床这件事，我真的做不到哦，我不是能设闹钟的助手。' } }] } },
+  ], async (result, mocked, session, calls, data) => {
+    checkSentIncludes(t, 'scenario reminder fallback confirm sends pending prompt', result, '需要确认')
+    const cronData = require('fs').existsSync(data.pathFor('agent-crons.json')) ? data.readJson('agent-crons.json') : { crons: [] }
+    t.check('scenario reminder fallback confirm does not create cron', !(cronData.crons || []).some(item => item.mode === 'once' && String(item.prompt || '').includes('起床')), JSON.stringify(cronData))
+    const pending = require(path.join(AI_ROOT, 'lib', 'agent', 'pending.js'))
+    const items = pending.listPendingTools()
+    t.check('scenario reminder fallback confirm queues pending create_reminder', items.some(item => item.toolName === 'create_reminder' && item.argsSummary.includes('起床')), JSON.stringify(items))
+    const created = items.find(item => item.toolName === 'create_reminder' && item.argsSummary.includes('起床'))
+    if (created) pending.clearPendingToolById(created.id)
+  }, {
+    input: '说错了，十分钟后提醒我起床',
+    waitFor: message => String(message).includes('需要确认'),
+  })
+
+  await withScenario({}, async ({ makeSession, run, data }) => {
+    data.writeJson('ai-tool-config.json', {
+      channels: {
+        qq: { enabled: true, tools: { create_reminder: true, list_reminders: true, cancel_reminder: true } },
+        dashboard: { enabled: true, tools: {} },
+      },
+      autoRoute: { qq: { enabled: false }, dashboard: { enabled: false } },
+      dangerousPolicy: 'auto',
+      enabledSkills: [],
+      readFileRoots: [],
+    })
+    const mocked = mockFetch([
+      { json: { choices: [{ message: { content: '好的，十分钟后我会提醒你起床。别睡过头啦！' } }] } },
+      { json: { choices: [{ message: { content: '呀吼～指挥官！我帮你记住了！一分钟后叫你起床哦！' } }] } },
+    ])
+    await withFetch(mocked, async () => {
+      const firstSession = makeSession({
+        content: '十分钟后提醒我起床',
+        messageId: 'reminder-first',
+        isDirect: true,
+        guildId: undefined,
+        channelId: undefined,
+        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '十分钟后提醒我起床' } }] },
+      })
+      const firstResult = await run(firstSession, { flushTicks: 180 })
+      await firstSession.waitForSend(message => String(message).includes('已创建提醒'), 10000)
+      checkSentIncludes(t, 'scenario unbacked reminder first promise creates cron', firstResult, '已创建提醒')
+
+      const secondSession = makeSession({
+        content: '一分钟后提醒我起床',
+        messageId: 'reminder-second',
+        isDirect: true,
+        guildId: undefined,
+        channelId: undefined,
+        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '一分钟后提醒我起床' } }] },
+      })
+      const secondResult = await run(secondSession, { flushTicks: 180 })
+      await secondSession.waitForSend(message => String(message).includes('已创建提醒'), 10000)
+      checkSentIncludes(t, 'scenario unbacked reminder second promise creates cron', secondResult, '已创建提醒')
+      checkSentExcludes(t, 'scenario unbacked reminder second promise not sent as fake success', secondResult, '我帮你记住了')
+
+      const cronData = data.readJson('agent-crons.json')
+      const pending = (cronData.crons || []).filter(item => item.mode === 'once' && item.enabled !== false)
+      t.check('scenario repeated reminder requests create two pending once crons', pending.length === 2 && pending.every(item => item.prompt.includes('起床')), JSON.stringify(cronData))
+      const runAts = pending.map(item => item.runAt).sort((a, b) => a - b)
+      t.check('scenario repeated reminder requests keep distinct due times', runAts.length === 2 && runAts[1] - runAts[0] >= 8 * 60 * 1000, JSON.stringify(pending))
+
+      const listSession = makeSession({
+        content: '我还有哪些提醒',
+        messageId: 'reminder-list',
+        isDirect: true,
+        guildId: undefined,
+        channelId: undefined,
+        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '我还有哪些提醒' } }] },
+      })
+      const listResult = await run(listSession, { flushTicks: 80 })
+      await listSession.waitForSend(message => String(message).includes('once_') && String(message).includes('起床'), 10000)
+      checkSentIncludes(t, 'scenario reminder list fallback uses cron tool', listResult, '提醒：起床')
+
+      const cancelSession = makeSession({
+        content: '取消最近一条提醒',
+        messageId: 'reminder-cancel',
+        isDirect: true,
+        guildId: undefined,
+        channelId: undefined,
+        event: { sender: { role: 'member' }, message: [{ type: 'text', attrs: { content: '取消最近一条提醒' } }] },
+      })
+      const cancelResult = await run(cancelSession, { flushTicks: 80 })
+      await cancelSession.waitForSend(message => String(message).includes('已取消提醒'), 10000)
+      checkSentIncludes(t, 'scenario reminder cancel fallback uses cron tool', cancelResult, '已取消提醒')
+
+      const afterCancelCronData = data.readJson('agent-crons.json')
+      const afterCancelPending = (afterCancelCronData.crons || []).filter(item => item.mode === 'once' && item.enabled !== false)
+      t.check('scenario reminder cancel fallback removes exactly one pending cron', afterCancelPending.length === 1, JSON.stringify(afterCancelCronData))
+    })
   })
 }
 

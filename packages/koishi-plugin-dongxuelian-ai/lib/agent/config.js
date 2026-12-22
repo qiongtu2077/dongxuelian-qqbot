@@ -9,6 +9,9 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { TOOL_CONFIG_FILE } = require('../core/constants');
+// 临时停用一次性提醒接口。显式开启后仍受各渠道工具开关控制，不改已有任务及调度器。
+const REMINDER_API_ENABLED = process.env.DONGXUELIAN_REMINDER_API_ENABLED === '1';
+const REMINDER_TOOL_NAMES = new Set(['create_reminder', 'list_reminders', 'cancel_reminder']);
 const KNOWN_CHANNELS = new Set(['qq', 'dashboard']);
 const MAX_TOOL_CONFIG_BYTES = 512 * 1024;
 const DEFAULT_CONFIG = Object.freeze({
@@ -329,6 +332,8 @@ function isChannelEnabled(channel) {
     return !!(config.channels[channel] && config.channels[channel].enabled);
 }
 function isToolEnabled(channel, toolName) {
+    if (!REMINDER_API_ENABLED && REMINDER_TOOL_NAMES.has(toolName))
+        return false;
     const config = getAgentConfig();
     const channelConfig = config.channels[channel];
     if (!channelConfig || !channelConfig.enabled)
@@ -355,6 +360,7 @@ function resetAgentConfigCache() {
     configCache = null;
 }
 module.exports = {
+    REMINDER_API_ENABLED,
     DEFAULT_CONFIG,
     getAgentConfig,
     saveAgentConfig,

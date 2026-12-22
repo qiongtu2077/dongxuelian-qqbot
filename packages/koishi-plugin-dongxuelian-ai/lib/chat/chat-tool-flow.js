@@ -6,6 +6,7 @@
  * 状态: 无。
  */
 const { handleChatToolCalls, executeChatTool } = require('./chat-tools');
+const { REMINDER_API_ENABLED } = require('../agent/config');
 const { toolCallsIncludeAnalyzeFile, toolResultsIncludeFileEvidence, selectFileEvidenceResult, resolveUnguardedFileFollowup, buildFileEvidenceReply, } = require('./file-followup-evidence');
 const { parseReminderActionRequest, parseScheduledTaskRequest, isReminderToolName } = require('../routing/reminder-route');
 const { parseUploadedFileVariantRequest, isUploadedFileVariantCapabilityRefusal, formatUploadedFileVariantFallback, } = require('../routing/uploaded-file-action-route');
@@ -184,7 +185,8 @@ async function handleChatToolFlow({ reply, messages = [], options = {}, cleanInp
             reply = reply.message?.content || '';
         }
     }
-    const explicitReminderAction = !options.randomTriggered ? (parseScheduledTaskRequest(cleanInput) || parseReminderActionRequest(cleanInput)) : null;
+    const explicitReminderAction = options.randomTriggered ? null
+        : parseScheduledTaskRequest(cleanInput) || (REMINDER_API_ENABLED ? parseReminderActionRequest(cleanInput) : null);
     if (!usedReminderActionTool && explicitReminderAction) {
         const reminderResult = await executeChatTool({
             function: {

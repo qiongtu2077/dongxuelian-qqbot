@@ -5,6 +5,7 @@
  * 状态: 无。
  */
 const { handleChatToolCalls, executeChatTool } = require('./chat-tools') as typeof import('./chat-tools')
+const { REMINDER_API_ENABLED } = require('../agent/config') as typeof import('../agent/config')
 const {
   toolCallsIncludeAnalyzeFile,
   toolResultsIncludeFileEvidence,
@@ -283,7 +284,8 @@ async function handleChatToolFlow({
     }
   }
 
-  const explicitReminderAction = !options.randomTriggered ? (parseScheduledTaskRequest(cleanInput) || parseReminderActionRequest(cleanInput)) : null
+  const explicitReminderAction = options.randomTriggered ? null
+    : parseScheduledTaskRequest(cleanInput) || (REMINDER_API_ENABLED ? parseReminderActionRequest(cleanInput) : null)
   if (!usedReminderActionTool && explicitReminderAction) {
     const reminderResult = await executeChatTool({
       function: {
