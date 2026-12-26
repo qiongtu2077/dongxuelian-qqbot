@@ -10,7 +10,7 @@
     </div>
     <div class="card">
       <h2>管理员密码</h2>
-      <div style="color:var(--text2);font-size:13px;margin-bottom:8px">敏感操作（重启 Bot、更换 API、部署等）所需的二次验证密码</div>
+      <div style="color:var(--text2);font-size:13px;margin-bottom:8px">用于网页控制台的管理员验证。已配对手机使用设备身份访问工具。</div>
       <div style="color:var(--text3);font-size:11px;margin-bottom:12px">支持大小写字母、数字、下划线及特殊字符，最少 3 位</div>
       <PasswordField v-model="adminOld" placeholder="当前管理员密码" autocomplete="current-password" @enter="changeAdmin" />
       <PasswordField v-model="adminNew" placeholder="新管理员密码" autocomplete="new-password" @enter="changeAdmin" />
@@ -35,6 +35,7 @@ export default {
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const isElectronDeployer = inject('isElectronDeployer', false)
+    const embedded = inject('embedded', ref(false))
     const accessNew = ref('')
     const accessLoading = ref(false)
     const accessMsg = ref<MessageState | null>(null)
@@ -55,10 +56,10 @@ export default {
         accessLoading.value = false
         return
       }
-      accessMsg.value = { type: res.ok ? 'ok' : 'err', text: messageFromData(res.data, res.ok ? '访问密码已更新，请重新登录' : '修改失败') }
+      accessMsg.value = { type: res.ok ? 'ok' : 'err', text: messageFromData(res.data, res.ok ? '访问密码已更新' : '修改失败') }
       if (res.ok) {
         accessNew.value = ''
-        clearDashboardSession('密码已修改，请重新登录')
+        if (!embedded.value) clearDashboardSession('密码已修改，请重新登录')
       }
       accessLoading.value = false
     }
@@ -78,7 +79,7 @@ export default {
       if (res.ok) {
         adminOld.value = ''
         adminNew.value = ''
-        clearDashboardSession('密码已修改，请重新登录')
+        if (!embedded.value) clearDashboardSession('密码已修改，请重新登录')
       }
       adminLoading.value = false
     }

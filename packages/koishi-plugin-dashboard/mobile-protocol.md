@@ -12,6 +12,7 @@
 |---|---|
 | 配对 | `[1,"lianboard","pair",instanceId,pairingId,expiresAt,fingerprint,deviceId,code]` |
 | 登录 | `[1,"lianboard","login",instanceId,deviceId,id,nonce,expiresAt,fingerprint]` |
+| 内置工具 | `[1,"lianboard","tools",instanceId,deviceId,id,nonce,expiresAt,fingerprint]` |
 | 旧设备证明 | `[1,"lianboard","migration",instanceId,deviceId,id,nonce,expiresAt,fingerprint,address]` |
 | 迁移兑换 | `[1,"lianboard","migrate",instanceId,pairingId,expiresAt,fingerprint,deviceId,code]` |
 
@@ -47,7 +48,8 @@
 
 ## 运行边界
 
-- 受信来源可查看设备。网页签发或取消配对、撤销他机、调整设备上限及修改追踪配置仍需复核。原生应用的直接访问范围以 `pairedDeviceActions` 中的请求方法和路径为准，不能用于部署、修改密码或签发配对码。旧版管理员复核接口仍受十五分钟和凭据轮换限制。本机部署器沿用原有本地模式。
+- 受信来源可查看设备。网页签发或取消配对、撤销他机、调整设备上限及修改追踪配置仍需复核。常规登录的直接访问范围以 `pairedDeviceActions` 为准，旧版管理员复核接口仍受十五分钟和凭据轮换限制。本机部署器沿用原有本地模式。
+- 2.0.3 及以上打开内置工具时，在 `POST challenge` 里另传 `purpose: "tools"`。核对服务端返回的用途后签名，`POST authenticate` 返回 `tools: true` 及十五分钟的独立会话。每台已配对设备可保留一个普通会话和一个工具会话，撤销时同时失效。工具会话仅接受 HTTPS Bearer，可管理配置、部署和签发新设备配对码。修改管理员密码仍需提供当前密码。令牌由原生网络层保管，页面不能读取。扫码桌面另需一次性票据。
 - 第一次生成身份前设置 `DASHBOARD_MOBILE_PUBLIC_ORIGIN`。首次签发将该地址的主机加入证书备用名称。已有证书不会随地址变更自动重签。使用标准主机名校验的客户端仅能访问证书覆盖的地址，地址与指纹都要核对。
 - 在途挑战仅在当前进程内有效。持久化目录为 `DONGXUELIAN_AI_DATA_DIR/lianboard-devices/`，证书私钥、注册表、待用凭据摘要均不随发布包、备份或回滚覆盖。
 - 正常签名核对和持久化失败应分别提示。遇到锁定请等待，遇到文件损坏或服务错误保留原资料交由维护者处理，不自动重新生成密钥。

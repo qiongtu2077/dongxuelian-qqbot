@@ -78,7 +78,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
     val session = remember { model.toolSession() }
     val bridge = remember {
         ToolBridge(session, { name, data ->
-            scope.launch {
+            scope.launch(Dispatchers.Main) {
                 if (download == null) {
                     download = data
                     save.launch(name.ifBlank { "download" })
@@ -86,7 +86,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             }
         }, { id, type, bytes ->
             // 三个值均为原生生成的 UUID、固定事件名和标准 Base64，不含网页输入。
-            scope.launch { browser?.evaluateJavascript("window.dispatchEvent(new CustomEvent('lian-desktop',{detail:['$id','$type','$bytes']}))",null) }
+            scope.launch(Dispatchers.Main) { browser?.evaluateJavascript("window.dispatchEvent(new CustomEvent('lian-desktop',{detail:['$id','$type','$bytes']}))",null) }
         })
     }
     BackHandler(nested) { browser?.goBack() }
@@ -106,7 +106,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             isSaveEnabled = false
             addJavascriptInterface(bridge,"LianPanel")
             val script = activity.assets.open("tool-panel.js").bufferedReader().use { it.readText() }
-            webViewClient = ToolBrowser(session,bridge,script) { problem -> scope.launch { failed(problem) } }
+            webViewClient = ToolBrowser(session,bridge,script) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
             webChromeClient = object : WebChromeClient() {
                 /** 加载进度始终可见，子窗口返回优先回到控制面板。 */
                 override fun onProgressChanged(view: WebView, newProgress: Int) {

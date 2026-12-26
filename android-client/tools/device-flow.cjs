@@ -21,7 +21,7 @@ const permission='android.permission.POST_NOTIFICATIONS'
 const runner = app + '.test/androidx.test.runner.AndroidJUnitRunner'
 const fixtureFile = 'files/fixture.json'
 const profile = 'no_backup/lianboard/connection.v1'
-const screens = ['start','home','control','resources','offline']
+const screens = ['start','home','control','resources','usage','offline']
 
 // --- 指定模拟器内的临时测试资料 --- //
 
@@ -96,6 +96,14 @@ async function localServer(root) {
   fs.writeFileSync(join(root,'koishi.yml'),"selfId: '230165468'\n")
   fs.writeFileSync(join(data,'dashboard-admin-pwd.txt'),'fixture-only',{mode:0o600})
   fs.writeFileSync(join(data,'dashboard-group-names.json'),JSON.stringify({'10001':'测试群'}))
+  // 45 天的合成日账，跨越每个快捷区间的边界。
+  const usage={}
+  for (let i=0;i<45;i++) {
+    const date=new Date(Date.now()+8*3600000-i*86400000).toISOString().slice(0,10)
+    const row={requests:1,readableRequests:1,total:1200+(i%4)*400,input:900+(i%4)*400,output:300}
+    usage[date]={capabilities:{text:{...row,models:{'示例模型':row},purposes:{chat:row}}}}
+  }
+  fs.writeFileSync(join(data,'token-usage.json'),JSON.stringify(usage))
   const {seedTraces} = require('../../packages/koishi-plugin-dashboard/test/trace-samples')
   const {createMobileListener} = require('../../packages/koishi-plugin-dashboard/lib/mobile-listener')
   const {dispatch} = require('../../packages/koishi-plugin-dashboard/lib/router')
@@ -113,6 +121,7 @@ async function localServer(root) {
       res.writeHead(200,{'Content-Type':'text/html'})
       return res.end(`<!doctype html><html><body><script>
         const socket = new WebSocket('wss://'+location.host+'/dashboard/sl-desktop/socket?ticket='+'a'.repeat(64))
+        if (!['send','close','binaryType','onerror','onmessage','onopen','protocol','readyState'].every(k=>k in socket)) throw Error('desktop')
         socket.binaryType='arraybuffer'
         socket.onopen=()=>socket.send(new Uint8Array([0,128,255]))
         socket.onmessage=event=>{parent.desktopOK=String(new Uint8Array(event.data))==='0,128,255';socket.close()}

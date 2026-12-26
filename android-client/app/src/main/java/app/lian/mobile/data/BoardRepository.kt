@@ -221,8 +221,8 @@ class BoardRepository(private val context: Context) {
         return api().call("mobile/control" + (id?.let { "?id=$it" } ?: ""))
     }
 
-    /** 仅查询已登记能力，不对无价格数据估价。 */
-    fun usage(capability: String) = api().call("keys/usage?capability=" + URLEncoder.encode(capability, "UTF-8"))
+    /** 交由服务端对同一日期范围的用量、模型和业务进行聚合。 */
+    fun usage(capability: String, period: UsagePeriod) = api().call(period.path(capability))
 
     /** 只允许按明确选中的设备编号撤销其他设备。 */
     fun devices(revoke: String? = null): JSONObject {

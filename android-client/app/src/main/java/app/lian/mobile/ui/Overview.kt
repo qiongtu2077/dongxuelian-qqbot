@@ -86,6 +86,14 @@ fun Overview(model: BoardModel) {
         Heading("今日概览")
         Hint(info.getString("timeZone") + " · 按接收时间统计")
         if (info.getBoolean("incomplete")) Text("部分证据缺失，统计可能不完整")
+        // 未参与的会话只记录匿名总数，不把它们混入能下钻查看的有效消息。
+        val day = java.time.Instant.ofEpochMilli(today.getLong("from"))
+            .atZone(java.time.ZoneId.of(info.getString("timeZone"))).toLocalDate().toString()
+        val skipped = info.rows("daily").firstOrNull { it.getString("day") == day }?.getLong("anonymous") ?: 0L
+        if (today.getLong("received") == 0L) {
+            Hint("今天还没有可追踪的消息。已开启参与的群聊和私聊收到新消息后会在这里显示。")
+        }
+        if (skipped > 0) Hint("未开启参与的会话另有 $skipped 条消息，仅计数，不保存明细。")
         val metrics = listOf("received" to "有效接收","replied" to "确认回复","failed" to "应答失败","latency" to "平均耗时")
         metrics.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp),modifier = Modifier.height(IntrinsicSize.Min)) {

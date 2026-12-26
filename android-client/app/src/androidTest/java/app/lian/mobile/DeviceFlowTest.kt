@@ -69,7 +69,7 @@ class DeviceFlowTest {
     /** 只保存合成实例的非敏感页面，配对、指纹和日志页面不截图。 */
     private fun snapshot(name: String) {
         val model = settled()
-        check(model.page in listOf(Page.Welcome, Page.Home, Page.Resources, Page.Control) && model.prompt == null)
+        check(model.page in listOf(Page.Welcome, Page.Home, Page.Resources, Page.Usage, Page.Control) && model.prompt == null)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
         File(context.filesDir, "ui-$name.png").outputStream().use { stream ->
@@ -230,6 +230,7 @@ class DeviceFlowTest {
         click("资源")
         val resourcePage = settled()
         assertNotNull(resourcePage.notice, resourcePage.resources)
+        for (label in listOf("已用内存","处理器占比","可用内存","磁盘使用")) ui.onNodeWithText(label).assertExists()
         snapshot("resources")
         click("日志")
         assertNull(settled().prompt)
@@ -315,6 +316,14 @@ class DeviceFlowTest {
         settled()
         click("模型用量")
         assertNotNull(model.notice, settled().usage)
+        // 确认周期选择会改变真实查询的汇总，不仅改变按钮高亮。
+        for ((label,count) in listOf("7 天" to 7,"今日" to 1,"14 天" to 14,"30 天" to 30,"全部" to 45)) {
+            if (count != 7) click(label)
+            val usage = checkNotNull(settled().usage)
+            assertEquals(count, usage.getJSONObject("summary").getInt("requests"))
+            assertEquals(count, usage.getJSONArray("days").length())
+            if (count == 7) snapshot("usage")
+        }
         ui.onNodeWithContentDescription("返回").performClick()
         click("其他")
         click("授权设备")

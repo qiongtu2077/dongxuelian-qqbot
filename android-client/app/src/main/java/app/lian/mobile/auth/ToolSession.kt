@@ -12,12 +12,13 @@ import java.net.URLEncoder
 /** 短期工具会话仅由本机网络层持有，页面只能访问指定的应用资源。 */
 internal class ToolSession(
     private val target: Target,
+    deviceId: String,
     private val network: OkHttpClient,
     private val authenticate: () -> Session
 ) {
     private var session: Session? = null
     @Volatile private var closed = false
-    private val base = digest((target.instance + target.pin).toByteArray()).take(32)
+    private val base = digest((target.instance + target.pin + deviceId).toByteArray()).take(32)
     val host = "board-$base.invalid"
     val napcat = "qq-$base.invalid"
 

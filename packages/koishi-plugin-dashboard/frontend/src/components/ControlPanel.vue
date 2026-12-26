@@ -40,7 +40,7 @@
           当前挂载 QQ 标识：<span class="badge running" style="font-family:monospace;font-size:14px">{{ status.qq || '未挂载' }}</span>
         </div>
 
-        <div style="margin-bottom:24px">
+        <div v-if="!embedded" style="margin-bottom:24px">
           <div style="color:var(--info);font-weight:700;margin-bottom:8px;font-size:14px">Step 1：建立安全隧道 (SSH Port Forwarding)</div>
           <div style="font-size:13px;color:var(--text3);margin-bottom:12px">在宿主机终端执行以下指令，映射 6099 端口至本地。</div>
           <input v-model="sshHost" @blur="onSSHHostBlur" @change="saveSSHHost" placeholder="仅填 IP 或域名（勿粘贴 http:// 整段地址）" style="width:100%;max-width:360px;margin-bottom:12px;font-family:monospace" />
@@ -54,7 +54,7 @@
 
         <div style="margin-bottom:24px">
           <div style="color:var(--accent);font-weight:700;margin-bottom:8px;font-size:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <span>Step 2：协议端身份验证 (NapCat Auth)</span>
+            <span>NapCat 账号登录</span>
             <button class="btn btn-sm btn-ghost" type="button" @click="requestQQToken">查看 NapCat token</button>
           </div>
           <div class="terminal-block terminal-block--emphasis">
@@ -74,17 +74,17 @@
           </div>
           <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
             <button class="btn btn-sm" type="button" @click="doRestartNapcat" :disabled="restartingNapcat || protocolBusy || selectedProtocol !== 'napcat'" title="机器人运行时会同步重启并恢复其 OneBot 连接">{{ restartingNapcat ? '恢复连接中...' : '重启 NapCat' }}</button>
-            <a href="http://localhost:6099/webui/" target="_blank" class="btn btn-ghost btn-sm" style="text-decoration:none">→ 打开 WebUI 控制台扫码</a>
+            <a :href="embedded ? '/webui/' : 'http://localhost:6099/webui/'" :target="embedded ? '_self' : '_blank'" class="btn btn-ghost btn-sm" style="text-decoration:none">打开扫码面板</a>
           </div>
           <div v-if="napcatRestartMsg" style="margin-top:8px;font-size:13px" :style="{color: napcatRestartMsg.type === 'ok' ? 'var(--success)' : 'var(--error)'}">{{ napcatRestartMsg.text }}</div>
         </div>
 
         <div style="background:color-mix(in srgb,var(--danger) 9%,var(--card));border-left:4px solid var(--danger);border-radius:0 8px 8px 0;padding:12px 16px;font-size:13px;color:var(--danger);margin-bottom:24px">
-          ⚠ 必须在 WebUI 中扫码登录新账号并确保在线，才能执行下一步覆盖操作。
+          请先扫码登录新账号，确认在线后再更新机器人账号。
         </div>
 
         <div>
-          <div style="color:var(--info);font-weight:700;margin-bottom:8px;font-size:14px">Step 3：热重载监听目标</div>
+          <div style="color:var(--info);font-weight:700;margin-bottom:8px;font-size:14px">更新机器人账号</div>
           <div style="display:flex;gap:12px;max-width:400px;align-items:center">
             <input v-model="newSelfId" placeholder="输入新的监听 QQ 号" style="font-family:monospace" />
             <button class="btn btn-sm" @click="saveSelfId()" :disabled="savingSelfId" style="white-space:nowrap">{{ savingSelfId ? '更换并重启中...' : '更换 QQ 号并重启机器人' }}</button>
@@ -152,6 +152,7 @@ export default {
   name: 'ControlPanel',
   components: { ParticipationControls, SnowLumaLogin, StatusPanel },
   setup() {
+    const embedded = inject('embedded', ref(false))
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
 
     const status = ref<BotStatusData>({ loading: true, running: false, workers: 0 })
@@ -291,7 +292,7 @@ export default {
       saveSSHHost()
     }
 
-    onMounted(() => { loadStatus(); loadMaintenance(); loadSSHInfo(); loadSelfId(); loadThrottle() })
+    onMounted(() => { loadStatus(); loadMaintenance(); if (!embedded.value) loadSSHInfo(); loadSelfId(); loadThrottle() })
 
     async function loadThrottle() {
       const res = await fetchThrottle()
@@ -409,7 +410,7 @@ export default {
       maintLoading.value = false
     }
 
-    return { selectedProtocol, viewedProtocol, protocolBusy, status, acting, pendingVerify, resultMsg, maintenanceOn, maintLoading, throttleMax, savingThrottle, throttleMsg, napcatToken, showNapcatToken, displayNapcatToken, copiedMsg, restartingNapcat, napcatRestartMsg, sshHost, sshHostDisplay, newSelfId, savingSelfId, selfIdMsg, copyText, copyValue, requestQQToken, saveSSHHost, onSSHHostBlur, saveSelfId, doStart, doStop, doRestartNapcat, toggleMaintenance, saveThrottleConfig, sshUser }
+    return { embedded, selectedProtocol, viewedProtocol, protocolBusy, status, acting, pendingVerify, resultMsg, maintenanceOn, maintLoading, throttleMax, savingThrottle, throttleMsg, napcatToken, showNapcatToken, displayNapcatToken, copiedMsg, restartingNapcat, napcatRestartMsg, sshHost, sshHostDisplay, newSelfId, savingSelfId, selfIdMsg, copyText, copyValue, requestQQToken, saveSSHHost, onSSHHostBlur, saveSelfId, doStart, doStop, doRestartNapcat, toggleMaintenance, saveThrottleConfig, sshUser }
   }
 }
 </script>

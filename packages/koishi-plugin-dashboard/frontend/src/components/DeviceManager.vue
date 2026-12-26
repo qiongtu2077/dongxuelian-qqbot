@@ -10,7 +10,8 @@
       <article v-for="device in data.devices" :key="device.id" class="device-row">
         <div><strong>{{ device.name }}</strong><span v-if="device.current"> · 当前设备</span><p>版本 {{ device.version }} · {{ device.revokedAt?'已撤销':'已授权' }}</p>
           <p>绑定 {{ time(device.boundAt) }} · 最近访问 {{ time(device.lastSeen) }}<br />来源 {{ device.source || '未记录' }}</p></div>
-        <button v-if="!device.revokedAt" class="btn btn-danger btn-sm" :disabled="saving" @click="revoke(device)">{{ device.current?'解除本机绑定':'撤销设备' }}</button>
+        <span v-if="embedded && device.current">请在「其他 → 服务器连接」解除本机绑定</span>
+        <button v-else-if="!device.revokedAt" class="btn btn-danger btn-sm" :disabled="saving" @click="revoke(device)">{{ device.current?'解除本机绑定':'撤销设备' }}</button>
       </article>
       <p v-if="!data.devices.length">尚未绑定设备。</p>
       <details v-if="data.canPair" class="pairing-section" @toggle="togglePairing">
@@ -49,6 +50,7 @@ import {deviceEvents} from '../services/mobile-device'
 import type {DeviceInfo,DeviceList,PairingInfo,PairingList} from '../services/mobile-device'
 import PairingCode from './PairingCode.vue'
 const admin=inject<ShowAdminDialog>('showAdminDialog')
+const embedded=inject('embedded',ref(false))
 const data=ref<DeviceList|null>(null),pairings=ref<PairingList|null>(null),issued=ref<PairingInfo|null>(null)
 const busy=ref(false),saving=ref(false),denied=ref(false),error=ref(''),message=ref(''),pairingError=ref('')
 const name=ref('莲莲控制台'),address=ref(''),limit=ref(10)

@@ -65,6 +65,8 @@
       if (url.host !== location.host || url.pathname !== '/dashboard/sl-desktop/socket') throw new Error('无效桌面地址')
       this.url = address
       this.protocol = ''
+      this.binaryType = 'blob'
+      this.onerror = this.onmessage = this.onopen = this.onclose = null
       this.bufferedAmount = 0
       this.readyState = 0
       this.id = bridge.connect(url.searchParams.get('ticket'))

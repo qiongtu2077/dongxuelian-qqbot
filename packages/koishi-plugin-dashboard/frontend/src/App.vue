@@ -168,6 +168,7 @@ const showAdminDialog: ShowAdminDialog = (message = '请输入管理员密码', 
 provide('showAdminDialog', showAdminDialog)
 provide('switchDashboardTab', doSwitchTab)
 provide('isElectronDeployer', isElectronDeployer)
+provide('embedded', embedded)
 
 /** 清除当前标签页的权限视图及其在途自检。 */
 function logout(event?: Event) {

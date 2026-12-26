@@ -290,7 +290,7 @@ function isLocalAuthBypass(req) {
         return false;
     return isLoopbackAddress(getRemoteAddress(req)) && isRequestSiteTrusted(req);
 }
-// 仅开放原生客户端实际使用的操作。网页 Cookie、部署、改密、生成配对码和策略配置保持原有权限。
+// 普通设备会话仅开放以下原生操作。内置工具另签短期挑战，不接受网页 Cookie。
 const pairedDeviceActions = new Set([
     'GET /dashboard/api/mobile/control', 'POST /dashboard/api/mobile/control',
     'GET /dashboard/api/mobile/devices', 'POST /dashboard/api/mobile/revoke',

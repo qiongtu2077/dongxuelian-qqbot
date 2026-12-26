@@ -71,7 +71,7 @@ class DeviceClient(private val target: Target, private val signer: DeviceSigner,
     }
 
     /** 仅在用户打开工具后使用设备密钥另签短期挑战，不向页面提供登录材料。 */
-    internal fun tools() = ToolSession(target, transport.toolNetwork()) { authenticate("tools") }
+    internal fun tools() = ToolSession(target, signer.id, transport.toolNetwork()) { authenticate("tools") }
 
     /** 挑战的用途必须和本地发起的操作一致。 */
     private fun authenticate(purpose: String): Session {

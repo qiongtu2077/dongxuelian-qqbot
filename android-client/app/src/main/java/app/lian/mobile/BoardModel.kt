@@ -79,6 +79,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         private set
     var capability by mutableStateOf("text")
         private set
+    var usagePeriod by mutableStateOf(UsagePeriod.Week)
+        private set
     var confirmation by mutableStateOf("")
         private set
     var alertsEnabled by mutableStateOf(false)
@@ -314,7 +316,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             Page.Incident -> incident = withContext(Dispatchers.IO) { repo.incident(incidentId, 1) }
             Page.Groups -> readControls()
             Page.Devices -> devices = withContext(Dispatchers.IO) { repo.devices() }
-            Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability) }
+            Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability,usagePeriod) }
             Page.Control, Page.Home -> {
                 botStatus = withContext(Dispatchers.IO) { repo.refresh() }
                 if (page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
@@ -378,9 +380,13 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         if (online) copy(text)
     }
 
-    /** 切换统计能力时不沿用上一种能力的数据。 */
-    fun selectUsage(value: String) {
-        if (!busy) { capability = value; usage = null; refresh() }
+    /** 单独切换能力或时间范围时保留另一项，先清除旧统计再按新条件请求。 */
+    fun selectUsage(value: String = capability, period: UsagePeriod = usagePeriod) {
+        if (busy || !online || (capability == value && usagePeriod == period)) return
+        capability = value
+        usagePeriod = period
+        usage = null
+        refresh()
     }
 
     // --- 系统提醒 --- //
