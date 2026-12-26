@@ -19,10 +19,16 @@ async function withApi(queue, fn) {
     const diagnostic = require('../../lib/core/request-diagnostics')
     const notifications = [], mocked = mockFetch(queue)
     const previousFetch = global.fetch, previousInfo = console.info, previousWarn = console.warn
-    notifier.setCapabilityFailureSender(async (adminId, message) => { notifications.push({ adminId, message }) })
+    // 独立验证同一节点的不同故障文案时，同时清空收件箱与冷却记录。
+    function resetNotifications() {
+      notifications.length = 0
+      notifier.resetCapabilityFailureNotifier()
+      notifier.setCapabilityFailureSender(async (adminId, message) => { notifications.push({ adminId, message }) })
+    }
+    resetNotifications()
     global.fetch = mocked.fetch
     console.info = () => {}; console.warn = () => {}
-    try { await fn({ ...scenario, api, notifier, diagnostic, notifications, mocked }) }
+    try { await fn({ ...scenario, api, notifier, diagnostic, notifications, resetNotifications, mocked }) }
     finally { global.fetch = previousFetch; console.info = previousInfo; console.warn = previousWarn; notifier.resetCapabilityFailureNotifier() }
   })
 }
@@ -77,7 +83,7 @@ async function runEvidenceCases(t) {
 
 // 使用单一 DeepSeek 节点验证连接错误、响应体断开和脱敏。
 async function runTransportCases(t) {
-  await withApi([], async ({ api, notifier, data, mocked, notifications }) => {
+  await withApi([], async ({ api, notifier, data, mocked, notifications, resetNotifications }) => {
     seedCapabilityConfig(data, { text: [CHAIN[0]] })
     const ipv4 = Object.assign(new Error('private connection payload'), { code: 'ETIMEDOUT', syscall: 'connect', address: '192.0.2.1' })
     const ipv6 = Object.assign(new Error('private connection payload'), { code: 'ENETUNREACH', syscall: 'connect' })
@@ -106,7 +112,7 @@ async function runTransportCases(t) {
       && !recovered.code && !recovered.reason && recovered.httpStatus === undefined && !recovered.transport
       && recovered.lastFailureAt === failed.createdAt && recovered.lastFailureReason === failed.reason)
 
-    notifications.length = 0
+    resetNotifications()
     global.fetch = async (...args) => {
       const response = await mocked.fetch(...args)
       return { ...response, async json() {
@@ -123,7 +129,7 @@ async function runTransportCases(t) {
       && notifications.every(item => item.message.includes('传输诊断：响应读取（UND_ERR_SOCKET）') && !item.message.includes('private socket data')),
       JSON.stringify(notifications))
 
-    notifications.length = 0
+    resetNotifications()
     global.fetch = mocked.fetch
     try { await api.requestChatCompletions([], CONFIG) } catch (caught) { error = caught }
     const malformed = data.readJson(diagnosticFile)[key]
@@ -133,7 +139,7 @@ async function runTransportCases(t) {
       notifications.length > 0 && notifications.every(item => !item.message.includes('传输诊断：')),
       JSON.stringify(notifications))
 
-    notifications.length = 0
+    resetNotifications()
     await notifier.notifyCapabilityStepFailure('deepseek', CHAIN[0].model, 'text', {
       code: 'NETWORK_ERROR',
       transport: { phase: 'request', errors: [{ code: 'http://192.0.2.1/sk-secret', syscall: 'connect; leak' }] },
@@ -304,7 +310,7 @@ async function runBoundaryCases(t) {
 // 运行模型故障治理专项场景。
 // 媒体成功响应也可能无法使用，仍须保存上游实际计量，并排除本地文件错误。
 async function runMediaUsageCases(t) {
-  await withApi([{ json: { text: '', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } }, { json: { choices: [{ message: { content: '识别成功' } }], usage: { total_tokens: 7 } } }], async ({ data, api, notifications }) => {
+  await withApi([{ json: { text: '', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } }, { json: { choices: [{ message: { content: '识别成功' } }], usage: { total_tokens: 7 } } }], async ({ data, api, notifications, resetNotifications }) => {
     seedCapabilityConfig(data, { 'voice-asr': [{ provider: 'openai', model: 'gpt-4o-transcribe' }, { provider: 'mimorium', model: 'mimo-v2.5-asr' }] })
     const voice = require('../../lib/media/voice/voice')
     try { await voice.callModelAsr(data.pathFor('missing.wav')) } catch { /* 本地文件缺失。 */ }
@@ -319,7 +325,7 @@ async function runMediaUsageCases(t) {
     const day = Object.values(JSON.parse(fs.readFileSync(data.pathFor('token-usage.json'), 'utf8'))).find(item => item.capabilities?.['voice-asr'])
     t.check('ASR failed call preserves actual usage', day.capabilities['voice-asr'].models['gpt-4o-transcribe'].total === 15)
     t.check('ASR failed call notifies with Chinese reason', notifications.length > 0 && notifications.every(item => item.message.includes('语音识别模型调用失败') && item.message.includes('未返回可见答案')))
-    notifications.length = 0
+    resetNotifications()
     const asrNetCause = new AggregateError([
       Object.assign(new Error('asr socket payload'), { code: 'ETIMEDOUT', syscall: 'connect', address: '198.51.100.8' }),
       Object.assign(new Error('asr socket payload'), { code: 'ENETUNREACH', syscall: 'connect' }),

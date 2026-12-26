@@ -1,6 +1,7 @@
 'use strict'
 
 const { createCapabilityConfig } = require('../helpers/ai-capability-fixture')
+const { installFakeTimers } = require('../fake/koishi')
 
 // 验证八供应商白名单、四能力契约、旧链迁移、发现协议、事务纯函数、通知冷却与用量结构。
 async function runAiCapabilityContracts(context) {
@@ -140,15 +141,31 @@ async function runAiCapabilityContracts(context) {
   }
 
   const notifications = []
+  const clock = installFakeTimers()
   notifier.resetCapabilityFailureNotifier()
-  notifier.setCapabilityFailureSender(async (adminId, message) => notifications.push({ adminId, message }))
-  const firstNotify = await notifier.notifyCapabilityStepFailure('openai', 'gpt-4o', 'text')
-  const repeatedNotify = await notifier.notifyCapabilityStepFailure('openai', 'gpt-4o', 'text')
-  const thirdNotify = await notifier.notifyCapabilityStepFailure('openai', 'gpt-4o', 'text')
-  check('failure notifier never suppresses repeated business failures', firstNotify === true && repeatedNotify === true && thirdNotify === true && notifier.FAILURE_NOTIFICATION_COOLDOWN_MS === 0)
-  check('failure notifier dynamically sends to all admins', notifications.length === 6 && new Set(notifications.map(item => item.adminId)).size === 2, JSON.stringify(notifications))
-  check('failure notification includes capability provider and model', notifications.every(item => item.message.startsWith('文字模型调用失败') && item.message.includes('供应商：GPT') && item.message.includes('模型：gpt-4o')), JSON.stringify(notifications))
-  notifier.resetCapabilityFailureNotifier()
+  try {
+    const notify = notifier.notifyCapabilityStepFailure
+    checkEqual('failure notification cooldown lasts 30 minutes', notifier.FAILURE_NOTIFICATION_COOLDOWN_MS, 30 * 60 * 1000)
+    checkEqual('missing sender does not start cooldown', await notify('openai', 'gpt-4o', 'text'), false)
+    notifier.setCapabilityFailureSender(async (adminId, message) => notifications.push({ adminId, message }))
+    // 并发失败即使用途、请求编号不同，同一节点也只能通知一轮。
+    const [first, concurrent] = await Promise.all([
+      notify('openai', 'gpt-4o', 'text', { purpose: 'chat', requestId: 'first' }),
+      notify('openai', 'gpt-4o', 'text', { purpose: 'topic_switch', requestId: 'second' }),
+    ])
+    check('concurrent failures notify only once', first && !concurrent && notifications.length === 2)
+    await clock.tick(30 * 60 * 1000 - 1)
+    checkEqual('repeated failure stays silent until expiry', await notify('openai', 'gpt-4o', 'text'), false)
+    await clock.tick(1)
+    checkEqual('repeated failure does not extend cooldown', await notify('openai', 'gpt-4o', 'text'), true)
+    check('failure notifier sends both rounds to all admins', notifications.length === 4 && new Set(notifications.map(item => item.adminId)).size === 2, JSON.stringify(notifications))
+    check('failure notification includes capability provider and model', notifications.every(item => item.message.startsWith('文字模型调用失败') && item.message.includes('供应商：GPT') && item.message.includes('模型：gpt-4o')), JSON.stringify(notifications))
+    checkEqual('another provider has its own cooldown', await notify('opencode', 'gpt-4o', 'text'), true)
+    checkEqual('another model has its own cooldown', await notify('openai', 'gpt-4o-mini', 'text'), true)
+  } finally {
+    notifier.resetCapabilityFailureNotifier()
+    clock.uninstall()
+  }
 
   api.recordTokenUsage('openai', 15, { capability: 'text', purpose: 'identity_judge', model: 'capability-usage-readable', usage: { input_tokens: 10, output_tokens: 5 }, readable: true })
   api.recordTokenUsage('openai', 0, { capability: 'vision', model: 'capability-usage-unreadable', readable: false })

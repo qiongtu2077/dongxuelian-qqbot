@@ -341,10 +341,11 @@ async function runFailureCapabilityNotifications(t) {
         } catch (error) { failure = error }
         t.check(`${capability} failure retains HTTP 400`, /HTTP 400/.test(failure?.message), failure?.message)
       }
-      const text = notifications.filter(item => item.message.startsWith('文字模型调用失败'))
-      const vision = notifications.filter(item => item.message.startsWith('识图模型调用失败'))
-      t.check('each repeated text failure reaches every admin', text.length > 0 && new Set(text.map(item => item.adminId)).size * 2 === text.length, JSON.stringify(text))
-      t.check('same-model vision failure is independent', vision.length * 2 === text.length && vision.length > 0, JSON.stringify(vision))
+      const admins = [...require('../../lib/core/runtime-config').getAdminUserIds(true)].sort().join(',')
+      for (const label of ['文字', '识图']) {
+        const recipients = notifications.filter(item => item.message.startsWith(label + '模型调用失败')).map(item => item.adminId)
+        t.checkEqual(`${label} failure reaches each admin once per cooldown`, recipients.sort().join(','), admins)
+      }
       t.check('capability notifications preserve supplier model and sanitization', notifications.every(item => item.message.includes('供应商：GPT') && item.message.includes('模型：gpt-4o') && !item.message.includes('private upstream body') && !item.message.includes('sk-current-secret')), JSON.stringify(notifications))
       for (const [capability, label] of [['voice-asr', '语音识别'], ['voice-tts', '语音合成']]) {
         const before = notifications.length
