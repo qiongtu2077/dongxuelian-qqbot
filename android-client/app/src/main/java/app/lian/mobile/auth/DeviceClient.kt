@@ -67,11 +67,23 @@ class DeviceClient(private val target: Target, private val signer: DeviceSigner,
 
     /** 逐项核查挑战的服务器、设备、用途与时效后才请求系统签名。 */
     fun login() {
+        session = authenticate("login")
+    }
+
+    /** 仅在用户打开工具后使用设备密钥另签短期挑战，不向页面提供登录材料。 */
+    internal fun tools() = ToolSession(target, transport.toolNetwork()) { authenticate("tools") }
+
+    /** 挑战的用途必须和本地发起的操作一致。 */
+    private fun authenticate(purpose: String): Session {
         val body = JSONObject().put("instanceId", target.instance).put("deviceId", signer.id)
+        if (purpose == "tools") body.put("purpose", purpose)
         val row = transport.request("mobile/challenge", body)
-        val signature = signChallenge(row, target, signer, System.currentTimeMillis())
+        if (purpose == "tools" && row.getString("purpose") != purpose) throw ClientFailure("请先升级服务器控制台，再使用内置工具")
+        val signature = signChallenge(row, target, signer, System.currentTimeMillis(), purpose)
         body.put("challengeId", row.getString("id")).put("signature", signature).put("version", BuildConfig.VERSION_NAME)
-        session = readSession(transport.request("mobile/authenticate", body), target, signer.id)
+        val result = transport.request("mobile/authenticate", body)
+        if (purpose == "tools" && !result.optBoolean("tools")) throw ClientFailure("服务器未授予工具权限")
+        return readSession(result, target, signer.id)
     }
 
     /** 主动续期。意外失效时只允许重试一次只读请求，写入不自动重放。 */
@@ -90,11 +102,11 @@ class DeviceClient(private val target: Target, private val signer: DeviceSigner,
 }
 
 /** 不接受其他用途、其他服务器或已过期的登录挑战。 */
-fun signChallenge(row: JSONObject, target: Target, signer: DeviceSigner, now: Long): String {
+fun signChallenge(row: JSONObject, target: Target, signer: DeviceSigner, now: Long, purpose: String = "login"): String {
     checkProtocol(row.getInt("protocol"))
-    if (row.getString("purpose") != "login" || row.getString("instanceId") != target.instance ||
+    if (row.getString("purpose") != purpose || row.getString("instanceId") != target.instance ||
         row.getString("deviceId") != signer.id || row.getString("fingerprint") != target.pin ||
         row.getLong("expiresAt") <= now) throw ClientFailure("登录挑战已失效，请检查时间与服务器身份")
-    return signer.sign("login", target.instance, signer.id, row.getString("id"),
+    return signer.sign(purpose, target.instance, signer.id, row.getString("id"),
         row.getString("nonce"), row.getLong("expiresAt"), target.pin)
 }

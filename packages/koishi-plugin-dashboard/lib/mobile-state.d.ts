@@ -26,6 +26,7 @@ export interface MobileSession {
     expiresAt: number;
     adminUntil: number;
     adminStamp?: string;
+    tools?: true;
 }
 export interface LoginAudit {
     at: number;

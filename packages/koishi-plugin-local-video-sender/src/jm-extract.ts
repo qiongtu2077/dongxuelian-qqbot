@@ -13,14 +13,14 @@ const { getJmStripCount, renderJmPage } = require('./jm-page-image') as typeof i
 const { createJmPdfWriter, JmPdfSizeError } = require('./jm-pdf-writer') as typeof import('./jm-pdf-writer')
 const { isJmExtractionAllowed } = require('./jm-allowlist') as typeof import('./jm-allowlist')
 
-// 仅当整条消息就是 jm 加 6–7 位数字时才视为提取指令；jm 与数字之间不允许空白或其他符号。
-export const JM_TRIGGER_PATTERN = /^\s*jm(\d{6,7})\s*$/i
+// 仅当整条消息就是 jm 加 5–7 位数字时才视为提取指令；jm 与数字之间不允许空白或其他符号。
+export const JM_TRIGGER_PATTERN = /^\s*jm(\d{5,7})\s*$/i
 
 const PAGE_RETRIES = 3
 const DEFAULT_IMAGE_CONCURRENCY = 6
 const MAX_IMAGE_CONCURRENCY = 8
 const JOB_TIMEOUT_MS = 20 * 60 * 1000
-const JOB_DIR_PATTERN = /^\d{13}-\d{6,7}$/
+const JOB_DIR_PATTERN = /^\d{13}-\d{5,7}$/
 
 export interface JmLoggerLike {
   warn(...args: unknown[]): void

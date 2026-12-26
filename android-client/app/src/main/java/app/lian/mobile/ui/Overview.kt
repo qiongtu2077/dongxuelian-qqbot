@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import app.lian.mobile.*
 import app.lian.mobile.data.*
 import org.json.JSONObject
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 
@@ -200,8 +199,7 @@ fun Control(model: BoardModel) {
         Hint("当前使用 ${if (sl) "SnowLuma" else "NapCat"}。切换可能中断连接，登录后请核对顶部账号。")
         OutlinedButton({model.requestControl("protocol","停止当前协议并切换至 $next",if(sl) "napcat" else "sl")},enabled=enabled && managed){Text("切换至 $next")}
         OutlinedButton({model.requestControl("protocolRestart","重启当前协议，机器人可能短暂离线")},enabled=enabled && managed){Text("重启当前协议")}
-        val context=LocalContext.current
-        TextButton({openWeb(context,model,"control")},enabled=enabled){Text("扫码登录与协议确认 · 授权网页")}
+        TextButton({model.openTool(Tool.Account)},enabled=enabled){Text("扫码登录与协议确认")}
         if (sl) Button({model.requestControl("connect","核对 SnowLuma 账号并接入机器人")},enabled=enabled && managed){Text("核对并连接账号")}
     }
 }

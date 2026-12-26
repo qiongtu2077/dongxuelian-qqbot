@@ -16,6 +16,8 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /** 只收取尚未受信的服务器公开证书，握手一律拒绝，不发送 HTTP 数据。 */
 private class CertificateReader : X509TrustManager {
@@ -83,12 +85,19 @@ private class PinnedTrust(cert: X509Certificate) : X509TrustManager {
 /** 为每个服务器单独固定证书，跨地址跳转和明文远程连接一律拒绝。 */
 class Transport(val origin: String, cert: X509Certificate, expectedPin: String?) {
     val pin = digest(cert.encoded)
+    private val trust = PinnedTrust(cert)
     private val factory: SSLSocketFactory
     init {
         require(origin == canonicalOrigin(origin))
         if (expectedPin != null && pin != expectedPin) throw CertificateChanged()
-        factory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(PinnedTrust(cert)), null) }.socketFactory
+        factory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
     }
+
+    /** 工具资源与扫码桌面复用配对证书，禁止跨站跳转和自动重放写入。 */
+    internal fun toolNetwork() = OkHttpClient.Builder()
+        .sslSocketFactory(factory, trust).followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS).build()
 
     /** 调用固定业务路径，凭据只通过请求头或 POST 体传递，限制返回体大小。 */
     fun request(path: String, data: JSONObject? = null, token: String? = null, method: String = if (data == null) "GET" else "POST"): JSONObject {

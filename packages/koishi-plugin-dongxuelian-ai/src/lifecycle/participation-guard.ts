@@ -61,7 +61,8 @@ export function installParticipationGuard(ctx: GuardContext): void {
         if (policyInvalid) recordRuntime('config.valid','participation')
         policyInvalid = false
         if (!allowed) {
-          if (session.type === 'message' && session.userId && session.userId !== (session.selfId || this.selfId)) countDisabledMessage()
+          if ((session.type === 'message' || session.type === 'message-created') &&
+              session.userId && session.userId !== (session.selfId || this.selfId)) countDisabledMessage()
           return
         }
       } catch (error) {

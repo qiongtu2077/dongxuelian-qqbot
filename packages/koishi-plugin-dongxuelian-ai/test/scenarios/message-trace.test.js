@@ -24,6 +24,36 @@ async function readFinal(id) {
 
 // --- 真实入口与隐私 --- //
 
+// 先走真实 Satori 分发和 Koishi 中间件，确认别名没有漏记或双记。
+async function checkDispatch(t) {
+  await withScenario({}, async () => {
+    const { App, Bot } = require('koishi')
+    const { traceMiddleware } = require('../../lib/diagnostics/message-trace/context')
+    const { queryTraceOverview } = require('../../lib/diagnostics/message-trace/query')
+    const app = new App()
+    const bot = new Bot(app, {}, 'fixture')
+    bot.selfId = '90000'
+    const calls = []
+    app.middleware(traceMiddleware(async session => { calls.push(session.type) }))
+    try {
+      await app.start()
+      for (const type of ['message', 'message-created']) {
+        const session = bot.session({type, user:{id:'10101'}, channel:{id:'private:10101',type:1}, message:{id:type}})
+        session.content = '测试'
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('消息分发超时')), 3000)
+          app.once('middleware', () => { clearTimeout(timer); resolve() })
+          bot.dispatch(session)
+        })
+      }
+      assert.deepEqual(calls, ['message-created', 'message-created'])
+      assert.equal((await readPage({includeSkipped:true})).total, 2)
+      assert.equal((await queryTraceOverview()).today.received, 2)
+      t.check('真实分发后消息明细与今日概览逐条一致',true)
+    } finally { await app.stop() }
+  })
+}
+
 // 早退只有一条记录，关闭参与只保留统计，机器人自身、通知及无来源的事件不计入。
 async function checkIngress(t) {
   await withScenario({},async ({run,makeSession})=>{
@@ -248,6 +278,7 @@ async function checkPrivacy(t) {
 // 以下场景和发送专项一起纳入既有场景入口。
 async function run(t) {
   t.section('scenario: message trace')
+  await checkDispatch(t)
   await checkIngress(t)
   await checkRealReply(t,false)
   await checkRealReply(t,true)

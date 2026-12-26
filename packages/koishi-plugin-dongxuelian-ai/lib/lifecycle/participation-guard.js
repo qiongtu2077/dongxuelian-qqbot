@@ -56,7 +56,8 @@ function installParticipationGuard(ctx) {
                     (0, runtime_1.recordRuntime)('config.valid', 'participation');
                 policyInvalid = false;
                 if (!allowed) {
-                    if (session.type === 'message' && session.userId && session.userId !== (session.selfId || this.selfId))
+                    if ((session.type === 'message' || session.type === 'message-created') &&
+                        session.userId && session.userId !== (session.selfId || this.selfId))
                         (0, context_1.countDisabledMessage)();
                     return;
                 }

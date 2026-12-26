@@ -307,7 +307,7 @@ function requireAdmin(req, res, mode = 'normal') {
     try {
         const mobile = (0, mobile_auth_1.mobileSession)(req);
         if (mobile) {
-            if (mobile.viaBearer && pairedDeviceActions.has(req.method + ' ' + new URL(req.url || '/', 'http://localhost').pathname))
+            if (mobile.viaBearer && (mobile.session.tools || pairedDeviceActions.has(req.method + ' ' + new URL(req.url || '/', 'http://localhost').pathname)))
                 return true;
             if (hasMobileAdmin(mobile.session))
                 return true;

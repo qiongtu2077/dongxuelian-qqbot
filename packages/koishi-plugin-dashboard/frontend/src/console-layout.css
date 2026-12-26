@@ -24,6 +24,9 @@ code,pre,time { font-variant-numeric: tabular-nums; }
   margin: 0 auto;
   padding: 25px clamp(24px, 4vw, 56px) 40px;
 }
+/* 内置工具沿用安卓标题栏与返回键，不再预留浏览器侧栏。 */
+.dashboard-shell.embedded-tool { padding: 0; }
+.dashboard-shell.embedded-tool .app { padding: 12px 14px 32px; }
 .app-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; margin-bottom: 24px; }
 .active-view-label:focus:not(:focus-visible) { outline: none; }
 .sidebar-scrim { position: fixed; inset: 0 0 0 min(var(--dashboard-sidebar-width), calc(100vw - 52px)); z-index: 11; width: auto; border: none; background: var(--scrim); }

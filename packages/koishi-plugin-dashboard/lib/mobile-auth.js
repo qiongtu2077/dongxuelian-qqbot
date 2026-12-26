@@ -193,15 +193,17 @@ function cancelPairing(id, source) {
         audit(data, 'pairing.cancelled', source, true);
     });
 }
-// 每台设备只保留一个有效会话，重新登录时不继承管理员权限。
-function issueSession(data, device, source) {
-    const token = nonce(), expiresAt = Date.now() + DAY;
-    data.sessions = data.sessions.filter(row => row.deviceId !== device.id);
-    data.sessions.push({ hash: hash(token), deviceId: device.id, expiresAt, adminUntil: 0 });
+// 每台设备按签名用途分别轮换会话，重新登录时不继承管理员复核。
+function issueSession(data, device, source, tools = false) {
+    const token = nonce(), expiresAt = Date.now() + (tools ? 15 * 60000 : DAY);
+    // 原生客户端与内置工具各保留一个会话，后台通知续期不应打断工具写入。
+    data.sessions = data.sessions.filter(row => row.deviceId !== device.id || !!row.tools !== tools);
+    const scope = tools ? { tools: true } : {};
+    data.sessions.push({ hash: hash(token), deviceId: device.id, expiresAt, adminUntil: 0, ...scope });
     device.lastSeen = Date.now();
     device.source = source;
     audit(data, 'device.authenticated', source, true, device.id);
-    return { token, expiresAt, deviceId: device.id, instanceId: (0, mobile_identity_1.getMobileIdentity)().instanceId, protocol: 1 };
+    return { token, expiresAt, deviceId: device.id, instanceId: (0, mobile_identity_1.getMobileIdentity)().instanceId, protocol: 1, ...scope };
 }
 // 扫码、粘贴和手输均在核对实例及完整指纹后才接收配对凭据。
 function confirmedIdentity(input) {
@@ -288,8 +290,9 @@ function deviceChallenge(input) {
         rejectMobileAuth('CHALLENGE_BUSY', '登录请求过多，请稍后重试', 429);
     const row = { id: (0, node_crypto_1.randomBytes)(16).toString('hex'), nonce: nonce(), expiresAt: now + 60000, deviceId: device.id,
         instanceId: identity.instanceId, fingerprint: identity.fingerprint };
-    challenges.set(row.id, row);
-    return { ...row, protocol: 1, purpose: 'login' };
+    const purpose = input.purpose === 'tools' ? 'tools' : 'login';
+    challenges.set(row.id, { ...row, purpose });
+    return { ...row, protocol: 1, purpose };
 }
 // 先消费一次性挑战，再在登记事务中核对签名和最新撤销状态。
 function authenticateDevice(input, source) {
@@ -305,11 +308,12 @@ function authenticateDevice(input, source) {
         const device = data.devices.find(item => item.id === row.deviceId && !item.revokedAt);
         if (!device)
             rejectMobileAuth('DEVICE_REVOKED', '设备已经撤销', 401);
-        const material = JSON.stringify([1, 'lianboard', 'login', row.instanceId, row.deviceId, row.id, row.nonce, row.expiresAt, row.fingerprint]);
+        // 用途由一次性挑战决定并纳入签名，旧版登录证明不能转为工具权限。
+        const material = JSON.stringify([1, 'lianboard', row.purpose, row.instanceId, row.deviceId, row.id, row.nonce, row.expiresAt, row.fingerprint]);
         if (!proof(publicKey(device.key).key, material, input.signature))
             rejectMobileAuth('PROOF_INVALID', '登录签名无效', 401);
         device.version = shortText(input.version, device.version);
-        return issueSession(data, device, source);
+        return issueSession(data, device, source, row.purpose === 'tools');
     });
 }
 // --- 会话使用与撤销 --- //
@@ -333,6 +337,9 @@ function mobileSession(req) {
     const data = (0, mobile_state_1.readMobileRegistry)();
     const session = data.sessions.find(row => row.hash === hash(token) && row.expiresAt > Date.now());
     if (!session)
+        return null;
+    // 工具会话仅供已核对证书的原生传输层使用，不接受网页 Cookie。
+    if (session.tools && req.headers.authorization !== 'Bearer ' + token)
         return null;
     const device = data.devices.find(row => row.id === session.deviceId && !row.revokedAt);
     if (device && Date.now() - device.lastSeen >= 60000) {

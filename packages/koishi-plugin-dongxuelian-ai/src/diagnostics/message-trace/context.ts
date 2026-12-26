@@ -215,7 +215,8 @@ export function traceMiddleware<S extends TraceSession>(handler: (session:S, nex
   return async (session:S, next:()=>unknown): Promise<unknown> => {
     const self = session.selfId || session.bot?.selfId
     const sender = session.userId || session.author?.id
-    if (!config.enabled || !writer || !sender || (session.type && session.type !== 'message') ||
+    // Satori 分发 message 别名时，会先把会话类型统一为 message-created。
+    if (!config.enabled || !writer || !sender || (session.type && session.type !== 'message' && session.type !== 'message-created') ||
         (self && String(sender) === String(self))) return scope.run(undefined, () => handler(session,next))
     const trace = new MessageTrace(writer,session)
     return scope.run(trace,async () => {

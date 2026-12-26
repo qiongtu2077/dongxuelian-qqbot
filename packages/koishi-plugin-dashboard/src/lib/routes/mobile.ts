@@ -1,4 +1,4 @@
-// MODULE: 通用设备配对与管理入口；签发只限服务器本机或已核验 SSH 请求。
+// MODULE: 首台设备通过本机或受信 SSH 配对，已配对手机可签名进入设备管理。
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createPairing, cancelPairing, pairDevice, deviceChallenge, authenticateDevice, mobileSession, mobileSource,
   beginMobileMigration, authorizeMobileMigration, manualPairingInfo,
@@ -16,6 +16,7 @@ const { json,collectBody,isLoopbackAddress } = require('../utils') as typeof imp
 
 // 仅可通过受信入口管理配对信息，签发和取消还需要管理员复核。
 function trustedPairing(req:IncomingMessage,res:ServerResponse):boolean {
+  if (mobileSession(req)?.session.tools) return true
   if(isMobileRequest(req) || (!isSshRequest(req) && !isLoopbackAddress(mobileSource(req)))) {
     json(res,{ok:false,message:'请通过服务器本机或受信 SSH 通道管理配对码。',code:'TRUSTED_PAIRING_REQUIRED'},403)
     return false
@@ -71,7 +72,7 @@ function publicOperation(req:IncomingMessage,res:ServerResponse,path:string) {
         path.endsWith('/challenge') ? deviceChallenge(body) : authenticateDevice(body,source)
       if('token' in result) {
         recordMobileLogin(path.endsWith('/pair')?'pairing.success':'login.success',source,true,result.deviceId)
-        res.setHeader?.('Set-Cookie',`lian_device=${result.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400`)
+        if (!result.tools) res.setHeader?.('Set-Cookie',`lian_device=${result.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400`)
       }
       json(res,{ok:true,...result})
     } catch(error) {
@@ -89,8 +90,9 @@ function deviceList(req:IncomingMessage,res:ServerResponse) {
   res.setHeader?.('Cache-Control','no-store')
   try {
     const data=readMobileRegistry()
-    const current=mobileSession(req)?.device.id
-    json(res,{ok:true,maxDevices:data.maxDevices,canPair:!isMobileRequest(req)&&(isSshRequest(req)||isLoopbackAddress(mobileSource(req))),
+    const deviceSession=mobileSession(req)
+    const current=deviceSession?.device.id
+    json(res,{ok:true,maxDevices:data.maxDevices,canPair:!!deviceSession?.session.tools||(!isMobileRequest(req)&&(isSshRequest(req)||isLoopbackAddress(mobileSource(req)))),
       devices:data.devices.map(({key,legacy,...device})=>({...device,current:device.id===current})),
       audits:data.audits.slice(-100).reverse()})
   } catch(error){errorResponse(res,error)}

@@ -246,9 +246,10 @@ function handleSession(req, res) {
         const source = (0, trusted_access_1.hasTrustedDashboardAccess)(req, '/dashboard/api/auth/session');
         const device = (0, mobile_auth_1.mobileSession)(req);
         const access = !!(local || source || device || validateToken((0, mobile_transport_1.dashboardRequestToken)(req)));
-        const admin = device ? hasMobileAdmin(device.session) : access && !!(local || source || validateAdminToken(req.headers['x-admin-token']));
+        const tools = !!device?.session.tools;
+        const admin = device ? tools || hasMobileAdmin(device.session) : access && !!(local || source || validateAdminToken(req.headers['x-admin-token']));
         const mode = device ? 'device' : local ? 'local' : source ? 'source' : access ? 'password' : 'anonymous';
-        json(res, { ok: true, access, admin, mode, ...((0, mobile_transport_1.isMobileRequest)(req) ? { secureEntry: true } : {}) });
+        json(res, { ok: true, access, admin, mode, ...(tools ? { tools: true } : {}), ...((0, mobile_transport_1.isMobileRequest)(req) ? { secureEntry: true } : {}) });
     }
     catch {
         json(res, { ok: false, message: '设备认证暂不可用' }, 503);

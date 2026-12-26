@@ -233,7 +233,6 @@ private fun Incident(model: BoardModel) {
     val data=model.incident ?: return
     val row=data.getJSONObject("item")
     val id=row.getString("id")
-    val context=LocalContext.current
     val enabled=model.online && !model.busy
     Panel(MaterialTheme.colorScheme.primaryContainer) {
         Text(row.getString("stateLabel"),fontWeight=FontWeight.Bold)
@@ -257,8 +256,8 @@ private fun Incident(model: BoardModel) {
         when(row.getString("destination")) {
             "resource" -> model.navigate(Page.Resources)
             "control" -> model.navigate(Page.Control)
-            "ai-model-api" -> openWeb(context,model,"ai-model-api")
-            else -> openWeb(context,model,"settings")
+            "ai-model-api" -> model.openTool(Tool.Models)
+            else -> model.openTool(Tool.Security)
         }
     },enabled=enabled){Text("前往对应设置")}
     data.rows("items").forEach { group ->

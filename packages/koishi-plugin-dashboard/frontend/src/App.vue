@@ -1,14 +1,15 @@
 <template>
   <main v-if="checking" class="session-check" role="status">正在验证访问权限…</main>
+  <main v-else-if="!loggedIn && embedded" class="session-check" role="alert">连接已中断，请返回应用重新打开工具。</main>
   <LoginPage v-else-if="!loggedIn" :notice="loginNotice" :allow-source="paused || probeFailed" @logged-in="onLoggedIn" @source-login="resumeSource" />
-  <div v-else class="dashboard-shell" :class="{ 'rail-collapsed': !sidebarExpanded }">
-    <Sidebar :tabs="tabs" :active-tab="activeTab" :expanded="sidebarExpanded" :mobile="mobile"
+  <div v-else class="dashboard-shell" :class="{ 'rail-collapsed': !sidebarExpanded, 'embedded-tool': embedded }">
+    <Sidebar v-if="!embedded" :tabs="tabs" :active-tab="activeTab" :expanded="sidebarExpanded" :mobile="mobile"
       :suppress-logout="isElectronDeployer" :current-theme-label="currentThemeLabel"
       @toggle="setSidebar(!sidebarExpanded)" @switch-tab="doSwitchTab" @open-theme="themePickerOpen = true" @logout="logout()" />
     <button v-if="mobile && sidebarExpanded" class="sidebar-scrim" type="button" aria-label="关闭导航" @click="setSidebar(false)"></button>
-    <main class="app" :inert="mobile && sidebarExpanded || undefined">
-      <header class="app-head">
-        <h1 class="active-view-label" ref="pageTitle" tabindex="-1">{{ activeTabLabel }}</h1>
+    <main class="app" :data-tool="embedded ? activeTab : undefined" :inert="mobile && sidebarExpanded || undefined">
+      <header v-if="!embedded || activeTab==='control'" class="app-head">
+        <h1 v-if="!embedded" class="active-view-label" ref="pageTitle" tabindex="-1">{{ activeTabLabel }}</h1>
         <ProtocolSwitcher v-if="activeTab === 'control'" @viewed="doSwitchTab('control', true)" @switched="doSwitchTab('control', true)" />
       </header>
       <KeepAlive><component :is="activeComponent" :key="activeTab" :locked="!deployGuideSkipped" @unlocked="skipDeployGuide" /></KeepAlive>
@@ -46,6 +47,7 @@ defineOptions({ name: 'DashboardApp' })
 
 // --- 主题、部署引导和导航 ---
 const isElectronDeployer = isElectronDeployerEnv()
+const embedded = ref(false)
 const defaultTheme = isElectronDeployer ? 'light' : 'clear-water'
 const theme = ref(applyTheme(defaultTheme))
 const currentThemeLabel = computed(() => themes.find(item => item.id === theme.value)!.label)
@@ -212,6 +214,12 @@ async function probeSession() {
   if (!result.data?.access) {
     if (loggedIn.value || localStorage.getItem('dashboard_token')) logout(new CustomEvent('auth-expired', { detail: { reason: '请重新验证访问权限' } }))
     return
+  }
+  // 只采用服务端已核验的工具会话，首次定位不受浏览器部署引导和侧栏影响。
+  if (result.data.tools && result.data.mode === 'device') {
+    embedded.value = true
+    sidebarExpanded.value = false
+    deployGuideSkipped.value = true
   }
   const identity = result.data.mode === 'source' ? 'source' : localStorage.getItem('dashboard_token') || result.data.mode
   if (loggedIn.value && identity !== sessionIdentity) {

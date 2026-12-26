@@ -1,6 +1,10 @@
 package app.lian.mobile
 
 import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import java.util.concurrent.atomic.AtomicReference
 import android.app.Notification
 import android.app.NotificationManager
 import androidx.work.OneTimeWorkRequestBuilder
@@ -145,6 +149,63 @@ class DeviceFlowTest {
         fields[1].performTextInput(fixture.getString("code"))
         click("检查服务器身份")
         confirmPin()
+    }
+
+    // --- 工具集成 --- //
+
+    /** 在当前 Activity 内寻找已渲染的工具，不能用外部浏览器代替。 */
+    private fun panel(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) panel(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /** 等待真实面板挂载，只允许脚本传回布尔值。 */
+    private fun checkPanel(expression: String, section: String) {
+        val result = AtomicReference<String>()
+        repeat(80) {
+            ui.runOnUiThread {
+                panel(ui.activity.window.decorView)?.evaluateJavascript("Boolean($expression)") { result.set(it) }
+            }
+            Thread.sleep(150)
+            if (result.get() == "true") return
+        }
+        fail("工具未完成加载或提交 $section")
+    }
+
+    /** 每个入口直达相应栏目，验证隔离服务器的写入并原路返回。 */
+    @Test fun embeddedTools() {
+        checkHome()
+        val model = settled()
+        for (tool in Tool.entries) {
+            ui.runOnIdle { model.openTool(tool) }
+            ui.waitForIdle()
+            assertEquals(Page.Tools,model.page)
+            ui.runOnUiThread { assertNotNull(panel(ui.activity.window.decorView)) }
+            val selector = if (tool == Tool.Workspace) ".workspace textarea" else "main[data-tool='${tool.section}']"
+            checkPanel("document.querySelector(\"$selector\")",tool.section)
+            if (tool == Tool.Security) {
+                ui.runOnUiThread {
+                    panel(ui.activity.window.decorView)!!.evaluateJavascript("""
+                        fetch('/dashboard/api/mobile/policy',{method:'PUT',body:JSON.stringify({maxDevices:7})})
+                          .then(r=>r.json()).then(r=>window.saved=r.ok)
+                    """.trimIndent(),null)
+                }
+                checkPanel("window.saved","settings-save")
+            }
+            if (tool == Tool.Account) {
+                ui.runOnUiThread {
+                    panel(ui.activity.window.decorView)!!.evaluateJavascript("""
+                        const frame=document.createElement('iframe')
+                        frame.src='/dashboard/sl-desktop/'
+                        document.body.appendChild(frame)
+                    """.trimIndent(),null)
+                }
+                checkPanel("window.desktopOK","desktop")
+            }
+            ui.runOnIdle { model.back() }
+            checkHome()
+        }
     }
 
     /** 重启后经原设备签名登录，检查五个栏目、直接访问及跨页返回。 */

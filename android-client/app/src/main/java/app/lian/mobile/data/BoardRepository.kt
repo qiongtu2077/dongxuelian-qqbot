@@ -121,6 +121,9 @@ class BoardRepository(private val context: Context) {
     /** 所有远程操作经同一个签名登录客户端，离线没有可用会话。 */
     private fun api(): DeviceClient = current ?: throw ClientFailure("请重新连接服务器")
 
+    /** 每次打开工具都绑定当前已验证的设备和服务器。 */
+    internal fun tools() = api().tools()
+
     /** 进程与协议选择分开读取，进程存在不能证明账号在线。 */
     fun refresh(): BotStatus {
         val service = api()

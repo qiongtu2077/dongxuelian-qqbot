@@ -145,10 +145,11 @@ function makeLogger() {
 
 async function testTriggerAndAllowlist(tmpRoot) {
   section('trigger and allowlist')
+  check('jm + 5 digits', jmExtract.parseJmTrigger('jm12345') === '12345')
   check('jm + 6 digits', jmExtract.parseJmTrigger('jm123456') === '123456')
   check('JM + 7 digits', jmExtract.parseJmTrigger('JM7654321') === '7654321')
   check('outer whitespace tolerated', jmExtract.parseJmTrigger('  jm1234567 \n') === '1234567')
-  for (const bad of ['jm', 'jm12345', 'jm12345678', 'jm 123456', 'JM  123456', 'jm\t123456', 'jm-123456', 'jm:123456', 'jm_123456', 'jm.123456', 'jm+123456', 'ｊｍ123456', 'jm123456 extra', 'hello jm123456', 'jm123456abc', 'jm123456\n再问一下', 'xjm123456', 'jm１２３４５６', '']) {
+  for (const bad of ['jm', 'jm1234', 'jm12345678', 'jm 123456', 'JM  123456', 'jm\t123456', 'jm-123456', 'jm:123456', 'jm_123456', 'jm.123456', 'jm+123456', 'ｊｍ123456', 'jm123456 extra', 'hello jm123456', 'jm123456abc', 'jm123456\n再问一下', 'xjm123456', 'jm１２３４５６', '']) {
     check(`not a trigger: ${JSON.stringify(bad)}`, jmExtract.parseJmTrigger(bad) === '')
   }
   check('private session accepted', jmExtract.isJmPrivateSession({ isDirect: true, channelId: 'private:1' }) && jmExtract.isJmPrivateSession({ channelId: 'private:1' }))
@@ -405,9 +406,9 @@ async function testExtract(tmpRoot) {
 async function testHandler(tmpRoot) {
   section('private chat handler')
   const album = { id: '1495881', name: '章节', series_id: '477089', series: [{ id: '477089', sort: '1' }, { id: '1495881', sort: '140' }] }
-  const chapters = { 1495881: ['00001.webp', '00002.webp', '00003.webp'] }
+  const chapters = { 12345: ['00001.webp'], 1495881: ['00001.webp', '00002.webp', '00003.webp'] }
   const image = await sharp({ create: { width: 16, height: 24, channels: 3, background: '#445566' } }).webp().toBuffer()
-  const api = createFakeApi({ albums: { 1495881: album }, chapters, imageBytes: image })
+  const api = createFakeApi({ albums: { 12345: { id: '12345', name: '单章' }, 1495881: album }, chapters, imageBytes: image })
   const deps = { client: apiClient.createJmClient({ fetchImpl: api.fetchImpl, apiDomains: ['a.test'], imageDomains: ['img.test'], sleep: async () => {} }), limits: { concurrency: 2 } }
   const logger = makeLogger()
   const ctx = { logger: () => logger }
@@ -482,8 +483,9 @@ async function testHandler(tmpRoot) {
   const corruptOutcome = await jmExtract.handleJmExtractInput(ctx, corrupt, () => { nextCalls += 1; return 'passed' }, deps)
   check('corrupt allowlist passes through untouched', corruptOutcome === 'passed' && nextCalls === 1 && corrupt.sent.length === 0 && logger.logs.some(entry => entry.level === 'warn' && /allowlist unreadable/.test(entry.text)))
   fs.writeFileSync(allowlist.getJmAllowlistFile(), JSON.stringify({ version: 1, accounts: ['10001', '20002'] }))
-  const listed = makeSession({ userId: '20002', channelId: 'private:20002', content: 'jm1495881' })
-  check('second listed account may trigger', await jmExtract.handleJmExtractInput(ctx, listed, () => 'passed', deps) === undefined && listed.sent.length === 2)
+  const listed = makeSession({ userId: '20002', channelId: 'private:20002', content: 'jm12345' })
+  check('second listed account may trigger a 5-digit extraction', await jmExtract.handleJmExtractInput(ctx, listed, () => 'passed', deps) === undefined
+    && listed.sent.length === 2 && listed.sent[1]?.attrs?.title === 'JM12345.pdf')
 
   const notFound = makeSession({ content: 'jm999999' })
   await jmExtract.handleJmExtractInput(ctx, notFound, () => 'passed', { ...deps, client: apiClient.createJmClient({ fetchImpl: createFakeApi({}).fetchImpl, apiDomains: ['a.test'], sleep: async () => {} }) })
@@ -513,10 +515,12 @@ async function testHandler(tmpRoot) {
   check('job slot released after completion', first.sent.length === 2)
 
   const workdir = process.env.JM_WORKDIR
+  fs.mkdirSync(path.join(workdir, '1700000000000-12345'), { recursive: true })
   fs.mkdirSync(path.join(workdir, '1700000000000-123456'), { recursive: true })
   fs.writeFileSync(path.join(workdir, '1700000000000-123456', 'JM123456.pdf'), 'stale')
   fs.writeFileSync(path.join(workdir, 'keep.txt'), 'keep')
   await jmExtract.cleanupJmWorkspace(logger)
+  check('startup cleanup removes 5-digit job directories', !fs.existsSync(path.join(workdir, '1700000000000-12345')))
   check('startup cleanup removes only stale job directories', !fs.existsSync(path.join(workdir, '1700000000000-123456')) && fs.existsSync(path.join(workdir, 'keep.txt')))
 }
 

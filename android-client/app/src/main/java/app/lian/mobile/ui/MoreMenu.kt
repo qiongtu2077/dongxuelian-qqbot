@@ -17,7 +17,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -38,26 +37,7 @@ fun copyText(context:Context, text:String) {
     Toast.makeText(context,"已复制脱敏信息",Toast.LENGTH_SHORT).show()
 }
 
-/** 网页只获得固定栏目键。浏览器自行鉴权，不传入设备会话或管理员密码。 */
-fun openWeb(context:Context,model:BoardModel,tab:String) {
-    if (!model.online) return
-    val origin=model.profile?.connection?.target?.origin ?: return
-    val url=Uri.parse("$origin/dashboard/#section=$tab")
-    try { context.startActivity(Intent(Intent.ACTION_VIEW,url)) }
-    catch (_: android.content.ActivityNotFoundException) { Toast.makeText(context,"请先安装浏览器",Toast.LENGTH_SHORT).show() }
-}
-
-// --- 原生入口和独立网页 --- //
-
-/** 网页共用一条说明，离线时明确禁用跳转。 */
-@Composable
-private fun WebRow(model:BoardModel,title:String,section:String) {
-    val context=LocalContext.current
-    TextButton({ openWeb(context,model,section) }, Modifier.fillMaxWidth(), enabled = model.online) {
-        Text(title, Modifier.weight(1f))
-        Text("↗")
-    }
-}
+// --- 应用设置与控制台工具 --- //
 
 /** 优先展示手机设置，机器人操作统一放在控制页。 */
 @Composable
@@ -69,18 +49,17 @@ fun MoreMenu(model:BoardModel) {
     Heading("连接与安全")
     MenuRow(Icons.Outlined.Lock,"服务器连接","修改地址与解除绑定") {model.navigate(Page.Server)}
     MenuRow(Icons.Outlined.Person,"授权设备","管理已配对设备和查看记录") {model.navigate(Page.Devices)}
-    Heading("网页工具")
-    Hint(if(model.online) "在浏览器中单独登录。证书无法验证时请改用受信控制台。" else "连接服务器后可使用网页工具。")
-    Panel {
-        WebRow(model,"模型与接口","ai-model-api")
-        WebRow(model,"人格实验室","persona")
-        WebRow(model,"功能与指令","features")
-        WebRow(model,"黑白名单","whitelist")
-        HorizontalDivider()
-        WebRow(model,"工作台","agent")
-        WebRow(model,"莲莲图集","gallery")
-        WebRow(model,"部署管理","deploy")
-        WebRow(model,"安全设置","settings")
+    Heading("控制台工具")
+    if (!model.online) Hint("连接服务器后可使用控制台工具。")
+    Tool.entries.filter { it != Tool.Account }.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            pair.forEach { item ->
+                OutlinedButton({ model.openTool(item) }, enabled=model.online && !model.busy,
+                    modifier=Modifier.weight(1f).heightIn(min=54.dp),shape=RoundedCornerShape(16.dp)) {
+                    Text(item.label)
+                }
+            }
+        }
     }
 }
 
@@ -154,4 +133,6 @@ fun Licenses() {
     ReleaseLink("AndroidX、Compose、WorkManager · Apache 2.0","https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt")
     ReleaseLink("ZXing · Apache 2.0","https://github.com/zxing/zxing/blob/master/LICENSE")
     ReleaseLink("ZXing Android Embedded · Apache 2.0","https://github.com/journeyapps/zxing-android-embedded/blob/master/COPYING")
+    ReleaseLink("OkHttp · Apache 2.0","https://github.com/square/okhttp/blob/master/LICENSE.txt")
+    ReleaseLink("Okio · Apache 2.0","https://github.com/square/okio/blob/master/LICENSE.txt")
 }

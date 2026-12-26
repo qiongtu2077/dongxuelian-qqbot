@@ -455,8 +455,14 @@ function FilesPage({ roots }: { roots: string[] }) {
       setMessage(result.message || result.data?.message || '上传失败')
     }
   }
+  /** 手机由系统选择位置并直接写入文件流，避免大文件在内存中复制多次。 */
   async function downloadFile(file: AgentWorkspaceFilePreview) {
     try {
+      const panel = (window as Window & { LianPanel?: { download(name: string, path: string): void } }).LianPanel
+      if (panel) {
+        panel.download(file.name || 'download', file.path)
+        return
+      }
       const blob = await api.fileDownload(file.path)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')

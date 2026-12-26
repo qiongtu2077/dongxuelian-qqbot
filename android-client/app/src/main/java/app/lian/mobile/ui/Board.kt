@@ -41,7 +41,9 @@ fun Board(model: BoardModel) {
         if (page != Page.Welcome) Header(model, canBack && (!tab || model.nestedLogs))
         if (page == Page.Logs) LogSections(model)
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        key(page) {
+        if (page == Page.Tools && model.online) {
+            ToolScreen(model, Modifier.weight(1f).fillMaxWidth())
+        } else key(page) {
             val scroll = if (page == Page.Logs) logsScroll else rememberScrollState()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -58,6 +60,7 @@ fun Board(model: BoardModel) {
                     }
                 }
                 when (page) {
+                    Page.Tools -> Unit // 已断线，保留上方重新连接入口。
                     Page.Welcome -> Welcome(model)
                     Page.Paste, Page.Manual, Page.Address -> PairForm(model)
                     Page.Verify -> ConfirmServer(model)
@@ -94,7 +97,7 @@ private fun Header(model: BoardModel, showBack: Boolean) {
         verticalAlignment = Alignment.CenterVertically) {
         if (showBack) IconButton(onClick = model::back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
         Column(Modifier.weight(1f)) {
-            Text(model.page.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (model.page == Page.Tools) model.tool.label else model.page.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (model.page == Page.Home) {
                 val connection = if (model.online) "已连接" else if (model.busy) "连接中" else "离线"
                 val name = model.profile?.connection?.target?.name

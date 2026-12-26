@@ -13,6 +13,8 @@ const { json, collectBody, isLoopbackAddress } = require('../utils');
 // --- 管理与登录的来源边界 --- //
 // 仅可通过受信入口管理配对信息，签发和取消还需要管理员复核。
 function trustedPairing(req, res) {
+    if ((0, mobile_auth_1.mobileSession)(req)?.session.tools)
+        return true;
     if ((0, mobile_transport_1.isMobileRequest)(req) || (!(0, trusted_access_1.isSshRequest)(req) && !isLoopbackAddress((0, mobile_auth_1.mobileSource)(req)))) {
         json(res, { ok: false, message: '请通过服务器本机或受信 SSH 通道管理配对码。', code: 'TRUSTED_PAIRING_REQUIRED' }, 403);
         return false;
@@ -88,7 +90,8 @@ function publicOperation(req, res, path) {
                     path.endsWith('/challenge') ? (0, mobile_auth_1.deviceChallenge)(body) : (0, mobile_auth_1.authenticateDevice)(body, source);
             if ('token' in result) {
                 (0, mobile_auth_1.recordMobileLogin)(path.endsWith('/pair') ? 'pairing.success' : 'login.success', source, true, result.deviceId);
-                res.setHeader?.('Set-Cookie', `lian_device=${result.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400`);
+                if (!result.tools)
+                    res.setHeader?.('Set-Cookie', `lian_device=${result.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400`);
             }
             json(res, { ok: true, ...result });
         }
@@ -111,8 +114,9 @@ function deviceList(req, res) {
     res.setHeader?.('Cache-Control', 'no-store');
     try {
         const data = (0, mobile_state_1.readMobileRegistry)();
-        const current = (0, mobile_auth_1.mobileSession)(req)?.device.id;
-        json(res, { ok: true, maxDevices: data.maxDevices, canPair: !(0, mobile_transport_1.isMobileRequest)(req) && ((0, trusted_access_1.isSshRequest)(req) || isLoopbackAddress((0, mobile_auth_1.mobileSource)(req))),
+        const deviceSession = (0, mobile_auth_1.mobileSession)(req);
+        const current = deviceSession?.device.id;
+        json(res, { ok: true, maxDevices: data.maxDevices, canPair: !!deviceSession?.session.tools || (!(0, mobile_transport_1.isMobileRequest)(req) && ((0, trusted_access_1.isSshRequest)(req) || isLoopbackAddress((0, mobile_auth_1.mobileSource)(req)))),
             devices: data.devices.map(({ key, legacy, ...device }) => ({ ...device, current: device.id === current })),
             audits: data.audits.slice(-100).reverse() });
     }

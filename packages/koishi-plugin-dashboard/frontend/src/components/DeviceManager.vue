@@ -16,7 +16,7 @@
       <details v-if="data.canPair" class="pairing-section" @toggle="togglePairing">
         <summary>添加设备与待用配对码</summary>
         <a href="/dashboard/qrcodegen-license.txt" target="_blank" rel="noreferrer">本地二维码编码组件许可</a>
-        <p>仅本机或 SSH 可信入口可生成。手机三种绑定方式均须核对完整指纹，切勿使用陌生人转发的二维码。</p>
+        <p>可在服务器本机、受信 SSH 入口或已配对的手机上生成。请核对完整指纹，切勿使用陌生人转发的二维码。</p>
         <p>连接前须在独立控制台启用 <code>DASHBOARD_HTTPS_ENABLED=1</code>，默认端口 443（可用 <code>DASHBOARD_HTTPS_PORT</code> 更改）。仅开放这个加密端口，生成配对码不会自动修改服务器防火墙。</p>
         <p v-if="pairingError" class="msg err">{{ pairingError }}</p>
         <form @submit.prevent="generate" class="pairing-form">

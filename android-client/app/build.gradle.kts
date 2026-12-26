@@ -29,8 +29,8 @@ android {
         minSdk = 28
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = providers.gradleProperty("lian.versionCode").getOrElse("22").toInt()
-        versionName = providers.gradleProperty("lian.versionName").getOrElse("2.0.2")
+        versionCode = providers.gradleProperty("lian.versionCode").getOrElse("23").toInt()
+        versionName = providers.gradleProperty("lian.versionName").getOrElse("2.0.3")
         manifestPlaceholders["displayName"] = providers.gradleProperty("lian.name").getOrElse("莲莲控制台")
         manifestPlaceholders["iconName"] = providers.gradleProperty("lian.icon").getOrElse("@drawable/lianlian")
         val links = mapOf(
@@ -72,6 +72,7 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core:1.7.8")

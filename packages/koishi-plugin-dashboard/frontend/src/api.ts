@@ -169,6 +169,7 @@ export interface DashboardSession {
   admin: boolean
   mode: 'source' | 'local' | 'password' | 'anonymous' | 'device'
   secureEntry?: boolean
+  tools?: boolean
 }
 
 /** 自检只读取权限，退出抑制通过当前标签页的请求头生效。 */

@@ -27,7 +27,7 @@ const screens = ['start','home','control','resources','offline']
 
 // 限制目标为操作者指定的本机安卓模拟器，不选择首个连接设备。
 async function adb(...args) {
-  const result = await run(bridge, ['-s',serial,...args], {windowsHide:true,timeout:90000,maxBuffer:1048576})
+  const result = await run(bridge, ['-s',serial,...args], {windowsHide:true,timeout:args.includes('app.lian.mobile.DeviceFlowTest#embeddedTools')?180000:90000,maxBuffer:1048576})
   return result.stdout.trim()
 }
 
@@ -100,12 +100,32 @@ async function localServer(root) {
   const {createMobileListener} = require('../../packages/koishi-plugin-dashboard/lib/mobile-listener')
   const {dispatch} = require('../../packages/koishi-plugin-dashboard/lib/router')
   const {rejectCrossSiteRequest} = require('../../packages/koishi-plugin-dashboard/lib/auth')
+  const {mobileSession} = require('../../packages/koishi-plugin-dashboard/lib/mobile-auth')
+  const {WebSocketServer} = require('ws')
   await seedTraces(data)
   const requests = []
   const faults = {losePairResponse:false, expireSession:false, alternateInstance:false, requireNewClient:false, missingStatus:false}
   const server = createMobileListener(async (req,res)=>{
     const url = new URL(req.url,'https://127.0.0.1')
     requests.push(url.pathname)
+    // 仅模拟扫码桌面的二进制回显，不访问真实 QQ、VNC 或服务端协议。
+    if (url.pathname==='/dashboard/sl-desktop/') {
+      res.writeHead(200,{'Content-Type':'text/html'})
+      return res.end(`<!doctype html><html><body><script>
+        const socket = new WebSocket('wss://'+location.host+'/dashboard/sl-desktop/socket?ticket='+'a'.repeat(64))
+        socket.binaryType='arraybuffer'
+        socket.onopen=()=>socket.send(new Uint8Array([0,128,255]))
+        socket.onmessage=event=>{parent.desktopOK=String(new Uint8Array(event.data))==='0,128,255';socket.close()}
+      </script></body></html>`)
+    }
+    // 用正式构建的两个前端验证工具页面，所有写入仍只落到本次隔离实例。
+    const asset=/^\/(dashboard|agent)\/(assets\/[\w.-]+\.(js|css))?$/.exec(url.pathname)
+    if(asset) {
+      const dist=asset[1]==='agent'?'agent-console/dist':'koishi-plugin-dashboard/frontend/dist'
+      const type=asset[3]==='js'?'application/javascript':asset[3]==='css'?'text/css':'text/html'
+      res.writeHead(200,{'Content-Type':type+'; charset=utf-8'})
+      return res.end(fs.readFileSync(join(__dirname,'../../packages',dist,asset[2]||'index.html')))
+    }
     if ((faults.alternateInstance || faults.requireNewClient) && url.pathname.endsWith('/mobile/info')) {
       const info=require('../../packages/koishi-plugin-dashboard/lib/mobile-identity').publicMobileIdentity()
       if (faults.requireNewClient) info.minClientProtocol = 2
@@ -140,6 +160,11 @@ async function localServer(root) {
       await wait(1200)
     }
     if (!rejectCrossSiteRequest(req,res) && !dispatch(req,res,url.pathname,url)) {res.writeHead(404);res.end('{}')}
+  })
+  const desktop = new WebSocketServer({noServer:true})
+  server.on('upgrade',(req,socket,head)=>{
+    if (!mobileSession(req)?.session.tools || req.url!=='/dashboard/sl-desktop/socket?ticket='+'a'.repeat(64)) return socket.destroy()
+    desktop.handleUpgrade(req,socket,head,client=>client.on('message',bytes=>client.send(bytes)))
   })
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -206,6 +231,9 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   faults.requireNewClient = false
   await scenario('bind')
   assert.equal(requests.filter(path=>path.endsWith('/pair')).length,1)
+  await scenario('embeddedTools')
+  assert.equal(state.readMobileRegistry().maxDevices,7,'内置工具未写入隔离策略')
+  assert(!requests.some(path=>path.endsWith('/login')||path.endsWith('/admin/verify')),'工具不应请求网页口令')
   faults.missingStatus = true
   await scenario('serverUpgrade')
   faults.missingStatus = false

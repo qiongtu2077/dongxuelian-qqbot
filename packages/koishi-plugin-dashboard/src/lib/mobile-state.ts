@@ -8,7 +8,7 @@ const file=join(MOBILE_ROOT,'registry.json')
 const lock=join(MOBILE_ROOT,'registry.lock')
 export interface MobileDevice {id:string;key:string;name:string;boundAt:number;lastSeen:number;source:string;version:string;revokedAt?:number;legacy?:string}
 export interface Pairing {id:string;hash:string;createdAt:number;expiresAt:number;deviceId?:string;keyHash?:string;cancelled?:boolean;legacy?:string}
-export interface MobileSession {hash:string;deviceId:string;expiresAt:number;adminUntil:number;adminStamp?:string}
+export interface MobileSession {hash:string;deviceId:string;expiresAt:number;adminUntil:number;adminStamp?:string;tools?:true}
 export interface LoginAudit {at:number;source:string;event:string;deviceId?:string;actorId?:string;ok:boolean}
 export interface Failure {first:number;count:number;until:number}
 export const controlActions = ['start','stop','restart','maintenance','rate','private','group','protocol','protocolRestart','connect'] as const
@@ -57,6 +57,7 @@ function checkRegistry(data: MobileRegistry): void {
     if (!session || !identities.has(session.deviceId) || !digestPattern.test(session.hash) || sessions.has(session.hash) ||
         !Number.isSafeInteger(session.expiresAt) || !Number.isSafeInteger(session.adminUntil) ||
         session.adminUntil < 0 || session.adminUntil > session.expiresAt ||
+        (session.tools !== undefined && session.tools !== true) ||
         (session.adminStamp !== undefined && !digestPattern.test(session.adminStamp))) throw new Error('设备会话记录无效')
     sessions.add(session.hash)
   }

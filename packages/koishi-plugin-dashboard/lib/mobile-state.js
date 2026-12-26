@@ -50,6 +50,7 @@ function checkRegistry(data) {
         if (!session || !identities.has(session.deviceId) || !digestPattern.test(session.hash) || sessions.has(session.hash) ||
             !Number.isSafeInteger(session.expiresAt) || !Number.isSafeInteger(session.adminUntil) ||
             session.adminUntil < 0 || session.adminUntil > session.expiresAt ||
+            (session.tools !== undefined && session.tools !== true) ||
             (session.adminStamp !== undefined && !digestPattern.test(session.adminStamp)))
             throw new Error('设备会话记录无效');
         sessions.add(session.hash);

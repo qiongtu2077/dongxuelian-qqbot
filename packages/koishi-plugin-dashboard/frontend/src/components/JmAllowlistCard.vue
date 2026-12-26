@@ -1,7 +1,7 @@
 <template>
   <div class="card jm-allowlist">
     <h2>私聊提取JM</h2>
-    <p class="jm-allowlist-note">仅下方列表中的 QQ 号可在私聊里发送 jm 加 6~7 位编号来提取 PDF，不在列表中的账号不会触发。使用前需先开启「全局私聊开关」。</p>
+    <p class="jm-allowlist-note">仅下方列表中的 QQ 号可在私聊里发送 jm 加 5~7 位编号来提取 PDF，不在列表中的账号不会触发。使用前需先开启「全局私聊开关」。</p>
     <form class="jm-allowlist-editor" @submit.prevent="addAccount()">
       <label for="jm-allowlist-account">QQ 号</label>
       <input id="jm-allowlist-account" v-model.trim="account" inputmode="numeric" maxlength="12" placeholder="输入允许提取的 QQ 号" :disabled="loading || saving || loadFailed" />

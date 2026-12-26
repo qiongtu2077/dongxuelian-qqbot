@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 
 enum class Page(val label: String) {
     Welcome("莲莲控制台"), Paste("粘贴配对信息"), Manual("手动配对"), Verify("核对证书指纹"),
-    Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"),
+    Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"), Tools("控制台工具"),
     About("关于与更新"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
     Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件")
 }
@@ -39,6 +39,18 @@ val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.
 class BoardModel(application: Application) : AndroidViewModel(application) {
     val updates = Updates(application, viewModelScope)
     private val repo = BoardRepository(application)
+    var tool by mutableStateOf(Tool.Models)
+        private set
+
+    /** 只从固定目录打开工具，保留返回页。 */
+    fun openTool(item: Tool) {
+        if (!online || busy || prompt != null) return
+        tool = item
+        navigate(Page.Tools)
+    }
+
+    /** 离线时不创建工具连接。 */
+    internal fun toolSession() = repo.tools()
     private val prefs = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private data class Destination(val page: Page, val query: Query)
     private val stack = mutableListOf<Destination>()

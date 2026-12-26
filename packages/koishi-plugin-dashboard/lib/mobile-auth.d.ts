@@ -56,6 +56,14 @@ export declare function manualPairingInfo(input: Record<string, unknown>): {
     expiresAt: number;
 };
 export declare function pairDevice(input: Record<string, unknown>, source: string, purpose?: 'pair' | 'migrate'): {
+    tools: true;
+    token: string;
+    expiresAt: number;
+    deviceId: string;
+    instanceId: string;
+    protocol: number;
+} | {
+    tools?: undefined;
     token: string;
     expiresAt: number;
     deviceId: string;
@@ -78,6 +86,14 @@ export declare function deviceChallenge(input: Record<string, unknown>): {
     expiresAt: number;
 };
 export declare function authenticateDevice(input: Record<string, unknown>, source: string): {
+    tools: true;
+    token: string;
+    expiresAt: number;
+    deviceId: string;
+    instanceId: string;
+    protocol: number;
+} | {
+    tools?: undefined;
     token: string;
     expiresAt: number;
     deviceId: string;
