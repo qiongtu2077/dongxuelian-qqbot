@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="card" v-if="!location.incident && !location.metric && data?.today">
-      <div class="log-heading"><h2>今日消息</h2><small>{{ data.timeZone }} · 按接收时间统计</small></div>
+      <div class="log-heading"><h2><PanelIcon name="chart" tone="blue" />今日消息</h2><small>{{ data.timeZone }} · 按接收时间统计</small></div>
       <div class="log-metrics">
         <button type="button" v-for="metric in metrics" :key="metric.id" @click="open({view:'list',metric:metric.id})">
           <span>{{ metric.label }}</span><strong>{{ metric.value }}</strong>
@@ -14,7 +14,7 @@
     </div>
     <div class="card">
       <div class="log-heading">
-        <h2>{{ title }}</h2>
+        <h2><PanelIcon name="chat" tone="blue" />{{ title }}</h2>
         <div class="log-actions">
           <template v-if="data?.config">
             <label class="log-check"><input type="checkbox" :checked="data.config.enabled" :disabled="saving" @change="changeConfig('enabled',$event)" />消息追踪</label>
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, inject, reactive, ref } from 'vue'
 import { fetchLogCenter, isAdminRequired, saveTraceConfig } from '../api'
 import { messageFromData } from '../types'

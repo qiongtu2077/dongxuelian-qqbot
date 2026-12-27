@@ -1,6 +1,6 @@
 <template>
   <section class="card devices" aria-label="设备与连接">
-    <div class="heading"><h2>设备与连接</h2><button class="btn btn-sm" @click="load" :disabled="busy">刷新设备</button></div>
+    <div class="heading"><h2><PanelIcon name="phone" tone="teal" />设备与连接</h2><button class="btn btn-sm" @click="load" :disabled="busy">刷新设备</button></div>
     <p>手机使用独立密钥登录，不需要服务器管理账号。撤销立即停止访问，已知悉的异常在设备间同步。</p>
     <div v-if="denied" class="msg"><button class="btn" @click="authorize">验证管理员以管理设备</button></div>
     <div v-else-if="error" class="msg err" role="alert">{{ error }}</div>
@@ -42,6 +42,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { inject, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { fetchMobile, issueMobilePairing, cancelMobilePairing, revokeMobile, unbindMobile, setMobileLimit, isAdminRequired, clearDashboardSession } from '../api'
 import { asRecord, messageFromData } from '../types'

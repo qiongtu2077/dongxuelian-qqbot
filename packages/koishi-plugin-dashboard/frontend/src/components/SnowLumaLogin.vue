@@ -1,6 +1,6 @@
 <template>
   <div class="card sl-login">
-    <div class="sl-heading"><h2>SnowLuma 登录</h2><button class="btn btn-sm btn-ghost" :disabled="busy || protocolBusy || selectedProtocol !== 'sl'" @click="loadLogin">刷新登录状态</button></div>
+    <div class="sl-heading"><h2><PanelIcon name="key" tone="pink" />SnowLuma 登录</h2><button class="btn btn-sm btn-ghost" :disabled="busy || protocolBusy || selectedProtocol !== 'sl'" @click="loadLogin">刷新登录状态</button></div>
     <p v-if="selectedProtocol !== 'sl'" class="hint">当前仅查看 SnowLuma；请在顶部点击“启动 / 重启”后再登录。</p>
     <p v-else class="hint">请依次确认协议、登录 QQ、完成机器人连接。</p>
     <div v-if="message" class="msg" :class="failure ? 'err' : 'ok'" role="status">{{ message }}</div>
@@ -31,6 +31,7 @@
 </template>
 
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { inject, onMounted, onUnmounted, onActivated, onDeactivated, ref, watch } from 'vue'
 import { fetchSlLogin, acceptSlConsent, connectSl, openSlDesktop } from '../api'
 import type { ApiResult, ShowAdminDialog } from '../types'

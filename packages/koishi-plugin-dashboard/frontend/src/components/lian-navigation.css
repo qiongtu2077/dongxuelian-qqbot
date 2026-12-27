@@ -1,0 +1,108 @@
+/* 展开和收起时保留同样的正文宽度。 */
+[data-theme=lianlian] .dashboard-shell {
+  --dashboard-sidebar-width:calc(var(--nav-size) + var(--frame-gap));
+  --dashboard-rail-width:calc(76px + var(--frame-gap));
+}
+[data-theme=lianlian] .dashboard-shell:not(.embedded-tool) .app {
+  padding:var(--frame-gap) var(--frame-gap) 36px;
+}
+[data-theme=lianlian] .dashboard-sidebar {
+  inset:var(--frame-gap) auto var(--frame-gap) var(--frame-gap);
+  width:var(--nav-size); --nav-padding:12px;
+}
+[data-theme=lianlian] .dashboard-sidebar .sidebar-head {
+  min-height:86px; padding:15px 15px 15px 17px; gap:9px;
+}
+[data-theme=lianlian] .dashboard-sidebar .brand-mark {
+  width:44px; height:44px; padding:4px;
+  filter:drop-shadow(0 4px 5px #7f65e233);
+}
+[data-theme=lianlian] .dashboard-sidebar .sidebar-brand strong { color:#332965; }
+[data-theme=lianlian] .dashboard-sidebar .sidebar-brand span { color:#726a99; }
+[data-theme=lianlian] .dashboard-sidebar .sidebar-toggle {
+  background:white; color:#614bcc; border:1px solid #e0dcff; border-radius:11px;
+  box-shadow:0 3px 7px -2px #6257c023;
+}
+[data-theme=lianlian] .dashboard-sidebar .sidebar-toggle:hover { background:#eeeaff; border-color:#b4a9fc; }
+[data-theme=lianlian] .dashboard-sidebar .sidebar-nav { padding:2px var(--nav-padding) 9px; scrollbar-width:thin; }
+[data-theme=lianlian] .sidebar-nav .sidebar-item:is([data-tab="ai-model-api"],[data-tab=agent]) { margin-top:26px; }
+[data-theme=lianlian] .sidebar-nav .sidebar-item:is([data-tab="ai-model-api"],[data-tab=agent])::before {
+  content:""; position:absolute; inset:-17px 6px auto; height:8px; border:0;
+  background:url('./lian-divider.svg') center/10px 8px no-repeat,
+    linear-gradient(90deg,transparent,#d8d1fa 39%,transparent 48% 52%,#d8d1fa 61%,transparent) center/100% 1px no-repeat;
+  pointer-events:none;
+}
+[data-theme=lianlian] .dashboard-sidebar .sidebar-foot {
+  padding:12px var(--nav-padding) 8px; border-color:#dad5f9a6;
+}
+[data-theme=lianlian] .sidebar-foot .sidebar-action[aria-haspopup] {
+  background:linear-gradient(110deg,#f7f5ff,#e6e4ff 60%,#ffe4f2); border:1px solid #fff;
+  box-shadow:0 0 0 1px #d5ccf7,0 5px 13px -7px #7762ca55; color:#4e399c;
+  font-weight:650; margin-bottom:6px;
+}
+[data-theme=lianlian] .sidebar-foot .sidebar-action[aria-haspopup]:hover { border-color:#9b88ee; }
+[data-theme=lianlian] .sidebar-foot .sidebar-action[aria-haspopup] svg { display:none; }
+[data-theme=lianlian] .sidebar-foot .sidebar-action[aria-haspopup]::before,
+[data-theme=lianlian] .dashboard-sidebar .mobile-theme::before {
+  content:""; width:32px; height:32px; flex:none; border-radius:50%;
+  box-shadow:0 0 0 2px white,0 2px 6px #4938a844;
+  background:#d7d0ff url('/backgrounds/lian.webp') 56% 18%/250% auto;
+}
+[data-theme=lianlian] .dashboard-sidebar:not(.collapsed) .sidebar-action[aria-haspopup]::after {
+  content:""; width:7px; height:7px; margin:0 6px 0 auto; border:solid currentColor;
+  border-width:1.5px 1.5px 0 0; transform:rotate(45deg);
+}
+[data-theme=lianlian] .sidebar-foot .sidebar-action:not([aria-haspopup]) { --glyph:#946095; }
+[data-theme=lianlian] .sidebar-foot .sidebar-action:not([aria-haspopup]):hover { --glyph:#c53865; color:var(--glyph); }
+[data-theme=lianlian] .dashboard-sidebar.collapsed {
+  width:76px; --nav-padding:10px;
+}
+[data-theme=lianlian] .dashboard-sidebar.collapsed :is(.sidebar-head,.sidebar-item) { padding-inline:0; }
+[data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-item.active::after { display:none; }
+[data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-toggle {
+  width:42px; height:42px; color:white; background:var(--nav-glow); border:none; border-radius:14px;
+}
+@media(min-width:761px) and (max-width:1100px) {
+  [data-theme=lianlian] .dashboard-sidebar { --nav-padding:9px; }
+  [data-theme=lianlian] .dashboard-sidebar .sidebar-head { gap:6px; padding-inline:9px; }
+  [data-theme=lianlian] .dashboard-sidebar .brand-mark { width:32px; height:32px; padding:0; }
+}
+@media(max-height:820px) {
+  [data-theme=lianlian] .dashboard-sidebar .sidebar-head { min-height:66px; padding-block:8px; }
+  [data-theme=lianlian] .dashboard-sidebar .sidebar-foot { padding-block:8px 4px; }
+  [data-theme=lianlian] .sidebar-nav .sidebar-item:is([data-tab="ai-model-api"],[data-tab=agent]) { margin-top:16px; }
+  [data-theme=lianlian] .sidebar-nav .sidebar-item:is([data-tab="ai-model-api"],[data-tab=agent])::before { top:-12px; }
+}
+@media(max-width:760px) {
+  :root[data-theme=lianlian]:has(.dashboard-sidebar) { scroll-padding-top:82px; }
+  :root[data-theme=lianlian]:has(.dashboard-sidebar.mobile-open) { overflow:hidden; }
+  [data-theme=lianlian] .dashboard-sidebar .sidebar-head { min-height:70px; padding-block:10px; }
+  [data-theme=lianlian] .dashboard-sidebar .sidebar-nav { overscroll-behavior:contain; }
+  [data-theme=lianlian] .dashboard-shell:not(.embedded-tool) .app { padding-top:82px; }
+  [data-theme=lianlian] .dashboard-shell .sidebar-scrim {
+    inset:0; background:#26224855; backdrop-filter:blur(6px);
+  }
+  [data-theme=lianlian] .dashboard-sidebar.mobile-open {
+    width:min(286px,calc(100% - 64px)); background-color:#f6f5ff;
+  }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed {
+    inset:var(--frame-gap) var(--frame-gap) auto; width:auto; height:58px; max-width:none;
+    border-radius:18px; backdrop-filter:blur(20px);
+  }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-head { min-height:0; height:100%; padding:6px 8px; gap:8px; }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-toggle { order:-1; }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-brand { display:block; padding-left:4px; }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-brand strong { font-size:18px; }
+  [data-theme=lianlian] .dashboard-sidebar.collapsed .sidebar-brand span { display:none; }
+  [data-theme=lianlian] .dashboard-sidebar .mobile-theme {
+    display:flex; align-items:center; gap:7px; height:44px; padding-inline:6px; border:none;
+    font:600 14px/1.5 var(--font-ui); color:var(--accent); background:none; cursor:pointer;
+  }
+  [data-theme=lianlian] .dashboard-sidebar .mobile-theme svg { width:15px; }
+  [data-theme=lianlian] .app-head .page-cover { padding:20px 16px; min-height:112px; }
+  [data-theme=lianlian] .directory-page .directory-cover { padding-top:24px; }
+}
+@media(max-height:480px) and (max-width:760px) {
+  [data-theme=lianlian] .dashboard-sidebar.mobile-open { overflow:auto; }
+  [data-theme=lianlian] .dashboard-sidebar.mobile-open .sidebar-nav { flex:none; overflow:visible; }
+}

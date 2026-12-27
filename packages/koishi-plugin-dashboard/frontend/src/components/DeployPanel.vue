@@ -8,8 +8,8 @@
       <button class="btn" type="button" @click="$emit('unlocked')">跳过部署引导并进入控制台</button>
     </div>
 
-    <div class="card">
-      <h2>部署方式</h2>
+    <div class="card deploy-options">
+      <h2><PanelIcon name="rocket" />部署方式</h2>
       <div class="segmented">
         <button type="button" :class="{ active: mode === 'local' }" @click="mode = 'local'">Windows 本地部署</button>
         <button type="button" :class="{ active: mode === 'remote' }" @click="mode = 'remote'">远程 Linux 部署</button>
@@ -19,7 +19,7 @@
     <div v-if="mode === 'local'" class="card local-wizard-card">
       <div class="local-wizard-head">
         <div>
-          <h2>Windows 本地部署向导</h2>
+          <h2><PanelIcon name="monitor" tone="blue" />Windows 本地部署向导</h2>
           <div class="grp-desc">{{ localDeployDescription }}</div>
         </div>
         <button v-if="canRunWindowsLocalDeploy" class="btn" type="button" @click="runLocalWizard" :disabled="autoDeploying">{{ autoDeploying ? '环境配置中...' : '一键配置环境并启动' }}</button>
@@ -276,7 +276,7 @@
     </ConsoleDialog>
 
     <div v-if="mode === 'remote'" class="card">
-      <h2>远程 Linux 部署</h2>
+      <h2><PanelIcon name="server" />远程 Linux 部署</h2>
       <div class="grp-desc" style="margin-bottom:14px">先在当前 Dashboard 后端机器构建并冻结 30 分钟预览，再核对远端身份、版本、磁盘和发布锁。执行时只使用已确认的冻结发布物。</div>
       <div class="row"><label>服务器</label><input v-model="remote.server" placeholder="<YOUR_SERVER_USER>@<YOUR_SERVER_HOST>" /></div>
       <div class="row"><label>应用目录</label><input v-model="remote.appDir" placeholder="<YOUR_DATA_DIR>" /></div>
@@ -329,6 +329,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import ConsoleDialog from './ConsoleDialog.vue'
 import { getDongxuelianDeployerBridge, isElectronDeployerEnv } from '../electron-deployer'
@@ -541,7 +542,7 @@ interface RemoteDeployPreviewData {
 
 export default {
   name: 'DeployPanel',
-  components: { SelectBox, ConsoleDialog },
+  components: { PanelIcon, SelectBox, ConsoleDialog },
   props: { locked: { type: Boolean, default: false } },
   emits: ['unlocked'],
   setup() {

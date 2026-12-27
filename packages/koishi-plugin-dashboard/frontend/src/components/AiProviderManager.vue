@@ -1,6 +1,6 @@
 <template>
   <section class="card connections" aria-labelledby="connections-title">
-    <div class="section-head"><div><h3 id="connections-title">已导入的 API Key</h3><p>统一保存，文字、识图、语音识别和语音合成共用，无需重复导入。</p></div><button class="primary" :disabled="!!busyId" @click="openImport()">＋ 导入 API Key</button></div>
+    <div class="section-head"><div><h3 id="connections-title"><PanelIcon name="key" tone="pink" />已导入的 API Key</h3><p>统一保存，文字、识图、语音识别和语音合成共用，无需重复导入。</p></div><button class="primary" :disabled="!!busyId" @click="openImport()">＋ 导入 API Key</button></div>
     <div class="table-scroll"><table><thead><tr><th>供应商 / 名称</th><th>API Key</th><th>已配置能力 / 检测结果</th><th>模型</th><th>操作</th></tr></thead><tbody>
       <tr v-for="provider in connected" :key="provider.id">
         <td><strong>{{ provider.name }}</strong><small>{{ provider.note || (provider.custom ? '自定义供应商' : '内置供应商') }}</small></td>
@@ -51,6 +51,7 @@
 </template>
 
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { deleteAiProviderKey, detectAiModelCapabilities, discoverAiProviderModels, isAdminRequired, saveAiProviderKey } from '../api'
 import type { AiCapability, AiCapabilityConfigView, AiProviderCatalogItem } from '../services/ai-model-api-model'

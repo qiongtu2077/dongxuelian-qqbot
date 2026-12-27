@@ -17,7 +17,7 @@
       <section class="card resource-summary">
         <div class="resource-summary-layout">
           <div class="resource-summary-main">
-            <h2>资源总览</h2>
+            <h2><PanelIcon name="bars" />资源总览</h2>
             <div class="resource-kpis">
               <div class="resource-kpi">
                 <span>服务状态</span>
@@ -88,7 +88,7 @@
       </section>
 
       <section class="card resource-worker-card">
-        <h2>后台处理器</h2>
+        <h2><PanelIcon name="chip" tone="pink" />后台处理器</h2>
         <div v-if="workers.length" class="resource-list">
           <div v-for="worker in workers" :key="display(worker.name)" class="resource-row">
             <span class="status-dot" :class="workerDisplay(worker).level === 'danger' ? 'offline' : worker.alive ? 'active' : 'offline'"></span>
@@ -118,7 +118,7 @@
       </section>
 
       <section class="card resource-media-card">
-        <h2>媒体处理队列：{{ mediaSummary.label }}</h2>
+        <h2><PanelIcon name="picture" tone="pink" />媒体处理队列：{{ mediaSummary.label }}</h2>
         <div class="resource-subline">用于排队处理图片、文件和语音，避免高峰时占满资源。{{ mediaSummary.detail }}</div>
         <div v-for="queue in mediaQueues" :key="queue.kind" class="media-queue-box" :class="'media-risk-' + queue.display.level">
           <div class="media-queue-head"><b>{{ queue.display.name }}</b><span>{{ queue.display.label }}</span></div>
@@ -143,7 +143,7 @@
       </section>
 
       <section class="card resource-precompute-card">
-        <h2>日报预计算</h2>
+        <h2><PanelIcon name="clock" tone="orange" />日报预计算</h2>
         <input
           v-model="precomputeQuery"
           class="precompute-search"
@@ -167,7 +167,7 @@
       <section class="card memory-chart-card">
         <div class="memory-chart-head">
           <div>
-            <h2>内存走势</h2>
+            <h2><PanelIcon name="chart" tone="blue" />内存走势</h2>
             <div class="resource-subline">{{ memorySampleLabel }}</div>
           </div>
           <div class="memory-chart-controls">
@@ -223,7 +223,7 @@
       <section class="card resource-disk-card">
         <div class="resource-card-head compact-head">
           <div>
-            <h2>磁盘占用</h2>
+            <h2><PanelIcon name="disk" tone="orange" />磁盘占用</h2>
             <div class="resource-subline">关键目录按体积排序，数据缓存 {{ diskCacheLabel }}</div>
           </div>
         </div>
@@ -248,7 +248,7 @@
 
     <section class="card resource-task-card">
       <div class="resource-card-head">
-        <h2>任务记录</h2>
+        <h2><PanelIcon name="list" tone="teal" />任务记录</h2>
         <button class="btn btn-sm" :disabled="loadingTasks" @click="loadTasks">刷新记录</button>
       </div>
       <div class="resource-task-filters" role="group" aria-label="任务状态筛选">
@@ -340,7 +340,7 @@
 
     <section class="card">
       <div class="resource-card-head">
-        <h2>最近事件</h2>
+        <h2><PanelIcon name="file" />最近事件</h2>
         <button class="btn btn-sm" :disabled="loadingEvents" @click="loadEvents">刷新事件</button>
       </div>
       <p class="resource-task-hint">按发生时间排序，时间为北京时间。</p>
@@ -382,6 +382,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import ConsoleDialog from './ConsoleDialog.vue'
 import { computed, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import {
@@ -406,7 +407,7 @@ type ActiveRead = { key: string; controller: AbortController; promise: Promise<v
 
 export default {
   name: 'ResourcePanel',
-  components: { ConsoleDialog, ResourceDiagnosticsPanel, ReportAnalysisDetail },
+  components: { PanelIcon, ConsoleDialog, ResourceDiagnosticsPanel, ReportAnalysisDetail },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const { groupNames, groupLabel, refreshGroupNames } = useGroupNames()

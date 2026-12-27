@@ -3,7 +3,7 @@
     <div class="card log-toolbar">
       <div class="toolbar-head">
         <div>
-          <h2>原始日志</h2>
+          <h2><PanelIcon name="file" />原始日志</h2>
           <div class="meta">{{ entries.length }} / {{ total }} 行<span v-if="refreshing" class="meta-dot">刷新中</span></div>
         </div>
         <div class="toolbar-actions">
@@ -61,6 +61,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchLogs, fetchLoggingConfig, saveLoggingConfig } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'
@@ -82,7 +83,7 @@ interface LoadLogsOptions {
 
 export default {
   name: 'LogPanel',
-  components: { SelectBox },
+  components: { PanelIcon, SelectBox },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const entries = ref<LogEntry[]>([])

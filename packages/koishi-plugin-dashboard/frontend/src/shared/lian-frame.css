@@ -1,0 +1,96 @@
+/* 两个控制台共用一层固定的背景和页框。装饰始终在正文下方。 */
+:root[data-theme=lianlian] {
+  --frame-gap:clamp(20px,1.8vw,30px);
+  --nav-size:232px;
+  --frame-shadow:0 0 0 1px #9988dc33, 0 6px 20px -9px #5d50a732;
+  --nav-glow:linear-gradient(112deg,#735aeb,#5941c8 64%,#8465e9);
+}
+[data-theme=lianlian] body {
+  isolation:isolate; background-color:#e7e8ff;
+}
+[data-theme=lianlian] body::before,
+[data-theme=lianlian] body::after {
+  content:""; position:fixed; pointer-events:none; z-index:-1;
+}
+[data-theme=lianlian] body::before {
+  inset:0;
+  background:
+    url('./lian-sky.svg') center/100% 100% no-repeat,
+    radial-gradient(ellipse at 2% 2%,#c9c4ff,transparent 46%),
+    radial-gradient(ellipse at 98% 20%,#ffcfe9,transparent 41%),
+    radial-gradient(ellipse at 4% 98%,#ffdcef,transparent 41%),
+    radial-gradient(ellipse at 90% 100%,#bcdfff,transparent 49%),
+    linear-gradient(135deg,#dcf2ff,#f3f1ff 49%,#dbd6ff);
+}
+[data-theme=lianlian] body::after {
+  inset:8px; border:1px solid #ffffffeb; border-radius:calc(var(--frame-gap) + 10px);
+  box-shadow:0 0 0 1px #a794ec40, inset 0 0 0 3px #ffffff38, inset 0 0 24px #fff8;
+  background:url('./lian-glint.svg') 24% top/23px auto no-repeat,
+    url('./lian-glint.svg') 81% bottom/26px auto no-repeat;
+}
+[data-theme=lianlian] :is(.app .directory-cover,.topbar,.login-frame) {
+  border:2px solid #ffffffed;
+  box-shadow:var(--frame-shadow),inset 0 1px 3px #fff9;
+}
+[data-theme=lianlian] :is(.dashboard-sidebar,.sidebar) {
+  border:1.5px solid white; border-radius:24px;
+  background:
+    radial-gradient(ellipse 96% 150px at 100% 0%,#dcd7ffad,transparent),
+    radial-gradient(ellipse 100% 195px at 0% 100%,#ffdaef96,transparent),
+    linear-gradient(157deg,#ffffffef,#fbfbffed 57%,#eeecffe8);
+  box-shadow:0 0 0 1px #9782db47, 0 14px 36px -15px #5949a649,inset 0 0 12px #fff;
+}
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) {
+  position:relative; gap:11px; min-height:46px; padding:6px 10px;
+  color:#46476a; border-radius:14px; font-size:14px; font-weight:500;
+  transition:color .16s,background-color .16s,box-shadow .16s,transform .16s;
+}
+[data-theme=lianlian] :is(.sidebar-nav,.nav-group) button { margin:4px 0; }
+[data-theme=lianlian] :is(.sidebar-nav,.nav-group) button:nth-of-type(4n+1) { --glyph:#3976d8; }
+[data-theme=lianlian] :is(.sidebar-nav,.nav-group) button:nth-of-type(4n+2) { --glyph:#148a88; }
+[data-theme=lianlian] :is(.sidebar-nav,.nav-group) button:nth-of-type(4n) { --glyph:#c94386; }
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) svg:first-child {
+  color:var(--glyph,#6953d7); background:color-mix(in srgb,currentColor 10%,#fff);
+  width:32px; height:32px; padding:6px; border-radius:10px;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 7%,transparent);
+}
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button):hover {
+  color:var(--accent); background:#fff;
+  box-shadow:0 0 0 1px #dfdbfa, 0 5px 12px -5px #47378836;
+  transform:translateY(-1px);
+}
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button):active { transform:scale(.97); }
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button).active {
+  color:white; font-weight:700; background-color:#604ad3;
+  background-image:radial-gradient(ellipse 30% 110% at 98% 125%,#f0abffa1,transparent),var(--nav-glow);
+  box-shadow:inset 0 1px 1px #ffffff63,0 6px 14px -5px #5135ce7a;
+}
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button).active svg:first-child {
+  color:white; background:#ffffff30; box-shadow:inset 0 0 0 1px #ffffff38;
+}
+[data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button).active::after {
+  content:""; width:26px; height:24px; position:absolute; right:11px;
+  background:url('./lian-glint.svg') center/contain no-repeat; pointer-events:none;
+}
+[data-theme=lianlian] :is(.dashboard-sidebar,.sidebar) button:focus-visible {
+  outline:2px solid #4931bf; outline-offset:2px;
+}
+@media(min-width:761px) and (max-width:1100px) {
+  :root[data-theme=lianlian] { --frame-gap:16px; --nav-size:184px; }
+  [data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) { font-size:13px; padding-inline:6px; gap:7px; }
+  [data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button).active::after { display:none; }
+}
+@media(max-height:820px) and (min-width:761px) {
+  [data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) {
+    min-height:38px; padding-block:4px; margin-block:2px; border-radius:12px;
+  }
+  [data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) svg:first-child { width:29px; height:29px; padding:5px; }
+}
+@media(max-width:760px) {
+  :root[data-theme=lianlian] { --frame-gap:12px; }
+  [data-theme=lianlian] body::before { background-size:auto 100%,cover,cover,cover,cover,cover; }
+  [data-theme=lianlian] body::after { inset:4px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  [data-theme=lianlian] :is(.dashboard-sidebar .sidebar-item,.nav-group button) { transition:none; transform:none; }
+}

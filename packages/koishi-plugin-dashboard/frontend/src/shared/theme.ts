@@ -1,5 +1,6 @@
 /** 两个控制台共用的主题清单，色板同时用于实页和选项预览。 */
 export const themes = [
+  { id: 'lianlian', label: '莲莲', dark: false, colors: ['#F6F7FE', '#FFFFFF', '#232443', '#604AD3', '#FFFFFF'] },
   { id: 'dark-gold', label: '暗金', dark: true, colors: ['#151311', '#211D18', '#F7EEE0', '#E8BC67', '#17120B'] },
   { id: 'light', label: '昼白', dark: false, colors: ['#F6F8FC', '#FFFFFF', '#182230', '#785400', '#FFFFFF'] },
   { id: 'forest-green', label: '环保绿', dark: false, colors: ['#F2F7F2', '#FFFFFF', '#173024', '#206747', '#FFFFFF'] },

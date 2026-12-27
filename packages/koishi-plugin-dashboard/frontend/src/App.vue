@@ -8,11 +8,23 @@
       @toggle="setSidebar(!sidebarExpanded)" @switch-tab="doSwitchTab" @open-theme="themePickerOpen = true" @logout="logout()" />
     <button v-if="mobile && sidebarExpanded" class="sidebar-scrim" type="button" aria-label="关闭导航" @click="setSidebar(false)"></button>
     <main class="app" :data-tool="embedded ? activeTab : undefined" :inert="mobile && sidebarExpanded || undefined">
-      <header v-if="!embedded || activeTab==='control'" class="app-head">
-        <h1 v-if="!embedded" class="active-view-label" ref="pageTitle" tabindex="-1">{{ activeTabLabel }}</h1>
+      <header v-if="(!embedded && activeTab !== 'features') || activeTab === 'control'" class="app-head">
+        <div v-if="!embedded" :class="{ 'directory-cover page-cover': theme === 'lianlian' }">
+          <template v-if="theme === 'lianlian'">
+            <CoverArt />
+            <div class="cover-byline" aria-hidden="true">LIANBOARD <i></i> {{ sectionNames[activeTab] }}</div>
+          </template>
+          <h1 class="active-view-label" ref="pageTitle" tabindex="-1">{{ activeTabLabel }}</h1>
+        </div>
         <ProtocolSwitcher v-if="activeTab === 'control'" @viewed="doSwitchTab('control', true)" @switched="doSwitchTab('control', true)" />
       </header>
-      <KeepAlive><component :is="activeComponent" :key="activeTab" :locked="!deployGuideSkipped" @unlocked="skipDeployGuide" /></KeepAlive>
+      <KeepAlive>
+        <component :is="activeComponent" :key="activeTab" :locked="!deployGuideSkipped" @unlocked="skipDeployGuide">
+          <template v-if="!embedded && activeTab === 'features'" #directoryTitle>
+            <h1 class="active-view-label" ref="pageTitle" tabindex="-1">{{ activeTabLabel }}</h1>
+          </template>
+        </component>
+      </KeepAlive>
     </main>
     <ThemeSwitcher :visible="themePickerOpen" :current="theme" @select="setTheme" @close="themePickerOpen = false" />
     <AdminModal v-if="!isElectronDeployer" :visible="adminModalOpen" :message="adminModalMsg" @verified="onVerified" @cancel="closeAdmin" />
@@ -28,6 +40,7 @@ import { applyTheme, themes, THEME_KEY } from './shared/theme'
 import { pauseSource, sourcePaused } from './shared/session'
 import type { DashboardTab, ShowAdminDialog } from './types'
 import LoginPage from './components/LoginPage.vue'
+import CoverArt from './components/CoverArt.vue'
 import Sidebar from './components/Sidebar.vue'
 import ThemeSwitcher from './components/ThemeSwitcher.vue'
 import AdminModal from './components/AdminModal.vue'
@@ -48,7 +61,7 @@ defineOptions({ name: 'DashboardApp' })
 // --- 主题、部署引导和导航 ---
 const isElectronDeployer = isElectronDeployerEnv()
 const embedded = ref(false)
-const defaultTheme = isElectronDeployer ? 'light' : 'clear-water'
+const defaultTheme = isElectronDeployer ? 'light' : 'lianlian'
 const theme = ref(applyTheme(defaultTheme))
 const currentThemeLabel = computed(() => themes.find(item => item.id === theme.value)!.label)
 const themePickerOpen = ref(false)
@@ -65,6 +78,10 @@ const allTabs: DashboardTab[] = [
   { id: 'settings', label: '安全设置' }, { id: 'agent', label: 'Agent 控制台' }, { id: 'resource', label: '资源中心' },
   { id: 'logs', label: '日志中心' }, { id: 'gallery', label: '莲莲图集' }
 ]
+const sectionNames: Record<string, string> = {
+  deploy: 'DEPLOYMENT', control: 'TERMINAL', 'ai-model-api': 'MODELS & API', persona: 'PERSONA LAB',
+  whitelist: 'ACCESS LISTS', settings: 'SECURITY', resource: 'RESOURCES', logs: 'LOGS', gallery: 'GALLERY',
+}
 const components: Record<string, Component> = { deploy: DeployPanel, control: ControlPanel, 'ai-model-api': AiModelApiConfigPanel,
   persona: PersonaPanel, features: CommandBrowser, whitelist: WhitelistPanel, settings: SettingsPanel, resource: ResourcePanel, logs: LogCenter, gallery: GalleryPanel }
 const tabs = computed(() => allTabs.filter(item => (deployGuideSkipped.value || item.id === 'deploy') && (!isElectronDeployer || item.id !== 'settings')))

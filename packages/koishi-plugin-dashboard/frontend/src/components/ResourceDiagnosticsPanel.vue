@@ -2,7 +2,7 @@
   <section id="resource-diagnostics" class="card resource-diagnostics-card">
     <div class="diagnostics-head">
       <div>
-        <h2>任务诊断记录</h2>
+        <h2><PanelIcon name="list" tone="teal" />任务诊断记录</h2>
         <div class="diagnostics-subline">集中查看未知任务和未完成媒体任务；具体报错仅在展开时读取。</div>
       </div>
       <button v-if="!opened" class="btn btn-sm" @click="openPanel">打开诊断记录</button>
@@ -79,6 +79,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { inject, onActivated, onDeactivated, onUnmounted, ref } from 'vue'
 import { fetchResourceDiagnosticDetail, fetchResourceDiagnostics, isAdminRequired } from '../api'
 import { asArray, asRecord, errorMessage, type JsonRecord, type ShowAdminDialog } from '../types'
@@ -86,6 +87,7 @@ import { dateTimeDisplay, display, mediaFinishReasonDisplay, numberValue, taskKi
 
 export default {
   name: 'ResourceDiagnosticsPanel',
+  components: { PanelIcon },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const opened = ref(false)

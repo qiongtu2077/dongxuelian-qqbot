@@ -3,7 +3,7 @@
     <div class="terminal-summary">
     <section class="card terminal-node">
       <div>
-        <h2 style="margin:0 0 8px 0">Bot 运行节点</h2>
+        <h2 style="margin:0 0 8px 0"><PanelIcon name="server" />Bot 运行节点</h2>
         <div style="font-size:13px;color:var(--text3)">
           Worker 并发进程：{{ status.workers || 0 }}
         </div>
@@ -17,10 +17,8 @@
       </div>
     </section>
     <StatusPanel />
-    </div>
-
-    <div class="card">
-      <h2>引擎控制</h2>
+    <section class="card engine-card">
+      <h2><PanelIcon name="power" tone="orange" />引擎控制</h2>
       <div style="display:flex;gap:12px;flex-wrap:wrap">
         <button class="btn" @click="doStart" :disabled="acting || pendingVerify || status.running">
           {{ acting ? '节点拉起中...' : pendingVerify ? '启动验证中...' : '▶ 启动引擎' }}
@@ -30,17 +28,18 @@
         </button>
       </div>
       <div v-if="resultMsg" class="msg" :class="resultMsg.type" style="margin-top:16px">{{ resultMsg.text }}</div>
+    </section>
     </div>
 
     <div v-if="viewedProtocol !== 'sl'" class="card">
       <div>
-        <h2 style="margin:0 0 16px">网络协议与终端配置</h2>
+        <h2 style="margin:0 0 16px"><PanelIcon name="network" tone="blue" />网络协议与终端配置</h2>
         <p v-if="selectedProtocol !== 'napcat'" style="font-size:13px;color:var(--text3)">当前仅查看 NapCat；请在顶部点击“启动 / 重启”后再进行 NapCat 登录或重启。</p>
         <div style="font-size:14px;color:var(--text2);margin-bottom:20px;display:flex;align-items:center;gap:8px">
           当前挂载 QQ 标识：<span class="badge running" style="font-family:monospace;font-size:14px">{{ status.qq || '未挂载' }}</span>
         </div>
 
-        <div v-if="!embedded" style="margin-bottom:24px">
+        <div v-if="!embedded" class="connection-step" style="margin-bottom:24px">
           <div style="color:var(--info);font-weight:700;margin-bottom:8px;font-size:14px">Step 1：建立安全隧道 (SSH Port Forwarding)</div>
           <div style="font-size:13px;color:var(--text3);margin-bottom:12px">在宿主机终端执行以下指令，映射 6099 端口至本地。</div>
           <input v-model="sshHost" @blur="onSSHHostBlur" @change="saveSSHHost" placeholder="仅填 IP 或域名（勿粘贴 http:// 整段地址）" style="width:100%;max-width:360px;margin-bottom:12px;font-family:monospace" />
@@ -52,7 +51,7 @@
           </div>
         </div>
 
-        <div style="margin-bottom:24px">
+        <div class="connection-step" style="margin-bottom:24px">
           <div style="color:var(--accent);font-weight:700;margin-bottom:8px;font-size:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span>NapCat 账号登录</span>
             <button class="btn btn-sm btn-ghost" type="button" @click="requestQQToken">查看 NapCat token</button>
@@ -85,7 +84,7 @@
 
         <div>
           <div style="color:var(--info);font-weight:700;margin-bottom:8px;font-size:14px">更新机器人账号</div>
-          <div style="display:flex;gap:12px;max-width:400px;align-items:center">
+          <div class="account-change" style="display:flex;gap:12px;max-width:400px;align-items:center">
             <input v-model="newSelfId" placeholder="输入新的监听 QQ 号" style="font-family:monospace" />
             <button class="btn btn-sm" @click="saveSelfId()" :disabled="savingSelfId" style="white-space:nowrap">{{ savingSelfId ? '更换并重启中...' : '更换 QQ 号并重启机器人' }}</button>
           </div>
@@ -101,7 +100,7 @@
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div>
-          <h2 style="margin:0 0 4px">维护模式</h2>
+          <h2 style="margin:0 0 4px"><PanelIcon name="tool" tone="orange" />维护模式</h2>
           <div style="font-size:13px;color:var(--text3)">开启后 bot 回复"优化中"，不触发 AI</div>
         </div>
         <label style="position:relative;display:inline-block;width:48px;height:26px;cursor:pointer">
@@ -118,7 +117,7 @@
     </div>
 
     <div class="card">
-      <h2>发送节流</h2>
+      <h2><PanelIcon name="sliders" tone="orange" />发送节流</h2>
       <div style="font-size:13px;color:var(--text3);margin-bottom:8px">每分钟最多发送消息数，超出部分静默丢弃，防止风控（每个群独立计算）</div>
       <div class="row">
         <label>每分钟上限</label>
@@ -132,6 +131,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, ref, onMounted, inject } from 'vue'
 import { botStatus, startBot, stopBot, fetchMaintenance, setMaintenance, fetchQQToken, fetchSSHInfo, fetchSelfId, updateSelfId, fetchThrottle, saveThrottle, restartNapcat } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'
@@ -150,7 +150,7 @@ interface BotStatusData {
 
 export default {
   name: 'ControlPanel',
-  components: { ParticipationControls, SnowLumaLogin, StatusPanel },
+  components: { PanelIcon, ParticipationControls, SnowLumaLogin, StatusPanel },
   setup() {
     const embedded = inject('embedded', ref(false))
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')

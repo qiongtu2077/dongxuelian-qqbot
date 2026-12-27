@@ -1,7 +1,7 @@
 <template>
   <div class="card">
     <div class="log-heading">
-      <h2>{{ activity?'运行动态':'异常汇总' }}</h2>
+      <h2><PanelIcon name="pulse" tone="teal" />{{ activity?'运行动态':'异常汇总' }}</h2>
       <button class="btn btn-sm" @click="go(1)" :disabled="busy">刷新</button>
     </div>
     <div class="log-filters">
@@ -52,6 +52,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, ref } from 'vue'
 import { fetchLogCenter } from '../api'
 import { clock, openLog, useLogQuery } from '../services/log-center'
