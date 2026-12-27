@@ -4,6 +4,7 @@
  * 职责: 为桌宠桥接插件提供稳定的 AI 插件领域操作边界。
  * 边界: 不处理 pet-bridge WebSocket 协议，不反向依赖 pet-bridge。
  */
+const values_1 = require("../core/values");
 const { loadConfig, resetConfigCache, getThinkingEnabled, setThinkingEnabled, } = require('../core/runtime-config');
 const { requestChatCompletions } = require('../core/api');
 const { admitTask } = require('../resource-scheduler/admission');
@@ -15,9 +16,6 @@ const { resolveOneBotWsUrl } = require('../core/onebot-endpoint');
 const { PROVIDER_FILE, MODEL_FILE, SEARCH_ENABLED_FILE, MAINTENANCE_FILE, THINKING_MODE_FILE, SUMMARY_WHITELIST_FILE, RANDOM_WHITELIST_FILE, } = require('../core/constants');
 const fs = require('fs');
 const PET_BRIDGE_CHAT_KIND = RESOURCE_TASK_KIND.PET_BRIDGE_CHAT;
-function getErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function readJsonFileSync(filePath, fallback) {
     try {
         return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -38,6 +36,7 @@ function writeJsonFileSync(filePath, data) {
 function writeTextFileSync(filePath, content) {
     fs.writeFileSync(filePath, content, 'utf8');
 }
+// 通过一次 WebSocket 请求调用 OneBot，并在完成或超时后关闭连接。
 function callOneBot(action, params) {
     return new Promise((resolve) => {
         let ws = null;
@@ -85,7 +84,7 @@ function callOneBot(action, params) {
             ws.on('close', () => finish(null));
         }
         catch (e) {
-            console.error('[pet-bridge] callOneBot connect error:', getErrorMessage(e));
+            console.error('[pet-bridge] callOneBot connect error:', (0, values_1.stringifyError)(e));
             finish(null);
         }
     });
@@ -94,6 +93,7 @@ function buildPetBridgeChatTaskId(input) {
     const userId = String(input.userId || 'desktop-user').replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 80) || 'desktop-user';
     return `${PET_BRIDGE_CHAT_KIND}-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+// 为桌宠聊天申请任务准入和资源锁。
 async function acquirePetBridgeChatGate(input) {
     const taskId = buildPetBridgeChatTaskId(input);
     const channelKey = String(input.channelKey || 'pet-bridge');
@@ -130,7 +130,7 @@ async function acquirePetBridgeChatGate(input) {
         return { ok: true, handle };
     }
     catch (error) {
-        return { ok: false, reason: getErrorMessage(error) };
+        return { ok: false, reason: (0, values_1.stringifyError)(error) };
     }
 }
 async function getPetBridgeStatus() {
@@ -234,6 +234,7 @@ function switchPetBridgePersona(name) {
 function getCurrentPetBridgePersona() {
     return getUserPersona('desktop-user') || 'default';
 }
+// 在维护和资源策略允许时生成桌宠聊天回复。
 async function generatePetBridgeChatReply(input) {
     const maintenanceMessage = getPetBridgeMaintenanceMessage();
     if (maintenanceMessage)
@@ -268,7 +269,7 @@ async function generatePetBridgeChatReply(input) {
         return { ok: true, reply };
     }
     catch (error) {
-        return { ok: false, error: getErrorMessage(error) };
+        return { ok: false, error: (0, values_1.stringifyError)(error) };
     }
     finally {
         try {

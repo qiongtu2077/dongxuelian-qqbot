@@ -1,9 +1,8 @@
 /**
  * MODULE: 命令路由。
- * 边界: 只做命令匹配和参数校验，不调 AI API，不改 conversation。
- *       调用方（index.js middleware）负责执行结果。
- * 接近 300 行，新增逻辑须谨慎。
+ * 职责: 匹配运行控制、会话与管理指令，并将专用命令交给对应处理器。
  */
+import { stringifyError } from './core/values'
 const path = require('path')
 const { observeSend } = require('./diagnostics/message-trace/send') as typeof import('./diagnostics/message-trace/send')
 const {
@@ -11,10 +10,8 @@ const {
   SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE,
   HOSTILE_MODE_FILE,
   SUMMARY_WHITELIST_FILE,
-  RANDOM_TRIGGER_RATE_BASE, RANDOM_TRIGGER_RAMP,
 } = require('./core/constants') as typeof import('./core/constants')
 const {
-  personaUsersCache,
   loadPersonaGroups,
   getGroupPersona, setGroupPersona, resetGroupPersona,
   getUserPersona, setUserPersona, resetUserPersona,
@@ -31,9 +28,6 @@ const {
   formatPercent, getSearchCapability, formatSearchStatus,
   extractAtIds,
   sanitizeUserName,
-  sanitizeUserInput,
-  isJailbreakAttempt,
-  pickJailbreakFallbackReply,
   sanitizeReply,
   stripMarkdownForQQ,
   trimReply,
@@ -140,27 +134,6 @@ interface HandlerEmotionCacheItem {
   ts: number
 }
 
-interface HandlerEmotionStats {
-  messageCount: number
-  userCount: number
-}
-
-interface HandlerEmotionAnalysis {
-  score: number
-  confidence: number
-  mood: string
-  summary: string
-  reasons: string[]
-  keywords: string[]
-}
-
-interface HandlerEmotionHistoryItem {
-  date: string
-  score: number
-  mood: string
-  summary: string
-}
-
 interface HandlerState {
   plain: string
   inGuild: boolean
@@ -182,10 +155,6 @@ interface HandlerState {
   repeatEnabledCache: Record<string, boolean | undefined>
   channelTodayCache: Map<string, HandlerTodayCache>
   lastEmotionCache: Map<string, HandlerEmotionCacheItem>
-}
-
-function getHandlerErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 const forgetPendingConfirm = new Map<string, number>()
@@ -221,20 +190,15 @@ function hasMessageTimestamp(message: HandlerTodayMessage): message is HandlerTi
   return typeof message.ts === 'number'
 }
 
-// 生成定位失败时使用的上下文文本。实现在 commands/locate-command，随卡片规格一起维护。
-
 // Handles operational commands for modes, diagnostics, history lookup and search switches.
 async function handleOperationalCommandDomain(session: HandlerSession, ctx: HandlerContext, state: HandlerState): Promise<HandlerCommandResult> {
   const {
-    plain, inGuild, channelKey, currentUserId, adminCommandMatched,
-    loadConfig, loadRuntimeSettings, loadSkills, loadSkillsContentCache,
-    callOpenAI, setRepeatEnabled, getRandomTriggerBaseRate, getRandomWhitelistStatus,
-    getThinkingEnabled, setThinkingEnabled, getSkillsCount,
-    channelMissCount, repeatEnabledCache, channelTodayCache, lastEmotionCache,
+    plain, inGuild, channelKey, currentUserId,
+    loadConfig, getRandomTriggerBaseRate, setThinkingEnabled, channelMissCount,
   } = state
 
   if (/^(?:东雪莲)?测试开$/.test(plain)) {
-    try { require('fs').writeFileSync(TEST_MODE_FILE, 'on') } catch (e) { ctx.logger('dongxuelian-ai').warn(`test mode enable failed: ${getHandlerErrorMessage(e)}`) }
+    try { require('fs').writeFileSync(TEST_MODE_FILE, 'on') } catch (e) { ctx.logger('dongxuelian-ai').warn(`test mode enable failed: ${stringifyError(e)}`) }
     clearConversationHistory()
     channelMissCount.delete(channelKey)
     return handled('\u6d4b\u8bd5\u6a21\u5f0f\u5df2\u5f00\u542f\uff0c\u7ba1\u7406\u5458\u7684\u6307\u4ee4\u5c06\u7edd\u5bf9\u4f18\u5148\u3002')
@@ -249,7 +213,7 @@ async function handleOperationalCommandDomain(session: HandlerSession, ctx: Hand
 
   if (/^(?:东雪莲)?嘴臭开$/.test(plain)) {
     if (!hasAdminPermission(session)) return handled('只有管理员能操作这个命令。')
-    try { require('fs').writeFileSync(HOSTILE_MODE_FILE, 'on') } catch (e) { ctx.logger('dongxuelian-ai').warn(`hostile mode enable failed: ${getHandlerErrorMessage(e)}`) }
+    try { require('fs').writeFileSync(HOSTILE_MODE_FILE, 'on') } catch (e) { ctx.logger('dongxuelian-ai').warn(`hostile mode enable failed: ${stringifyError(e)}`) }
     return handled('嘴臭模式已开启。被攻击时反击值 ≥ 90 将使用嘴臭人格。')
   }
 

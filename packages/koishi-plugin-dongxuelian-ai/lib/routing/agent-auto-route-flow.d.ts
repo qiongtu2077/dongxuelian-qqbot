@@ -26,15 +26,6 @@ interface AutoRouteSession {
         selfId?: string;
     };
 }
-interface AgentEngineLike {
-    run(input: Record<string, unknown>): Promise<unknown>;
-}
-interface AgentTaskInput {
-    channelKey: string;
-    userId: string;
-    timeoutMs?: number;
-    fn: () => Promise<unknown>;
-}
 interface HandleAgentAutoRouteInput {
     ctx: AutoRouteContext;
     liveSession: AutoRouteSession;
@@ -43,21 +34,15 @@ interface HandleAgentAutoRouteInput {
     userName: string;
     userText: string;
     forwardSummaryText?: string;
-    randomTriggered?: boolean;
     recentUserMessages?: string[];
-    searchContext?: Record<string, unknown>;
-    resolveBot: () => unknown;
-    chat: unknown;
-    agentEngine: AgentEngineLike;
-    enqueueAgentTask: (input: AgentTaskInput) => Promise<unknown>;
+    searchContext?: ReturnType<typeof import('./search-context').buildPrivateSearchContext>;
     configureAgentQueue: (queue: Record<string, unknown>) => void;
-    retellAgentResult: (result: unknown, input: Record<string, unknown>) => Promise<string>;
 }
 interface HandleAgentAutoRouteResult {
     handled: boolean;
     reply?: string;
 }
-declare function handleAgentAutoRoute({ ctx, liveSession, channelKey, currentUserId, userName, userText, forwardSummaryText, randomTriggered, recentUserMessages, searchContext, resolveBot, chat, agentEngine, enqueueAgentTask, configureAgentQueue, retellAgentResult, }: HandleAgentAutoRouteInput): Promise<HandleAgentAutoRouteResult>;
+declare function handleAgentAutoRoute({ ctx, liveSession, channelKey, currentUserId, userName, userText, forwardSummaryText, recentUserMessages, searchContext, configureAgentQueue, }: HandleAgentAutoRouteInput): Promise<HandleAgentAutoRouteResult>;
 declare const _default: {
     handleAgentAutoRoute: typeof handleAgentAutoRoute;
 };

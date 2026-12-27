@@ -90,6 +90,35 @@ describe('主控制台 API 请求封装', () => {
     window.removeEventListener('auth-expired', listener)
   })
 
+  test.each([
+    ['GET', () => fetchGroupSettings('10001')],
+    ['POST', () => addManagedGroup('10001')],
+    ['PUT', () => saveGroupSettings({ groupId: '10001' })],
+    ['DELETE', () => deleteManagedGroup('10001')],
+  ])('%s 区分管理员复核、网络错误和登录失效', async (_method, request) => {
+    localStorage.setItem('dashboard_token', 'access-token')
+    const denied = { code: 'ADMIN_REQUIRED', message: '需要复核' }
+    global.fetch.mockResolvedValueOnce(response(403, denied))
+      .mockRejectedValueOnce(new Error('连接中断'))
+      .mockResolvedValueOnce(response(401, {}))
+    await expect(request()).resolves.toEqual({ ok: false, data: denied, code: 'ADMIN_REQUIRED' })
+    await expect(request()).resolves.toEqual({ ok: false, data: { message: '连接中断' } })
+    expect(localStorage.getItem('dashboard_token')).toBe('access-token')
+    await expect(request()).resolves.toEqual({ ok: false, data: null })
+    expect(localStorage.getItem('dashboard_token')).toBeNull()
+  })
+
+  test('正文读取失败也会移除调用方的取消监听', async () => {
+    const controller = new AbortController()
+    const remove = jest.spyOn(controller.signal, 'removeEventListener')
+    global.fetch.mockResolvedValue({ ok: true, status: 200, json: jest.fn().mockRejectedValue(new Error('正文不完整')) })
+    const result = await fetchResourceStatus(controller.signal)
+    expect(result).toEqual({ ok: false, data: { message: '正文不完整' } })
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+    controller.abort()
+    expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(false)
+  })
+
   test('离开资源页取消传输，迟到的 401 不清除当前登录', async () => {
     localStorage.setItem('dashboard_token', 'current-token')
     let resolveResponse

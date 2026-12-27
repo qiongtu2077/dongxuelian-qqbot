@@ -5,16 +5,11 @@
  * Boundary: Pure diagnostics; no message sending, no probability calculation ownership, no file writes.
  * State: None.
  */
+const values_1 = require("../core/values");
 const crypto = require('crypto');
 const REPLY_TIMING_DIAGNOSTIC_VERSION = 1;
 function replyTimingBoolean(value) {
     return value === true;
-}
-function replyTimingNumber(value, fallback = 0, min = 0, max = 1) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
 }
 function replyTimingText(value = '', maxLength = 80) {
     return String(value || '')
@@ -34,6 +29,7 @@ function addReplyTimingTag(list, tag) {
     if (value && !list.includes(value))
         list.push(value);
 }
+// 汇总主动回复的触发概率、已满足条件和阻止原因。
 function buildReplyTimingDiagnostic(input = {}) {
     const phase = replyTimingText(input.phase || 'initial', 40) || 'initial';
     const inGuild = replyTimingBoolean(input.inGuild);
@@ -50,10 +46,10 @@ function buildReplyTimingDiagnostic(input = {}) {
     const mutedActive = replyTimingBoolean(input.mutedActive);
     const highRisk = replyTimingBoolean(input.highRisk);
     const explicitCanceled = replyTimingBoolean(input.explicitCanceled);
-    const baseRate = replyTimingNumber(input.baseRate, 0, 0, 1);
-    const willFactor = replyTimingNumber(input.willFactor, 1, 0, 5);
-    const effectiveRate = replyTimingNumber(input.effectiveRate === undefined ? baseRate * willFactor : input.effectiveRate, 0, 0, 1);
-    const missCount = Math.max(0, Math.floor(replyTimingNumber(input.missCount, 0, 0, Number.MAX_SAFE_INTEGER)));
+    const baseRate = (0, values_1.clampNumber)(input.baseRate, 0, 0, 1);
+    const willFactor = (0, values_1.clampNumber)(input.willFactor, 1, 0, 5);
+    const effectiveRate = (0, values_1.clampNumber)(input.effectiveRate === undefined ? baseRate * willFactor : input.effectiveRate, 0, 0, 1);
+    const missCount = Math.max(0, Math.floor((0, values_1.clampNumber)(input.missCount, 0, 0, Number.MAX_SAFE_INTEGER)));
     const reasons = [];
     const blockers = [];
     if (isPrivate)
@@ -154,6 +150,7 @@ function buildReplyTimingDiagnostic(input = {}) {
         },
     };
 }
+// 将回复时机诊断压缩为一条调试日志。
 function formatReplyTimingDiagnostic(diagnostic = {}) {
     const legacy = diagnostic.legacy || {};
     const persona = diagnostic.persona || {};
@@ -163,7 +160,7 @@ function formatReplyTimingDiagnostic(diagnostic = {}) {
     return [
         `phase=${replyTimingText(diagnostic.phase || 'initial', 40)}`,
         `decision=${replyTimingText(diagnostic.decision || 'silent', 40)}`,
-        `score=${replyTimingNumber(diagnostic.score, 0, 0, 1).toFixed(3)}`,
+        `score=${(0, values_1.clampNumber)(diagnostic.score, 0, 0, 1).toFixed(3)}`,
         `channel=${replyTimingText(message.channelHash || 'none', 20)}`,
         `persona=${replyTimingText(persona.name || 'default', 80) || 'default'}`,
         `source=${replyTimingText(persona.source || 'default', 40) || 'default'}`,
@@ -172,9 +169,9 @@ function formatReplyTimingDiagnostic(diagnostic = {}) {
         `hit=${legacy.randomHit === true}`,
         `triggered=${legacy.randomTriggered === true}`,
         `delayed=${legacy.delayedRandomScheduled === true}`,
-        `rate=${replyTimingNumber(legacy.effectiveRate, 0, 0, 1).toFixed(4)}`,
-        `will=${replyTimingNumber(legacy.willFactor, 1, 0, 5).toFixed(3)}`,
-        `miss=${Math.max(0, Math.floor(replyTimingNumber(legacy.missCount, 0, 0, Number.MAX_SAFE_INTEGER)))}`,
+        `rate=${(0, values_1.clampNumber)(legacy.effectiveRate, 0, 0, 1).toFixed(4)}`,
+        `will=${(0, values_1.clampNumber)(legacy.willFactor, 1, 0, 5).toFixed(3)}`,
+        `miss=${Math.max(0, Math.floor((0, values_1.clampNumber)(legacy.missCount, 0, 0, Number.MAX_SAFE_INTEGER)))}`,
         `reasons=${reasons}`,
         `blockers=${blockers}`,
     ].join(' ');

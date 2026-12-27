@@ -13,6 +13,7 @@ const report_evidence_1 = require("./report-evidence");
 const report_candidates_1 = require("./report-candidates");
 const report_topics_1 = require("./report-topics");
 const report_outputs_1 = require("./report-outputs");
+const report_exchange_1 = require("./report-exchange");
 const report_progress_1 = require("./report-progress");
 const report_request_pool_1 = require("./report-request-pool");
 const report_batch_catalog_1 = require("./report-batch-catalog");
@@ -539,7 +540,7 @@ async function runGroundedReport(data, full, options) {
         meta.coverageRate = snapshot.sources.length ? 100 : null;
         meta.analysisState = 'complete';
         reportProgress(state);
-        return { analysisVersion: 'grounded-report-1', topics: topics.overviews.map((value, index) => ({ id: index + 1, title: value.title, summary: value.summary,
+        return { analysisVersion: report_exchange_1.GROUNDED_OUTPUT_VERSION, topics: topics.overviews.map((value, index) => ({ id: index + 1, title: value.title, summary: value.summary,
                 participants: [...new Set(topics.selected[index].fragments.map(fragment => snapshot.sources[fragment.sourceId - 1].userId))]
                     .map(userId => snapshot.sources.find(source => source.userId === userId).name) })),
             goldenQuotes: quotes.map(({ content, sender, reason, userId }) => ({ content, sender, reason, userId })),

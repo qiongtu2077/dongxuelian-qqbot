@@ -1,4 +1,5 @@
 "use strict";
+const values_1 = require("../../core/values");
 const fs = require('fs');
 const path = require('path');
 const { SKILLS_DIR } = require('../../core/constants');
@@ -6,9 +7,6 @@ const PACKAGE_SKILLS_SEED_DIR = path.resolve(__dirname, '..', '..', '..', 'data'
 const SKILL_SEED_PARTS = ['core', 'personas', 'modes', 'lore', 'docs'];
 const FRONTMATTER_RE = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
 let synced = false;
-function getSkillSeedErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function samePath(left, right) {
     try {
         const a = fs.realpathSync(left);
@@ -59,6 +57,7 @@ function backupRuntimeSkillFile(file) {
     fs.copyFileSync(file, backup);
     return backup;
 }
+// 为缺少元信息的世界观文档补齐文件头。
 function migrateMissingLoreFrontmatter(sourceDir, targetDir) {
     let entries = [];
     try {
@@ -93,7 +92,7 @@ function migrateMissingLoreFrontmatter(sourceDir, targetDir) {
             migrated++;
         }
         catch (error) {
-            console.warn(`[dongxuelian-ai] skill seed lore frontmatter migration failed: ${entry.name} ${getSkillSeedErrorMessage(error)}`);
+            console.warn(`[dongxuelian-ai] skill seed lore frontmatter migration failed: ${entry.name} ${(0, values_1.stringifyError)(error)}`);
         }
     }
     return migrated;

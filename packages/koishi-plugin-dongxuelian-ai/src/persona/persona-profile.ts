@@ -4,6 +4,7 @@
  * Boundary: Does not extract new facts, does not write profile files, does not inject prompts.
  * State: None.
  */
+import { clampNumber } from '../core/values'
 const crypto = require('crypto')
 const fsp = require('fs/promises')
 const path = require('path')
@@ -152,12 +153,6 @@ function normalizePersonaProfileEnum(value: unknown, allowed: readonly string[],
   return allowed.includes(text) ? text : fallback
 }
 
-function normalizePersonaProfileNumber(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
-
 function normalizePersonaProfileTs(value: unknown, fallback: number = Date.now()): number {
   const parsed = Number(value)
   if (Number.isFinite(parsed) && parsed > 0) return parsed
@@ -239,7 +234,6 @@ function getPersonaProfileShadowTraitsForAnalysis(analysis: Partial<ShadowAnalys
 function analyzePersonaProfileShadowText(text: unknown = ''): ShadowAnalysis {
   const value = normalizePersonaProfileText(text, 700)
   const length = Array.from(value).length
-  const lowered = value.toLowerCase()
   const isMedia = /(?:<img\b|<video\b|<audio\b|\[图片\]|\[语音\]|\[文件\]|file=|summary=|download\?appid=)/i.test(value)
   const isMention = /(?:<at\b|@全体|@everyone|@)/i.test(value)
   const isCommandLike = /^(?:\/|!|！|#)|(?:东雪莲|莲莲|bot|Bot|BOT).{0,12}(?:说句话|人格|语音|搜索|fetch|查|读|总结)|(?:^|\s)(?:test|debug)\s*$/i.test(value)
@@ -353,12 +347,13 @@ function isPersonaProfileShadowStyleBlock(block: PersonaProfileBlock = {}): bool
     || String(block.category || '') === 'style'
 }
 
+// 列出候选画像未通过本轮筛选的原因。
 function getPersonaProfileShadowSelectionBlockers(block: PersonaProfileBlock = {}, options: PersonaProfileOptions = {}): { blockers: string[]; effectiveConfidence: number } {
   const now = normalizePersonaProfileTs(options.now, Date.now())
   const allowedStatuses = Array.isArray(options.allowedStatuses) && options.allowedStatuses.length
     ? new Set(options.allowedStatuses.map(String))
     : new Set(['active', 'candidate'])
-  const minEffectiveConfidence = normalizePersonaProfileNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1)
+  const minEffectiveConfidence = clampNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1)
   const includeSensitive = !!options.includeSensitive
   const blockers: string[] = []
   if (!allowedStatuses.has(String(block.status || 'candidate'))) blockers.push('status')
@@ -465,6 +460,7 @@ function buildPersonaProfileEvidence(input: PersonaProfileEvidence & ProfileReco
   }
 }
 
+// 规范画像内容、出处和置信度等字段。
 function buildPersonaProfileBlock(input: PersonaProfileBlock & { maxTextLength?: number; now?: number } = {}): PersonaProfileBlock | null {
   const now = normalizePersonaProfileTs(input.now, Date.now())
   const text = normalizePersonaProfileText(input.text || '', input.maxTextLength || 500)
@@ -493,24 +489,18 @@ function buildPersonaProfileBlock(input: PersonaProfileBlock & { maxTextLength?:
     category,
     text,
     sensitivity,
-    confidence: Number(normalizePersonaProfileNumber(input.confidence, status === 'active' ? 0.7 : 0.2, 0, 1).toFixed(3)),
+    confidence: Number(clampNumber(input.confidence, status === 'active' ? 0.7 : 0.2, 0, 1).toFixed(3)),
     evidence,
     source,
     status,
     createdAt,
     updatedAt,
     lastAccessedAt: normalizePersonaProfileTs(input.lastAccessedAt, updatedAt),
-    reinforceCount: Math.max(0, Math.floor(normalizePersonaProfileNumber(input.reinforceCount, evidence.length, 0, 1000000))),
+    reinforceCount: Math.max(0, Math.floor(clampNumber(input.reinforceCount, evidence.length, 0, 1000000))),
   }
   const expiresAt = Number(input.expiresAt || 0)
   if (Number.isFinite(expiresAt) && expiresAt > 0) result.expiresAt = expiresAt
   return result
-}
-
-function personaProfileEvidenceList(input: PersonaProfileEvidence[] = [], now: number = Date.now()): PersonaProfileEvidence[] {
-  return Array.isArray(input)
-    ? input.map(item => buildPersonaProfileEvidence({ ...item, now })).filter(item => item.quoteHash || item.shortQuote)
-    : []
 }
 
 function personaProfileQuoteHashSet(block: PersonaProfileBlock = {}): Set<string> {
@@ -550,6 +540,7 @@ function mergePersonaProfileEvidence(existingEvidence: PersonaProfileEvidence[] 
   return merged.slice(-limit)
 }
 
+// 合并已有画像与新证据，更新置信度和记录时间。
 function reinforcePersonaProfileBlock(existing: PersonaProfileBlock = {}, incoming: PersonaProfileBlock = {}, options: PersonaProfileOptions = {}) {
   const now = normalizePersonaProfileTs(options.now, Date.now())
   const existingBlock = buildPersonaProfileBlock({ ...existing, now }) || null
@@ -562,8 +553,8 @@ function reinforcePersonaProfileBlock(existing: PersonaProfileBlock = {}, incomi
   }
   const reason = findPersonaProfileReinforceReason(existingBlock, incomingBlock)
   if (!reason) return { matched: false, reason: 'no_match', block: existingBlock }
-  const increment = normalizePersonaProfileNumber(options.increment, PROFILE_REINFORCE_DEFAULT_INCREMENT, 0, 1)
-  const nextConfidence = normalizePersonaProfileNumber(existingBlock.confidence, 0, 0, 1) + increment
+  const increment = clampNumber(options.increment, PROFILE_REINFORCE_DEFAULT_INCREMENT, 0, 1)
+  const nextConfidence = clampNumber(existingBlock.confidence, 0, 0, 1) + increment
   const next = {
     ...existingBlock,
     confidence: Number(Math.max(0, Math.min(1, nextConfidence)).toFixed(3)),
@@ -628,6 +619,7 @@ function formatPersonaProfileReinforcementShadowDiagnostic(shadow: ProfileRecord
   ].join(' ')
 }
 
+// 结合画像状态和时间衰减计算当前有效置信度。
 function computePersonaProfileEffectiveConfidence(block: PersonaProfileBlock = {}, options: PersonaProfileOptions = {}): number {
   if (!block || typeof block !== 'object') return 0
   const status = String(block.status || 'candidate')
@@ -635,24 +627,25 @@ function computePersonaProfileEffectiveConfidence(block: PersonaProfileBlock = {
   const now = normalizePersonaProfileTs(options.now, Date.now())
   const expiresAt = Number(block.expiresAt || 0)
   if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= now) return 0
-  const confidence = normalizePersonaProfileNumber(block.confidence, status === 'active' ? 0.7 : 0.2, 0, 1)
+  const confidence = clampNumber(block.confidence, status === 'active' ? 0.7 : 0.2, 0, 1)
   const lastAccessedAt = normalizePersonaProfileTs(block.lastAccessedAt || block.updatedAt || block.createdAt, now)
   const ageDays = Math.max(0, (now - lastAccessedAt) / (24 * 60 * 60 * 1000))
-  const decayPerDay = normalizePersonaProfileNumber(options.decayPerDay, PROFILE_EFFECTIVE_DECAY_PER_DAY, 0, 1)
+  const decayPerDay = clampNumber(options.decayPerDay, PROFILE_EFFECTIVE_DECAY_PER_DAY, 0, 1)
   let effective = confidence * Math.pow(decayPerDay, ageDays)
   const adminSources = Array.isArray(options.adminSources) ? options.adminSources.map(String) : ['admin_edit']
   if (status === 'active' && adminSources.includes(String(block.source || ''))) {
-    const adminMin = normalizePersonaProfileNumber(options.adminMinConfidence, PROFILE_EFFECTIVE_ADMIN_MIN_CONFIDENCE, 0, 1)
+    const adminMin = clampNumber(options.adminMinConfidence, PROFILE_EFFECTIVE_ADMIN_MIN_CONFIDENCE, 0, 1)
     effective = Math.max(effective, adminMin)
   }
   return Number(Math.max(0, Math.min(1, effective)).toFixed(3))
 }
 
+// 在候选数量限制内按有效置信度选择画像。
 function selectPersonaProfileBlocksByEffectiveConfidence(blocks: PersonaProfileBlock[] = [], options: PersonaProfileOptions = {}) {
   const now = normalizePersonaProfileTs(options.now, Date.now())
   const rawLimit = Number(options.limit)
   const limit = Math.max(0, Math.min(50, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : PROFILE_EFFECTIVE_DEFAULT_LIMIT))
-  const minEffectiveConfidence = normalizePersonaProfileNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1)
+  const minEffectiveConfidence = clampNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1)
   const allowedStatuses = Array.isArray(options.allowedStatuses) && options.allowedStatuses.length
     ? new Set(options.allowedStatuses.map(String))
     : new Set(['active'])
@@ -739,6 +732,7 @@ function formatPersonaProfileSelectionDiagnostic(diagnostic: ProfileRecord = {})
   ].join(' ')
 }
 
+// 比较证据合并前后的画像状态，生成诊断摘要。
 function buildPersonaProfileReinforceDiagnostic(input: ProfileRecord = {}) {
   const before = (input.before || {}) as PersonaProfileBlock
   const after = (input.after || input.block || {}) as PersonaProfileBlock
@@ -748,8 +742,8 @@ function buildPersonaProfileReinforceDiagnostic(input: ProfileRecord = {}) {
     matched: !!input.matched,
     reason: normalizePersonaProfileText(input.reason || 'unknown', 40) || 'unknown',
     factHash: hashPersonaProfileValue(after.id || before.id || '', 10),
-    oldConfidence: Number(normalizePersonaProfileNumber(before.confidence, 0, 0, 1).toFixed(3)),
-    newConfidence: Number(normalizePersonaProfileNumber(after.confidence, 0, 0, 1).toFixed(3)),
+    oldConfidence: Number(clampNumber(before.confidence, 0, 0, 1).toFixed(3)),
+    newConfidence: Number(clampNumber(after.confidence, 0, 0, 1).toFixed(3)),
     effectiveConfidence,
     reinforceCount: Math.max(0, Math.floor(Number(after.reinforceCount) || 0)),
     quoteHash: hashPersonaProfileValue(input.quoteHash || '', 10),

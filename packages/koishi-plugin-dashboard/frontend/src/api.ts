@@ -1,7 +1,5 @@
-import { sourcePaused } from './shared/session'
+import { clearAdminToken, getAdminToken, sessionHeaders, setAdminToken } from './shared/session'
 const BASE = '/dashboard/api'
-const SERVER_TOKEN_KEY = 'dashboard_server_token'
-const LEGACY_ADMIN_TOKEN_KEY = 'dashboard_admin_token'
 
 import type {
   ApiMessageData,
@@ -25,27 +23,7 @@ import type {
   CapabilityUsageResponse,
 } from './services/ai-model-api-model'
 
-function getAdminToken(): string {
-  try {
-    const raw = localStorage.getItem(SERVER_TOKEN_KEY) || localStorage.getItem(LEGACY_ADMIN_TOKEN_KEY)
-    if (!raw) return ''
-    const { token, expires } = JSON.parse(raw)
-    if (Date.now() > expires) { clearAdminToken(); return '' }
-    return token
-  } catch { return '' }
-}
-
-function setAdminToken(token: string) {
-  // 12 小时有效期
-  const data = JSON.stringify({ token, expires: Date.now() + 43200000 })
-  localStorage.setItem(SERVER_TOKEN_KEY, data)
-  localStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY)
-}
-
-function clearAdminToken() {
-  localStorage.removeItem(SERVER_TOKEN_KEY)
-  localStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY)
-}
+// --- 登录状态与鉴权头 --- //
 
 // Clears both authentication layers and tells the application why login is required again.
 function clearDashboardSession(reason = '登录已失效，请重新登录') {
@@ -54,18 +32,7 @@ function clearDashboardSession(reason = '登录已失效，请重新登录') {
   window.dispatchEvent(new CustomEvent('auth-expired', { detail: { reason } }))
 }
 
-function headers(admin = false): Record<string, string> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (sourcePaused()) h['X-Dashboard-Password-Only'] = '1'
-  const token = localStorage.getItem('dashboard_token')
-  if (token) h['Authorization'] = 'Bearer ' + token
-  if (admin) {
-    const adminToken = getAdminToken()
-    if (adminToken) h['X-Admin-Token'] = adminToken
-  }
-  return h
-}
-
+// 访问令牌失效时通知应用返回登录页。
 function handle401(res: Response): boolean {
   if (res.status === 401) {
     clearDashboardSession()
@@ -74,6 +41,7 @@ function handle401(res: Response): boolean {
   return false
 }
 
+// 识别需要管理员复核的响应。
 export function isAdminRequired(res: { code?: string, data?: unknown } | null | undefined): boolean {
   if (!res) return false
   if (res.code === 'ADMIN_REQUIRED') return true
@@ -81,80 +49,67 @@ export function isAdminRequired(res: { code?: string, data?: unknown } | null | 
   return !!data && typeof data === 'object' && !Array.isArray(data) && (data as { code?: unknown }).code === 'ADMIN_REQUIRED'
 }
 
-// 将调用方取消转发给超时控制器，完成时释放计时器及监听。
-function withTimeout(ms = 10000, callerSignal?: AbortSignal) {
-  const ctrl = new AbortController()
-  const cancel = () => ctrl.abort()
+// --- 已登录请求 --- //
+
+// 统一请求超时、页面取消和登录过期处理，保留各业务接口的响应结构。
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, data: unknown,
+  admin: boolean, timeoutMs = 10000, callerSignal?: AbortSignal,
+): Promise<ApiResult<T | null>> {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
   if (callerSignal?.aborted) cancel()
   else callerSignal?.addEventListener('abort', cancel, { once: true })
-  const timer = setTimeout(() => ctrl.abort(), ms)
-  return { signal: ctrl.signal, stopTimer: () => clearTimeout(timer), clear: () => { clearTimeout(timer); callerSignal?.removeEventListener('abort', cancel) } }
-}
-
-// 读取请求同时接受页面取消和接口超时，过期响应不能清除当前登录状态。
-async function get<T = unknown>(path: string, admin = false, timeoutMs = 10000, callerSignal?: AbortSignal): Promise<ApiResult<T | null>> {
-  const { signal, clear, stopTimer } = withTimeout(timeoutMs, callerSignal)
+  const timer = setTimeout(cancel, timeoutMs)
   try {
-    const res = await fetch(BASE + path, { headers: headers(admin), signal })
-    stopTimer()
+    const options: RequestInit = { headers: sessionHeaders(admin ? getAdminToken() : ''), signal: controller.signal }
+    if (method !== 'GET') {
+      options.method = method
+      options.body = JSON.stringify(data)
+    }
+    const res = await fetch(BASE + path, options)
+    // 与已有接口一致，收到响应头就停止超时计时，页面仍可中止正文读取。
+    clearTimeout(timer)
     if (callerSignal?.aborted) return { ok: false, data: null }
-    if (res.status === 403) { const j = await res.json(); return { ok: false, data: j, code: j.code } }
+    if (res.status === 403) {
+      const denied = await res.json()
+      return { ok: false, data: denied, code: denied.code }
+    }
     if (handle401(res)) return { ok: false, data: null }
     return { ok: res.ok, data: await res.json() }
-  } catch (e) {
+  } catch (error) {
     if (callerSignal?.aborted) return { ok: false, data: null }
-    if (e instanceof DOMException && e.name === 'AbortError') return { ok: false, data: { message: '请求超时' } as T }
-    return { ok: false, data: { message: errorMessage(e) } as T }
-  } finally { clear() }
-}
-
-async function put<T = unknown>(path: string, data: unknown, admin = false): Promise<ApiResult<T | null>> {
-  const { signal, clear } = withTimeout()
-  try {
-    const res = await fetch(BASE + path, { method: 'PUT', headers: headers(admin), body: JSON.stringify(data), signal })
-    clear()
-    if (res.status === 403) { const j = await res.json(); return { ok: false, data: j, code: j.code } }
-    if (handle401(res)) return { ok: false, data: null }
-    return { ok: res.ok, data: await res.json() }
-  } catch (e) {
-    clear()
-    if (e instanceof DOMException && e.name === 'AbortError') return { ok: false, data: { message: '请求超时' } as T }
-    return { ok: false, data: { message: errorMessage(e) } as T }
+    const message = error instanceof DOMException && error.name === 'AbortError' ? '请求超时' : errorMessage(error)
+    return { ok: false, data: { message } as T }
+  } finally {
+    clearTimeout(timer)
+    callerSignal?.removeEventListener('abort', cancel)
   }
 }
 
-async function del<T = unknown>(path: string, data: unknown, admin = false): Promise<ApiResult<T | null>> {
-  const { signal, clear } = withTimeout()
-  try {
-    const res = await fetch(BASE + path, { method: 'DELETE', headers: headers(admin), body: JSON.stringify(data), signal })
-    clear()
-    if (res.status === 403) { const j = await res.json(); return { ok: false, data: j, code: j.code } }
-    if (handle401(res)) return { ok: false, data: null }
-    return { ok: res.ok, data: await res.json() }
-  } catch (e) {
-    clear()
-    if (e instanceof DOMException && e.name === 'AbortError') return { ok: false, data: { message: '请求超时' } as T }
-    return { ok: false, data: { message: errorMessage(e) } as T }
-  }
+// 读取数据时不发送请求体。
+function get<T = unknown>(path: string, admin = false, timeoutMs?: number, signal?: AbortSignal) {
+  return request<T>('GET', path, undefined, admin, timeoutMs, signal)
 }
 
-// 允许页面结束自己的等待，并忽略已经取消的启动请求的鉴权结果。
-async function post<T = unknown>(path: string, data: unknown, admin = false, timeoutMs = 10000, callerSignal?: AbortSignal): Promise<ApiResult<T | null>> {
-  const { signal, clear, stopTimer } = withTimeout(timeoutMs, callerSignal)
-  try {
-    const res = await fetch(BASE + path, { method: 'POST', headers: headers(admin), body: JSON.stringify(data), signal })
-    stopTimer()
-    if (callerSignal?.aborted) return { ok: false, data: null }
-    if (res.status === 403) { const j = await res.json(); return { ok: false, data: j, code: j.code } }
-    if (handle401(res)) return { ok: false, data: null }
-    return { ok: res.ok, data: await res.json() }
-  } catch (e) {
-    if (callerSignal?.aborted) return { ok: false, data: null }
-    if (e instanceof DOMException && e.name === 'AbortError') return { ok: false, data: { message: '请求超时' } as T }
-    return { ok: false, data: { message: errorMessage(e) } as T }
-  } finally { clear() }
+// 创建资源或发起操作，支持独立的等待时间和取消信号。
+function post<T = unknown>(path: string, data: unknown, admin = false, timeoutMs?: number, signal?: AbortSignal) {
+  return request<T>('POST', path, data, admin, timeoutMs, signal)
 }
 
+// 更新已有资源。
+function put<T = unknown>(path: string, data: unknown, admin = false) {
+  return request<T>('PUT', path, data, admin)
+}
+
+// 按请求体中指定的标识移除资源。
+function del<T = unknown>(path: string, data: unknown, admin = false) {
+  return request<T>('DELETE', path, data, admin)
+}
+
+// --- 会话与设备 --- //
+
+// 登录和密码重置不附带已有凭据，保留服务端的错误正文。
 async function postPlain<T = unknown>(path: string, data: unknown): Promise<ApiResult<T>> {
   const res = await fetch(BASE + path, {
     method: 'POST',
@@ -189,11 +144,13 @@ export function unbindMobile() {return post('/mobile/unbind',{})}
 export async function changePassword(type: string, oldPassword: string, newPassword: string): Promise<ApiResult<ApiMessageData | null>> { return put<ApiMessageData>('/auth/password', { type, oldPassword, newPassword }, true) }
 export async function resetPassword(resetToken: string): Promise<ApiResult<ApiMessageData>> { return postPlain<ApiMessageData>('/auth/reset-password', { resetToken }) }
 export { setAdminToken, getAdminToken, clearAdminToken, clearDashboardSession }
+
+// --- 状态、人格与群组 --- //
+
 export async function fetchStatus(): Promise<ApiResult<StatusData | null>> { return get<StatusData>('/status') }
 export async function fetchPersonas() { return get('/personas') }
 export async function fetchPersonaDetail(name: string) { return get('/personas?name=' + encodeURIComponent(name)) }
 export async function fetchPersonaDiagnostics() { return get('/persona-diagnostics') }
-export async function fetchModes() { return get('/modes') }
 export async function fetchWhitelist(): Promise<ApiResult<WhitelistMap | null>> { return get<WhitelistMap>('/whitelist', true) }
 // 读取当前机器人所在群的名称，沿用控制台的管理员鉴权。
 export async function fetchGroupNames(signal?: AbortSignal): Promise<ApiResult<GroupNamesResponse | null>> { return get<GroupNamesResponse>('/groups', true, 10000, signal) }
@@ -223,6 +180,9 @@ export async function fetchQQToken() { return get('/qq/token', true) }
 export async function fetchSSHInfo() { return get('/qq/ssh-info', true) }
 export async function fetchSelfId() { return get('/qq/selfid') }
 export async function updateSelfId(selfId: string) { return put('/qq/selfid', { selfId }, true) }
+
+// --- 部署与协议 --- //
+
 export async function fetchDeployConfig() { return get('/deploy/config', true) }
 export async function updateDeployConfig(data: unknown) { return put('/deploy/config', data, true) }
 export async function previewDeploy(data: unknown) { return post('/deploy/preview', data, true, 10 * 60 * 1000) }
@@ -274,17 +234,17 @@ export async function previewLocalConfigDelete() { return get('/deploy/local-con
 export async function deleteLocalConfig() { return post('/deploy/local-config-delete', {}, true) }
 export async function previewLocalUninstall() { return get('/deploy/local-uninstall-preview', true, 60000) }
 export async function confirmLocalUninstall(options?: JsonObject) { return post('/deploy/local-uninstall', { ...(options || {}), confirm: true }, true, 180000) }
-export async function localBotStatus() { return get('/bot/local-status') }
-export async function localBotStop() { return post('/bot/local-stop', {}, true) }
 // 启动请求的取消只终止客户端等待，服务端构建自行结算。
 export async function rebuildFrontend(signal?: AbortSignal) { return post('/frontend/rebuild', {}, true, 10000, signal) }
 
 // 读取状态时沿用接口超时，轮次结束可取消在途读取。
 export async function rebuildFrontendStatus(signal?: AbortSignal) { return get('/frontend/rebuild-status', false, 10000, signal) }
-export async function fetchAdminIds() { return get('/admin-ids', true) }
-export async function updateAdminIds(ids: string[]) { return put('/admin-ids', { ids }, true) }
 export async function fetchThrottle() { return get('/throttle') }
 export async function saveThrottle(data: unknown) { return put('/throttle', data, true) }
+
+// --- 日志与资源 --- //
+
+// 将筛选条件转换为查询字符串，保留数组筛选项的顺序。
 function logParams(params: Record<string, unknown>) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
@@ -305,19 +265,7 @@ export function saveTraceConfig(data:{enabled:boolean;preview:boolean;confirmPre
 export function acknowledgeIncident(id:string) { return post('/message-trace/known',{id},true) }
 export async function fetchLoggingConfig(signal?:AbortSignal) { return get('/logging',false,10000,signal) }
 export async function saveLoggingConfig(data: unknown) { return put('/logging', data, true) }
-export async function fetchAgentConfig() { return get('/agent/config', true) }
-export async function saveAgentConfig(data: unknown) { return put('/agent/config', data, true) }
-export async function fetchAgentPersonas() { return get('/agent/personas', true) }
-export async function saveAgentPersona(data: unknown) { return put('/agent/persona', data, true) }
-export async function sendAgentMessage(message: string, history: unknown[] = []) { return post('/agent/chat', { message, history }, true, 10000) }
-export async function confirmAgentTool(pendingId = '') { return post('/agent/confirm', { pendingId }, true, 10000) }
-export async function fetchAgentTask(taskId: string) { return get('/agent/tasks/' + encodeURIComponent(taskId), true) }
-export async function rejectAgentTool(pendingId = '') { return post('/agent/reject', { pendingId }, true) }
-export async function fetchPendingAgentTools() { return get('/tools/pending', true) }
-export async function fetchAgentSessions() { return get('/agent/sessions', true) }
-export async function fetchAgentSession(id: string) { return get('/agent/sessions/' + encodeURIComponent(id), true) }
 export async function fetchResourceStatus(signal?: AbortSignal) { return get('/resource/status', false, 10000, signal) }
-export async function fetchResourceMode() { return get('/resource/mode') }
 export async function setResourceMode(serverMode: string) { return post('/resource/mode', { serverMode }, true) }
 export async function fetchResourceMemoryHistory(range = '5m', signal?: AbortSignal) { return get('/resource/memory-history?range=' + encodeURIComponent(range), false, 20000, signal) }
 // 按选中的状态查询任务，避免历史记录占满进行中或失败列表。
@@ -338,11 +286,11 @@ export async function fetchResourceDiagnosticDetail(recordId: string, signal?: A
   return get('/resource/diagnostics/detail?id=' + encodeURIComponent(recordId), false, 10000, signal)
 }
 export async function fetchResourceEvents(signal?: AbortSignal) { return get('/resource/events', false, 10000, signal) }
-export async function fetchResourceWorkers() { return get('/resource/workers') }
-export async function fetchResourceMedia() { return get('/resource/media') }
-export async function fetchResourcePrecompute() { return get('/resource/precompute') }
 export async function cancelResourceTask(taskId: string, reason = 'dashboard cancel') { return post('/resource/cancel', { taskId, reason }, true) }
 export async function setResourceMaintenance(enabled: boolean, message = '优化中，别急') { return post('/resource/maintenance', { enabled, message }, true) }
+
+// --- 图库与模型配置 --- //
+
 export async function fetchGalleryImages() { return get('/gallery') }
 export async function uploadGalleryImage(data: unknown) { return post('/gallery', data, true, 60000) }
 export async function deleteGalleryImage(idOrIds: string | string[]) { return del('/gallery', Array.isArray(idOrIds) ? { ids: idOrIds } : { id: idOrIds }, true) }

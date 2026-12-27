@@ -5,7 +5,7 @@
  * 边界: 不接管 worker 状态机，不创建新的资源中心，不复制 admission 判断树。
  */
 const { decideTaskDirective, readResourceContext, } = require('./resource-directive');
-const { RESOURCE_TASK_KIND, shouldYieldToToolActiveKind, } = require('../resource-common/resource-task-kinds');
+const { shouldYieldToToolActiveKind, } = require('../resource-common/resource-task-kinds');
 const { readResourceActivityLease, } = require('./resource-activity-lease');
 function normalizeResourceState(snapshot) {
     return String(snapshot?.resourceState || 'yellow');

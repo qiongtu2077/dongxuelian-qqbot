@@ -4,6 +4,7 @@
  * 边界: 不决定随机触发，不写 conversation，由调用方负责随机/历史上下文。
  * 状态: sendFailState 为进程内风控状态，重启后重建。
  */
+import { stringifyError } from '../core/values'
 const { h } = require('koishi') as typeof import('koishi')
 const { sendReply } = require('./reply') as typeof import('./reply')
 import { assertChatTurnActive, sendWithChatTurn } from '../lifecycle/chat-turn-budget'
@@ -152,10 +153,6 @@ const sendFailState: SendFailState = {
   notifyScheduled: false,
 }
 
-function getSafeSendErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function asSafeSendBasicSession(session: SafeSendSessionLike): BasicSessionLike {
   return session as BasicSessionLike
 }
@@ -172,6 +169,7 @@ function logStaleRandomSkip(ctx: SafeSendContext, stage: string, options: SendOp
   } catch { /* non-critical: diagnostic logging only */ }
 }
 
+// 向管理员通报连续发送失败引起的消息限制。
 async function notifyAdminsSendFailure(ctx: SafeSendContext, bot: BotLike | null | undefined): Promise<void> {
   const admins = getAdminUserIds(true)
   const msg = '⚠️ 连续发送失败，已进入消息受限状态'
@@ -184,7 +182,7 @@ async function notifyAdminsSendFailure(ctx: SafeSendContext, bot: BotLike | null
           await bot.internal.sendPrivateMsg(id, msg)
         }
       } catch (error) {
-        ctx.logger('dongxuelian-ai').warn('notify admin send failure: ' + getSafeSendErrorMessage(error))
+        ctx.logger('dongxuelian-ai').warn('notify admin send failure: ' + stringifyError(error))
       }
     })
   )
@@ -234,20 +232,21 @@ function canSendDuringSafeSendWindow(ctx: SafeSendContext, session: SafeSendSess
   return true
 }
 
+// 更新发送失败计数并处理达到限制后的通知。
 async function handleRateLimitedSendFailure(ctx: SafeSendContext, session: SafeSendSessionLike, error: unknown, now: number, resolveBot: ResolveBot = null): Promise<void> {
   const getBot = typeof resolveBot === 'function' ? resolveBot : createBotResolver(ctx, session)
   sendFailState.streak++
   sendFailState.lastFailAt = now
-  ctx.logger('dongxuelian-ai').error(`safeSendReply: rate limited (streak=${sendFailState.streak}): ${getSafeSendErrorMessage(error)}`)
+  ctx.logger('dongxuelian-ai').error(`safeSendReply: rate limited (streak=${sendFailState.streak}): ${stringifyError(error)}`)
   if (sendFailState.streak <= 2) {
     sendFailState.lastNotifyAt = now
     notifyAdminsSendFailure(ctx, getBot()).catch((notifyError) => {
-      ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${getSafeSendErrorMessage(notifyError)}`)
+      ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${stringifyError(notifyError)}`)
     })
   } else if (now - sendFailState.lastNotifyAt > sendFailState.notifyIntervalMs) {
     sendFailState.lastNotifyAt = now
     notifyAdminsSendFailure(ctx, getBot()).catch((notifyError) => {
-      ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${getSafeSendErrorMessage(notifyError)}`)
+      ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${stringifyError(notifyError)}`)
     })
   }
   if (sendFailState.streak >= sendFailState.maxStreak) {
@@ -267,7 +266,7 @@ async function handleRateLimitedSendFailure(ctx: SafeSendContext, session: SafeS
               return bot.sendPrivateMessage(id, unlockMsg)
             }
           } catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`notify admin unlock failed: ${getSafeSendErrorMessage(error)}`)
+            ctx.logger('dongxuelian-ai').warn(`notify admin unlock failed: ${stringifyError(error)}`)
           }
         }))
       }, 30 * 60 * 1000)
@@ -372,7 +371,7 @@ async function safeSendReply(ctx: SafeSendContext, session: SafeSendSessionLike,
       await sendWithChatTurn(() => observeSend(() => session.send('我被盯上了，有内鬼终止交易'), 'notice'))
       return
     } catch (error) {
-      ctx.logger('dongxuelian-ai').error(`safeSendReply: restricted notice failed: ${getSafeSendErrorMessage(error)}`)
+      ctx.logger('dongxuelian-ai').error(`safeSendReply: restricted notice failed: ${stringifyError(error)}`)
       return
     }
   }
@@ -482,9 +481,9 @@ async function safeSendRareVoice(ctx: SafeSendContext, session: SafeSendSessionL
     return sent
   } catch (error) {
     logRareVoiceEvent(ctx, session, { stage: 'send_result', reason: 'exception', sent: false,
-      error: getSafeSendErrorMessage(error), elapsedMs: Date.now() - startedAt })
+      error: stringifyError(error), elapsedMs: Date.now() - startedAt })
     try {
-      ctx.logger('dongxuelian-ai').warn(`safeSendRareVoice failed: ${getSafeSendErrorMessage(error)}`)
+      ctx.logger('dongxuelian-ai').warn(`safeSendRareVoice failed: ${stringifyError(error)}`)
     } catch { /* non-critical: logging only */ }
     return false
   }

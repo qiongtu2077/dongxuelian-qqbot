@@ -11,7 +11,8 @@ async function run(t) {
   })
   t.check('SL session rebuild recovers real transport and respects stop/dispose/protocol scope',
     result.status === 0 && result.stdout.includes('SL reconnect tests passed: 5; failed: 0'),
-    result.error?.message || `${result.stdout}\n${result.stderr}`)
+    // 即使没有异常堆栈，也保留退出码、终止信号和最后完成的真实传输阶段。
+    [`status=${result.status} signal=${result.signal}`, result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n'))
 }
 
 module.exports = { run }

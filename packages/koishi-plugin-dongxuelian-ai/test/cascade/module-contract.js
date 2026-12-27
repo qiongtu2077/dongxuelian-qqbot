@@ -67,6 +67,7 @@ async function runModuleContract(context) {
     dashboardGroupDirectory: path.join(PKG_ROOT, 'koishi-plugin-dashboard', 'lib', 'group-directory'),
     redactor: path.join(LIB, 'core', 'redactor'),
     utils: path.join(LIB, 'core', 'utils'),
+    values: path.join(LIB, 'core', 'values'),
     persona: path.join(LIB, 'persona', 'persona'),
     personaSchema: path.join(LIB, 'persona', 'persona-schema'),
     personaDiagnostics: path.join(LIB, 'persona', 'persona-diagnostics'),
@@ -250,6 +251,9 @@ async function runModuleContract(context) {
     publicManagementRuntime: path.join(LIB, 'public', 'management-runtime'),
     reportPeriod: path.join(LIB, 'daily-precompute', 'report-period'),
     reportRecords: path.join(LIB, 'daily-precompute', 'report-records'),
+    precomputeIndex: path.join(LIB, 'daily-precompute', 'precompute-index'),
+    precomputeStatus: path.join(LIB, 'daily-precompute', 'precompute-status'),
+    dailyCoverage: path.join(LIB, 'daily-precompute', 'daily-coverage'),
     reportAnalysis: path.join(LIB, 'daily-precompute', 'report-analysis'),
     help: path.join(HELP, 'index'),
   }
@@ -316,6 +320,7 @@ async function runModuleContract(context) {
     redactor: [
       'redactSensitiveText',
     ],
+    values: ['parseBoundedInteger', 'clampNumber', 'stringifyError'],
     utils: [
       'splitSentences', 'normalizeText', 'normalizeMessageText', 'sanitizeUserName', 'sanitizeUserInput', 'isJailbreakAttempt',
       'isHostileInput', 'isRareProvocation', 'isWideRareProvocation', 'getSenderUserId', 'hasAdminPermission',
@@ -785,6 +790,7 @@ async function runModuleContract(context) {
     agentWorkerSubmission: [
       'submitAgentWorkerTask', 'countActiveAgentWorkerTasks', 'formatAcceptedMessage',
     ],
+    resourceFiles: ['readJsonlWindow', 'readRecentJsonlEvents'],
     resourceTaskStore: [
       'ensureTaskDirs', 'writeWorkerEvent', 'createTaskId', 'submitResourceTask',
       'getResourceTaskById', 'getResourceTaskByIdForKind', 'findResourceTaskByKindAndChannel',
@@ -887,7 +893,10 @@ async function runModuleContract(context) {
       'loadManagementModule', 'listManagementModules',
     ],
     reportPeriod: ['createReportPeriod', 'resolveReportPeriod', 'isTimestampInReportPeriod', 'getReportIndexDates', 'getReportRecordExpiryMs'],
-    reportRecords: ['getReportIndexFile', 'appendReportRecord', 'scanReportIndex', 'readReportRecords'],
+    reportRecords: ['getReportIndexFile', 'appendReportRecord', 'scanReportIndex', 'readReportRecords', 'cleanupReportRecords'],
+    precomputeIndex: ['appendPrecomputeIndex', 'readPrecomputeIndex', 'getPrecomputeIndexFile', 'getPrecomputeCoverageFile', 'updatePrecomputeCoverage'],
+    precomputeStatus: ['readPrecomputeIndex', 'getPrecomputeSlotDir', 'getDailyFinalInputFile', 'getPrecomputeSummary'],
+    dailyCoverage: ['updatePrecomputeCoverage', 'tryUpdatePrecomputeCoverageIncrementally', 'readDailyCoverage'],
     reportAnalysis: ['createReportAnalysisDiagnostics', 'ReportAnalysisError', 'ReportRuntimeTimeoutError', 'isReportTotalTimeoutError', 'sanitizeReportDiagnosticText', 'sanitizeReportAnalysisDiagnostics'],
     dailyReportArtifacts: ['createTaskArtifactStore'],
     dailyReportStorage: ['PagedReportStore', 'ReportStoredDataError', 'projectReportUnitLocator'],
@@ -922,6 +931,7 @@ async function runModuleContract(context) {
   }
   check('dashboard trace configuration routes', ['GET','PUT'].every(method=>typeof modules.dashboardTrace.routes[method+' /dashboard/api/message-trace/config']==='function'))
   check('dashboard trace query routes', ['list','today','detail','copy'].every(name=>typeof modules.dashboardTraceQuery.routes['GET /dashboard/api/message-trace/'+name]==='function'))
+  check('daily report analysis, cache and display share one output version', modules.dailyReportExchange.GROUNDED_OUTPUT_VERSION === 'grounded-report-1')
   check('dashboard mobile registration root', modules['dashboard_mobile-state'].MOBILE_ROOT.endsWith('lianboard-devices'))
   check('dashboard mobile authentication routes', ['pair','pairing-info','migrate','migration/challenge','migration/authorize','challenge','authenticate','unbind','revoke'].every(name=>typeof modules['dashboard_routes/mobile'].routes['POST /dashboard/api/mobile/'+name]==='function'))
   check('dashboard incident categories', Object.keys(modules.traceSignals.categories).length === 7)
@@ -932,6 +942,10 @@ async function runModuleContract(context) {
   check('rareProvocation.RARE_PROVOCATION_PROMPT exported', typeof modules.rareProvocation.RARE_PROVOCATION_PROMPT === 'string')
   check('chat turn limits are immutable and preserve ordinary budget', Object.isFrozen(modules.chatTurnBudget.CHAT_TURN_LIMITS) && modules.chatTurnBudget.CHAT_TURN_LIMITS.normal === 60000 && modules.chatTurnBudget.CHAT_TURN_LIMITS.record === 180000)
   check('onebotEndpoint.DEFAULT_ONEBOT_WS_URL exported', typeof modules.onebotEndpoint.DEFAULT_ONEBOT_WS_URL === 'string' && modules.onebotEndpoint.DEFAULT_ONEBOT_WS_URL.startsWith('ws://127.0.0.1:'))
+  check('precompute clients share the same paths and coverage functions',
+    modules.reportRecords.REPORT_INDEX_ROOT === modules.precomputeStatus.INDEX_ROOT
+    && modules.precomputeIndex.readPrecomputeIndex === modules.precomputeStatus.readPrecomputeIndex
+    && modules.precomputeIndex.updatePrecomputeCoverage === modules.dailyCoverage.updatePrecomputeCoverage)
   check('reportRecords.REPORT_INDEX_ROOT exported', typeof modules.reportRecords.REPORT_INDEX_ROOT === 'string' && modules.reportRecords.REPORT_INDEX_ROOT.endsWith('index'))
   check('reportAnalysis fixed failure replies exported', typeof modules.reportAnalysis.REPORT_FAILURE_TEXT === 'string' && typeof modules.reportAnalysis.REPORT_TIMEOUT_TEXT === 'string')
   check('backgroundDirective exports sleep helper', typeof modules.backgroundDirective.getBackgroundDirectiveSleepMs === 'function')

@@ -22,7 +22,6 @@ const { redactSensitiveText } = loadManagementModule('core.redactor');
 const { createReportAnalysisDiagnostics, ReportAnalysisError, isReportTotalTimeoutError } = loadManagementModule('daily.reportAnalysis');
 const { hasActiveResourceActivityLease } = loadManagementModule('resource.activityLease');
 const serverModePolicy = loadManagementModule('resource.serverModePolicy');
-// 把未知错误压成稳定字符串，供 result.json 和 worker 日志使用。
 // 确保输出目录存在。
 function ensureOutputDir(dir) {
     fs.mkdirSync(dir, { recursive: true });

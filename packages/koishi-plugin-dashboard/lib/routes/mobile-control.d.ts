@@ -5,8 +5,7 @@ export declare function hostCpu(): {
     percent: number | null;
     sampledAt: number;
 };
-/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
-export declare function connectionEvidence(now: number): {
+export declare const connectionEvidence: (now: number, qq?: string) => {
     masked: string;
     adapter: string;
     account: string;

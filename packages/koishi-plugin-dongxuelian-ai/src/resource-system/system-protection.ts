@@ -3,6 +3,7 @@
  * 职责: 采集轻量进程/内存指标，记录内存告警和清理事件。
  * 边界: 只允许清理显式传入的子进程 pid，不执行服务管理或按进程名全局 kill。
  */
+import { parseBoundedInteger } from '../core/values'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { spawnSync } = require('child_process') as typeof import('child_process')
@@ -45,24 +46,17 @@ interface WindowsTerminationRuntime {
   killPid(pid: number): void
 }
 
-// Parse a bounded positive integer from env/options and fall back on invalid values.
-function parseBoundedPositiveInt(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
-
 const RESOURCE_SYSTEM_ROOT = path.join(DATA_DIR, 'resource-system')
 const RESOURCE_RETENTION_CONTROL_FILE = path.join(DATA_DIR, 'resource-retention-control.json')
 const PROCESS_METRICS_FILE_RE = /^process-metrics-\d{4}-\d{2}-\d{2}\.jsonl$/
-const PROCESS_METRICS_RETENTION_MS = parseBoundedPositiveInt(process.env.RESOURCE_PROCESS_METRICS_RETENTION_HOURS, 72, 1, 24 * 30) * 60 * 60 * 1000
-const PROCESS_METRICS_CLEANUP_INTERVAL_MS = parseBoundedPositiveInt(process.env.RESOURCE_PROCESS_METRICS_CLEANUP_INTERVAL_MS, 24 * 60 * 60 * 1000, 60 * 1000, 24 * 60 * 60 * 1000)
-const RESOURCE_HISTORY_RETENTION_MS = parseBoundedPositiveInt(process.env.RESOURCE_HISTORY_RETENTION_DAYS, 14, 1, 365) * 24 * 60 * 60 * 1000
-const RESOURCE_HISTORY_DELETE_BATCH = parseBoundedPositiveInt(process.env.RESOURCE_HISTORY_DELETE_BATCH, 100, 1, 1000)
-const PROCESS_METRICS_SAMPLE_INTERVAL_MS = parseBoundedPositiveInt(process.env.RESOURCE_PROCESS_METRICS_SAMPLE_INTERVAL_MS, 30000, 1000, 10 * 60 * 1000)
-const MEMORY_RED_THRESHOLD_MB = parseBoundedPositiveInt(process.env.RESOURCE_MEMORY_RED_THRESHOLD_MB, 300, 64, 8192)
-const MEMORY_RED_ALERT_COOLDOWN_MS = parseBoundedPositiveInt(process.env.RESOURCE_MEMORY_RED_ALERT_COOLDOWN_MS, 5 * 60 * 1000, 1000, 10 * 60 * 1000)
-const WORKER_MEMORY_ALERT_COOLDOWN_MS = parseBoundedPositiveInt(process.env.RESOURCE_WORKER_MEMORY_ALERT_COOLDOWN_MS, 30000, 1000, 10 * 60 * 1000)
+const PROCESS_METRICS_RETENTION_MS = parseBoundedInteger(process.env.RESOURCE_PROCESS_METRICS_RETENTION_HOURS, 72, 1, 24 * 30) * 60 * 60 * 1000
+const PROCESS_METRICS_CLEANUP_INTERVAL_MS = parseBoundedInteger(process.env.RESOURCE_PROCESS_METRICS_CLEANUP_INTERVAL_MS, 24 * 60 * 60 * 1000, 60 * 1000, 24 * 60 * 60 * 1000)
+const RESOURCE_HISTORY_RETENTION_MS = parseBoundedInteger(process.env.RESOURCE_HISTORY_RETENTION_DAYS, 14, 1, 365) * 24 * 60 * 60 * 1000
+const RESOURCE_HISTORY_DELETE_BATCH = parseBoundedInteger(process.env.RESOURCE_HISTORY_DELETE_BATCH, 100, 1, 1000)
+const PROCESS_METRICS_SAMPLE_INTERVAL_MS = parseBoundedInteger(process.env.RESOURCE_PROCESS_METRICS_SAMPLE_INTERVAL_MS, 30000, 1000, 10 * 60 * 1000)
+const MEMORY_RED_THRESHOLD_MB = parseBoundedInteger(process.env.RESOURCE_MEMORY_RED_THRESHOLD_MB, 300, 64, 8192)
+const MEMORY_RED_ALERT_COOLDOWN_MS = parseBoundedInteger(process.env.RESOURCE_MEMORY_RED_ALERT_COOLDOWN_MS, 5 * 60 * 1000, 1000, 10 * 60 * 1000)
+const WORKER_MEMORY_ALERT_COOLDOWN_MS = parseBoundedInteger(process.env.RESOURCE_WORKER_MEMORY_ALERT_COOLDOWN_MS, 30000, 1000, 10 * 60 * 1000)
 const DEFAULT_WORKER_RSS_LIMITS: Record<string, number> = {
   'daily-worker': Number(process.env.RESOURCE_DAILY_WORKER_RSS_MB || 900),
   'agent-worker': Number(process.env.RESOURCE_AGENT_WORKER_RSS_MB || 900),

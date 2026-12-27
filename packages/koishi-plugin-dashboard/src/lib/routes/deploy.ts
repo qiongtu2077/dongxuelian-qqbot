@@ -17,13 +17,12 @@ const {
   copyRecursiveSync,
   getOptionalErrorMessage: getLegacyErrorMessage,
 } = require('../utils') as typeof import('../utils')
-const { KOISHI_DIR, DATA_DIR, PLUGIN_ROOT, FE_DIR, DIST_DIR, LOCAL_DEPLOY_MANIFEST_FILE, LOCAL_NAPCAT_DIR_FILE, PORT, toProjectRel } = require('../paths') as typeof import('../paths')
+const { KOISHI_DIR, DATA_DIR, PLUGIN_ROOT, LOCAL_DEPLOY_MANIFEST_FILE, LOCAL_NAPCAT_DIR_FILE, PORT, toProjectRel } = require('../paths') as typeof import('../paths')
 const { requireAdmin, requireStrictAdmin } = require('../auth') as typeof import('../auth')
 const { getCommandInfo, getLocalToolCommand, checkPortState } = require('../tools') as typeof import('../tools')
-const { detectNapcatInstallation, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort } = require('../napcat') as typeof import('../napcat')
+const { detectNapcatInstallation, getNapcatStartEntry, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort } = require('../napcat') as typeof import('../napcat')
 const { buildFrontendDist } = require('../frontend') as typeof import('../frontend')
-const { localTasks, getTaskPublicStatus, spawnLocalTask, getRebuildStatus, setRebuildStatus } = require('../deploy-state') as typeof import('../deploy-state')
-const { readLastLogLines } = require('../logging') as typeof import('../logging')
+const { spawnLocalTask, getRebuildStatus, setRebuildStatus } = require('../deploy-state') as typeof import('../deploy-state')
 const dh = require('../deploy-helpers') as typeof import('../deploy-helpers')
 const remoteRelease = require('../remote-release') as typeof import('../remote-release')
 const cookieFile = require('koishi-plugin-local-video-sender/lib/cookie-file') as typeof import('koishi-plugin-local-video-sender/lib/cookie-file')
@@ -622,13 +621,14 @@ function handlePostNpmRepairAndInstall(req: IncomingMessage, res: ServerResponse
 
 function handleGetNpmInstallStatus(req: IncomingMessage, res: ServerResponse): void { return json(res, { ok: true, status: dh.getLocalNpmInstallStatus() }) }
 
+// 检查本地部署条件，定位 NapCat 启动入口并提交启动任务。
 function handlePostNapcatStart(req: IncomingMessage, res: ServerResponse): void {
   if (!requireAdmin(req, res)) return
   if (!dh.requireWindowsLocalDeployTarget(req, res)) return
   try {
     const current = dh.getLocalNapcatDeployStatus()
     if (current.running) return json(res, { ok: true, message: 'NapCat 看起来已经在运行', status: current })
-    const { detected, entry } = dh.getNapcatStartEntry()
+    const { detected, entry } = getNapcatStartEntry()
     if (!detected.found || !entry) return json(res, { ok: false, message: detected.reason || '未找到可启动的 NapCat，请先安装官方 Windows 包', napcat: detected }, 400)
     const ext = path.extname(entry).toLowerCase()
     const cwd = path.dirname(entry)

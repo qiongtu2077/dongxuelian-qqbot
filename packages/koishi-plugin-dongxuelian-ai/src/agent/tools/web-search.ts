@@ -2,6 +2,7 @@
  * MODULE: 联网搜索工具。
  * 优先使用 LLM API 内置搜索，不可用时降级到轻量 HTTP 搜索；Chromium 兜底需要显式启用。
  */
+import { stringifyError } from '../../core/values'
 const { requestChatCompletions } = require('../../core/api') as typeof import('../../core/api')
 const { loadConfig } = require('../../core/runtime-config') as typeof import('../../core/runtime-config')
 const { getSearchCapability } = require('../../core/utils') as typeof import('../../core/utils')
@@ -54,10 +55,6 @@ interface ApiSearchVerificationResult {
 
 interface ChatCompletionResult {
   content?: string
-}
-
-interface BrowserActionTool {
-  execute: (params?: Record<string, unknown>) => Promise<string>
 }
 
 const API_SEARCH_TIMEOUT_MS = 12000
@@ -273,10 +270,7 @@ function getBrowserSearchBlockReason() {
   return ''
 }
 
-function getWebSearchErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error || '')
-}
-
+// 用浏览器执行备用搜索，并在成功或失败后结束本轮浏览器会话。
 async function browserSearch(queries: string[], reason: string): Promise<string> {
   const browserAction = require('./browser-action') as typeof import('./browser-action')
   const results: string[] = []
@@ -288,7 +282,7 @@ async function browserSearch(queries: string[], reason: string): Promise<string>
         results.push(result)
         if (!/未提取到有效搜索结果|搜索结果质量较低|素材|模板/.test(String(result || ''))) break
       } catch (error) {
-        failures.push(`${query}: ${getWebSearchErrorMessage(error)}`)
+        failures.push(`${query}: ${stringifyError(error || '')}`)
         break
       }
     }
@@ -356,10 +350,8 @@ export = {
       }
       return fallbackSearch(queries, 'API 搜索没有返回可靠来源。')
     } catch (e) {
-      return fallbackSearch(queries, `API 搜索请求失败：${getWebSearchErrorMessage(e) || '未知错误'}。`)
+      return fallbackSearch(queries, `API 搜索请求失败：${stringifyError(e || '') || '未知错误'}。`)
     }
-
-    return fallbackSearch(queries, 'API 搜索没有返回可用结果。')
   },
   dangerous: false,
   defaultChannels: ['dashboard', 'qq'],

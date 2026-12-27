@@ -1,4 +1,4 @@
-import { asRecord } from '../types'
+import { asArray, asRecord, readNumber, readString } from '../types'
 
 export interface PersonaDiagnostic {
   level?: string
@@ -38,24 +38,6 @@ export interface VoiceAsset {
   missing?: boolean
 }
 
-// Reads an unknown persona API value as text.
-export function readString(value: unknown, fallback = ''): string {
-  if (typeof value === 'string') return value
-  if (value === undefined || value === null) return fallback
-  return String(value)
-}
-
-// Reads an unknown persona API value as a finite number.
-export function readNumber(value: unknown, fallback = 0): number {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-// Narrows an unknown persona API list at the boundary.
-export function listFromData<T>(value: unknown): T[] {
-  return Array.isArray(value) ? value as T[] : []
-}
-
 // Normalizes one cloned-voice asset returned by the backend.
 export function normalizeVoiceAsset(value: unknown): VoiceAsset | null {
   const raw = asRecord(value)
@@ -70,7 +52,7 @@ export function normalizeVoiceAsset(value: unknown): VoiceAsset | null {
     personaName: readString(raw.personaName),
     size: raw.size === undefined ? undefined : readNumber(raw.size),
     mtime: raw.mtime === undefined ? undefined : readNumber(raw.mtime),
-    referencedBy: listFromData<unknown>(raw.referencedBy).map(item => readString(item)).filter(Boolean),
+    referencedBy: asArray<unknown>(raw.referencedBy).map(item => readString(item)).filter(Boolean),
     isCurrent: !!raw.isCurrent,
     missing: !!raw.missing,
   }

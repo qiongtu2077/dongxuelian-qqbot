@@ -11,7 +11,6 @@ import { ChatTurnBudget, currentChatTurn, assertChatTurnActive, runWithChatTurn 
 import { traceEvent } from './diagnostics/message-trace/context'
 const {
   TEST_MODE_FILE, HOSTILE_MODE_FILE,
-  REQUEST_TIMEOUT,
   MAX_OUTPUT_CHARS_FRIENDLY, MAX_OUTPUT_CHARS_ABUSIVE,
   USER_PROFILE_DIR, POLITICAL_DETECT_FILE,
   JAILBREAK_OUTPUT_RE,
@@ -55,7 +54,6 @@ const {
 const { buildActiveGroupSceneNote } = require('./routing/group-scene-index') as typeof import('./routing/group-scene-index')
 const { buildRandomModePrompt } = require('./behavior/random-reply-mode') as typeof import('./behavior/random-reply-mode') // 随机回复内部 mode 协议
 const {
-  testChatPromptRegex,
   createChatPromptBaseMessages,
   createChatPromptNsfwMessage,
   resolveChatPromptPersonaLore,
@@ -352,10 +350,6 @@ function asFinalizeMessages(messages: ChatMessageLike[]): Parameters<typeof fina
   return messages as unknown as Parameters<typeof finalizeChatReply>[0]['messages']
 }
 
-function getChatErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error || '')
-}
-
 function getChatCompletionText(result: Awaited<ReturnType<typeof requestChatCompletions>> | string | null | undefined): string {
   if (typeof result === 'string') return result
   if (!result) return ''
@@ -430,10 +424,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 async function callOpenAIForText(messages: ChatMessageLike[], isRandom: boolean = false, extraBody: Record<string, unknown> = {}): Promise<string> {
   return toChatText(await callOpenAI(messages, isRandom, extraBody))
-}
-
-const callOpenAIForToolFlow: ChatToolFlowCallModel = async (messages, randomTriggered, extraBody = {}, tools = null): Promise<ChatToolFlowReply> => {
-  return await callOpenAI(messages, !!randomTriggered, extraBody, tools) as ChatToolFlowReply
 }
 
 const hostileLevelCache: Map<string, HostileLevelEntry> = new Map()
@@ -812,7 +802,7 @@ async function executeOwnedChatModelStage(input: ExecuteChatModelStageOptions, i
     currentUserId,
     channelKey,
     activeFileContext: { ...activeFileContext, ...imageToolContext },
-    fileFollowupState: fileFollowupState as unknown as Record<string, unknown>,
+    fileFollowupState,
     chatTools,
     callModel: callTurnModel,
   })

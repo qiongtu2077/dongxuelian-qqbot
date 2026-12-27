@@ -5,15 +5,13 @@
  * 边界：不注册 middleware、不发送消息、不改变概率或回复内容；只观察输入并写调试日志/诊断 JSONL。
  * 状态：不持有业务状态；随机语音概率按需从 random-voice-rate 读取。
  * ========================================================================== */
+const values_1 = require("../core/values");
 const path = require('path');
 const { logDebug, isDebugLogEnabled } = require('../core/logging-config');
 const { buildReplyTimingDiagnostic, formatReplyTimingDiagnostic, } = require('../reply/reply-timing');
 const { buildAffectRouterDiagnostic, formatAffectRouterDiagnostic, } = require('../behavior/affect-router');
 const { buildStickerShadowIngestPlan, formatStickerShadowIngestDiagnostic, buildStickerShadowSendPlan, formatStickerShadowSendDiagnostic, appendStickerShadowLog, } = require('../behavior/sticker-shadow');
 const { getRandomVoiceRate } = require('../behavior/random-voice-rate');
-function getErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function getStickerShadowLogFileResult(result) {
     if (result && typeof result === 'object' && 'file' in result)
         return String(result.file || '');
@@ -30,6 +28,7 @@ function withRandomVoiceRate(input = {}) {
             : input.randomVoiceRate,
     };
 }
+// 生成并记录本轮回复时机判断，诊断失败不影响聊天。
 function logReplyTimingDiagnostic(ctx, input = {}) {
     try {
         const diagnostic = buildReplyTimingDiagnostic(input);
@@ -37,10 +36,11 @@ function logReplyTimingDiagnostic(ctx, input = {}) {
         return diagnostic;
     }
     catch (error) {
-        logDebug(ctx, 'reply-timing', `diagnostic_failed ${getErrorMessage(error)}`);
+        logDebug(ctx, 'reply-timing', `diagnostic_failed ${(0, values_1.stringifyError)(error)}`);
         return null;
     }
 }
+// 仅在启用调试时记录情绪路由的判断依据。
 function logAffectRouterDiagnostic(ctx, input = {}) {
     if (!isDebugLogEnabled('affect-router'))
         return null;
@@ -50,7 +50,7 @@ function logAffectRouterDiagnostic(ctx, input = {}) {
         return diagnostic;
     }
     catch (error) {
-        logDebug(ctx, 'affect-router', `diagnostic_failed ${getErrorMessage(error)}`);
+        logDebug(ctx, 'affect-router', `diagnostic_failed ${(0, values_1.stringifyError)(error)}`);
         return null;
     }
 }
@@ -68,6 +68,7 @@ function logAffectRouterDiagnosticForOutputShadow(ctx, input = {}) {
         return logged;
     return buildAffectRouterDiagnosticForShadow(input);
 }
+// 按表情接收或发送阶段选择对应的诊断格式。
 function logStickerShadowPlan(ctx, plan) {
     if (!plan)
         return;
@@ -86,13 +87,14 @@ function logStickerShadowPlan(ctx, plan) {
     })
         .catch((error) => {
         try {
-            logDebug(ctx, 'sticker-shadow', `sticker_shadow_jsonl_failed reason=${getErrorMessage(error).slice(0, 80)} type=${plan.type || 'unknown'} mode=shadow_only prompt=unchanged send=unchanged`);
+            logDebug(ctx, 'sticker-shadow', `sticker_shadow_jsonl_failed reason=${(0, values_1.stringifyError)(error).slice(0, 80)} type=${plan.type || 'unknown'} mode=shadow_only prompt=unchanged send=unchanged`);
         }
         catch (debugError) {
             ignoreDiagnosticDebugFailure(debugError);
         }
     });
 }
+// 记录接收表情时的候选判断，不改变入库决策。
 function logStickerShadowIngestDiagnostic(ctx, input = {}) {
     if (!isDebugLogEnabled('sticker-shadow'))
         return null;
@@ -102,10 +104,11 @@ function logStickerShadowIngestDiagnostic(ctx, input = {}) {
         return plan;
     }
     catch (error) {
-        logDebug(ctx, 'sticker-shadow', `sticker_shadow_ingest_failed reason=${getErrorMessage(error).slice(0, 80)} mode=shadow_only prompt=unchanged send=unchanged`);
+        logDebug(ctx, 'sticker-shadow', `sticker_shadow_ingest_failed reason=${(0, values_1.stringifyError)(error).slice(0, 80)} mode=shadow_only prompt=unchanged send=unchanged`);
         return null;
     }
 }
+// 异步记录发送表情时的候选判断，避免阻塞消息发送。
 function logStickerShadowSendDiagnostic(ctx, input = {}) {
     if (!isDebugLogEnabled('sticker-shadow'))
         return null;
@@ -113,7 +116,7 @@ function logStickerShadowSendDiagnostic(ctx, input = {}) {
         .then((plan) => logStickerShadowPlan(ctx, plan))
         .catch((error) => {
         try {
-            logDebug(ctx, 'sticker-shadow', `sticker_shadow_send_failed reason=${getErrorMessage(error).slice(0, 80)} mode=shadow_only prompt=unchanged send=unchanged`);
+            logDebug(ctx, 'sticker-shadow', `sticker_shadow_send_failed reason=${(0, values_1.stringifyError)(error).slice(0, 80)} mode=shadow_only prompt=unchanged send=unchanged`);
         }
         catch (debugError) {
             ignoreDiagnosticDebugFailure(debugError);

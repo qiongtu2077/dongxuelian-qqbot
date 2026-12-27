@@ -13,7 +13,6 @@ type LocalTaskPublicStatus = ReturnType<DeployStateModule['getTaskPublicStatus']
 type CommandInfo = ReturnType<ToolsModule['getCommandInfo']>
 type PortState = ReturnType<ToolsModule['checkPortState']>
 type NapcatDetection = ReturnType<NapcatModule['detectNapcatInstallation']>
-type NapcatStartEntry = ReturnType<NapcatModule['getNapcatStartEntry']>
 
 interface UnsupportedPortState extends Record<string, unknown> {
   available: false
@@ -30,26 +29,15 @@ const crypto = require('crypto') as typeof import('crypto')
 const http = require('http') as typeof import('http')
 const https = require('https') as typeof import('https')
 const { execFileSync } = require('child_process') as typeof import('child_process')
-const { parsePositiveInt, getErrorMessage, json, log, shellQuote, commandQuote, isInsidePath, describeFsError, removePathWithRetry, ensureCleanDirectory, copyRecursiveSync, listFilesRecursive, uniquePaths } = require('./utils') as {
-  parsePositiveInt(value: unknown, fallback: number, min: number, max: number): number
-  getErrorMessage(error: unknown): string
-  json(res: unknown, data: unknown, status?: number): void
-  log(...args: unknown[]): void
-  shellQuote(value: unknown): string
-  commandQuote(value: unknown): string
-  isInsidePath(parent: string, child: string): boolean
-  describeFsError(error: unknown, fallback?: string): string
-  removePathWithRetry(target: string): void
-  ensureCleanDirectory(target: string): void
-  copyRecursiveSync(source: string, target: string): void
-  listFilesRecursive(root: string, matcher?: (filePath: string) => boolean): string[]
-  uniquePaths(paths: string[]): string[]
-}
-const { KOISHI_DIR, DATA_DIR, PORT, PLUGIN_ROOT, FE_DIR, DIST_DIR, LOCAL_DEPLOY_MANIFEST_FILE, LOCAL_NAPCAT_DIR_FILE, NPM_PROXY_ENV_KEYS, isGlobalLocalMode, isPackagedLocalWorkspace, getResourceRoot, toProjectRel, resolveProjectRel, runtimePath } = require('./paths') as PathsModule
+const {
+  parsePositiveInt, getErrorMessage, json, shellQuote, isInsidePath, describeFsError,
+  removePathWithRetry, ensureCleanDirectory, copyRecursiveSync, ensureWritableDir,
+} = require('./utils') as typeof import('./utils')
+const { KOISHI_DIR, DATA_DIR, PORT, LOCAL_DEPLOY_MANIFEST_FILE, NPM_PROXY_ENV_KEYS, isGlobalLocalMode, isPackagedLocalWorkspace, getResourceRoot, toProjectRel, resolveProjectRel, runtimePath } = require('./paths') as PathsModule
 const { getCommandInfo, getLocalToolCommand, getLocalToolEnv, getPortableNodeDir, checkPortState, redactProxyValue, parseProxyEndpoint, isLoopbackProxyHost, resolveKoishiListenPort } = require('./tools') as ToolsModule
-const { detectNapcatInstallation, getNapcatStartEntry: napcatGetStartEntry, findNapcatMarkers, sortNapcatEntries, inspectNapcatCandidate, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort, getNapcatToken } = require('./napcat') as NapcatModule
+const { detectNapcatInstallation, inspectNapcatCandidate, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort, getNapcatToken } = require('./napcat') as NapcatModule
 const { readLastLogLines } = require('./logging') as typeof import('./logging')
-const { localTasks, getTaskPublicStatus, spawnLocalTask, getNpmDiagnosticsCache, setNpmDiagnosticsCache, getRebuildStatus, setRebuildStatus } = require('./deploy-state') as DeployStateModule
+const { localTasks, getTaskPublicStatus, getNpmDiagnosticsCache, setNpmDiagnosticsCache } = require('./deploy-state') as DeployStateModule
 const remoteTarget = require('./remote-target') as typeof import('./remote-target')
 const {
   remoteJoin,
@@ -127,12 +115,6 @@ interface DownloadResult {
 }
 
 type DownloadCallback = (err: Error | null, filePath?: string, detail?: unknown) => void
-
-interface RunNpmOptions {
-  env?: Record<string, string>
-  cwd?: string
-  timeout?: number
-}
 
 interface ProxyEndpointLike {
   raw: string
@@ -388,10 +370,6 @@ interface ExecFileFailureLike {
   message?: unknown
 }
 
-interface PrepareNpmInstallOptions {
-  forceRepair?: boolean
-}
-
 interface GithubReleaseAsset {
   name?: string
   browser_download_url?: string
@@ -492,13 +470,6 @@ function requireWindowsLocalDeployTarget(req: IncomingMessage, res: ServerRespon
   if (target.canRunWindowsLocalDeploy) return true
   json(res, { ok: false, blocked: true, localDeployTarget: target, message: target.blockedReason }, 403)
   return false
-}
-
-function ensureWritableDir(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true })
-  const probe = path.join(dir, '.write-test-' + Date.now().toString(36))
-  fs.writeFileSync(probe, 'ok', 'utf8')
-  fs.unlinkSync(probe)
 }
 
 // 将打包资源同步至工作区，禁止整体替换或复制包含追踪数据的目录。
@@ -676,8 +647,6 @@ function formatLocalNpmCommand(args: string[] = []): string {
   return [shellQuote(npm)].concat(args.map(shellQuote)).join(' ')
 }
 
-function getNoProxyEnvOverrides(): Record<string, string> { return Object.fromEntries(NPM_PROXY_ENV_KEYS.map((key: string) => [key, ''])) }
-
 function runNpmConfigGet(name: string): string {
   const npm = getLocalToolCommand('npm')
   try {
@@ -687,15 +656,6 @@ function runNpmConfigGet(name: string): string {
       : execFileSync(npm, args, { cwd: KOISHI_DIR, env: getLocalToolEnv(), timeout: 8000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
     return redactProxyValue(output)
   } catch { return '' }
-}
-
-function runNpmCommand(args: string[], options: RunNpmOptions = {}): string {
-  const npm = getLocalToolCommand('npm')
-  const env = getLocalToolEnv(options.env || {})
-  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(npm)) {
-    return execFileSync('cmd.exe', ['/d', '/c', npm, ...args], { cwd: options.cwd || KOISHI_DIR, env, timeout: options.timeout || 12000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  }
-  return execFileSync(npm, args, { cwd: options.cwd || KOISHI_DIR, env, timeout: options.timeout || 12000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 function collectNpmInstallDiagnostics(force = false): NpmDiagnostics {
@@ -745,15 +705,6 @@ function diagnoseNpmProxy(diagnostics: NpmDiagnostics = {}): NpmProxyDiagnosis {
     if (portState.status !== 'occupied') staleLoopback.push({ ...item, portState })
   }
   return { candidates, loopback, staleLoopback, shouldBypass: staleLoopback.length > 0, reason: staleLoopback.length ? `检测到失效本机代理 ${staleLoopback.map(item => `${item.hostname}:${item.port}`).join('、')}` : (loopback.length ? '检测到本机代理端口正在监听' : '') }
-}
-
-function repairNpmProxyConfig(env: Record<string, string> = getNoProxyEnvOverrides()): NpmRepairAction[] {
-  const actions: NpmRepairAction[] = []
-  for (const args of [['config', 'delete', 'proxy', '--location=project'], ['config', 'delete', 'https-proxy', '--location=project'], ['config', 'set', 'registry', 'https://registry.npmmirror.com', '--location=project']] as string[][]) {
-    try { runNpmCommand(args, { env }); actions.push({ command: formatLocalNpmCommand(args), ok: true }) }
-    catch (e) { actions.push({ command: formatLocalNpmCommand(args), ok: false, message: getExecFileErrorText(e) }) }
-  }
-  return actions
 }
 
 function commandListForNpmProxyFix(hasNpmProxy: boolean, hasEnvProxy: boolean): string[] {
@@ -1191,36 +1142,18 @@ function installPortableNodeWindows(callback: InstallCallback) {
   })
 }
 
-function getNapcatStartEntry(): NapcatStartEntry {
-  const result = napcatGetStartEntry()
-  return result
-}
-
-function prepareNpmInstallRun(options: PrepareNpmInstallOptions = {}) {
-  const forceRepair = !!options.forceRepair
-  const diagnostics = collectNpmInstallDiagnostics(true)
-  const proxy = diagnostics.proxy || diagnoseNpmProxy(diagnostics)
-  const shouldClean = forceRepair || proxy.shouldBypass
-  const env = shouldClean ? getNoProxyEnvOverrides() : {}
-  const repair: NpmRepairState = { forced: forceRepair, automatic: !forceRepair && proxy.shouldBypass, envClearedForRetry: shouldClean, reason: shouldClean ? (proxy.reason || '已清理本次 npm install 的代理环境') : '', actions: [] }
-  if (shouldClean) repair.actions = repairNpmProxyConfig(env)
-  diagnostics.proxy = proxy
-  diagnostics.repair = repair
-  return { env, diagnostics, repair }
-}
-
 export = {
   MAX_DOWNLOAD_BYTES, MAX_DEPLOY_TASK_LOG_BYTES, MAX_DEPLOY_UPLOAD_BYTES, MAX_DOWNLOAD_REDIRECTS, MAX_JSON_RESPONSE_BYTES, HASH_CHUNK_BYTES,
   validateDeployServer, validateDeployAppDir, validateDeployTarget,
   remoteJoin, sshCommand, scpRemoteTarget, scpCommand,
   isBlockedDownloadHost, getLocalWorkDirSafety, getLocalDeployTarget, requireWindowsLocalDeployTarget,
-  ensureWritableDir, copyWorkspaceResource, ensurePackagedWorkspace, writeRuntimeLayout,
+  copyWorkspaceResource, ensurePackagedWorkspace, writeRuntimeLayout,
   testChinesePathWrite, inspectChinesePathWrite,
   safeDecodeURIComponent, sanitizeDownloadName, getContentDispositionFileName, ensureExtension,
   hasZipMagic, validateDownloadedFile, getDownloadFileName, downloadToRuntime,
-  psCommandArg, formatLocalNpmCommand, getNoProxyEnvOverrides, runNpmConfigGet, runNpmCommand,
+  psCommandArg, formatLocalNpmCommand, runNpmConfigGet,
   collectNpmInstallDiagnostics, collectNpmProxyCandidates, diagnoseNpmProxy,
-  repairNpmProxyConfig, commandListForNpmProxyFix, buildNpmInstallFailureGuide,
+  commandListForNpmProxyFix, buildNpmInstallFailureGuide,
   getBlockedLocalTaskStatus, fileSha256,
   readLocalDeployManifest, backupLocalDeployFile, writeTrackedLocalFile, writeLocalDeployManifest,
   getProjectDependencyStatus, getAiKeyStatus,
@@ -1231,5 +1164,4 @@ export = {
   findFilesRecursive, cleanupRuntimeInstallStaging, extractZipArchive,
   runNapcatInstallerIfPresent, findNapcatCopyRoot, buildNapcatManualSteps,
   downloadNapcatWindowsRelease, pickNodeWindowsRelease, findExtractedNodeRoot, installPortableNodeWindows,
-  getNapcatStartEntry, prepareNpmInstallRun,
 }

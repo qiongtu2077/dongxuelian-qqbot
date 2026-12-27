@@ -1,28 +1,6 @@
 /**
  * MODULE: Agent token/调用统计查询工具。
  */
-interface ToolDetailStats {
-  total: number
-  successRate: number
-  avgDurationMs: number
-  avgTokens: number
-}
-
-interface AgentStats {
-  total: number
-  successRate: number
-  success: number
-  failed: number
-  totalTokens: number
-  avgTokens: number
-  avgDurationMs: number
-  byChannel: {
-    qq?: number
-    dashboard?: number
-  }
-  byToolDetail?: Record<string, ToolDetailStats>
-}
-
 const { getStats } = require('../stats') as typeof import('../stats')
 
 async function executeGetTokenUsage(): Promise<string> {

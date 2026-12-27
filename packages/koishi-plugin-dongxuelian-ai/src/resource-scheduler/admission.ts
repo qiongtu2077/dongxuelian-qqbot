@@ -16,21 +16,7 @@ type AdmissionDecisionType = 'run_now' | 'queue' | 'downgrade' | 'defer' | 'reje
 
 type TaskBudgetInput = Record<string, unknown>
 
-interface TaskBudget {
-  taskId: string
-  kind: string
-  source: string
-  channelKey: string
-  userId: string
-  exclusive: boolean
-  priority: number
-  minMemMb: number
-  degradable: boolean
-  deferable: boolean
-  fallbacks: string[]
-  queueTimeoutMs: number
-  runTimeoutMs: number
-}
+type TaskBudget = ReturnType<typeof import('./task-budget').normalizeTaskBudget>
 
 interface ResourceSnapshotLike {
   resourceState: string
@@ -40,8 +26,8 @@ interface ResourceSnapshotLike {
   running: unknown | null
 }
 
-const { normalizeTaskBudget } = require('./task-budget') as { normalizeTaskBudget(input: TaskBudgetInput): TaskBudget }
-const { SCHEDULER_ROOT, readResourceSnapshot } = require('./resource-snapshot') as { SCHEDULER_ROOT: string; readResourceSnapshot(): ResourceSnapshotLike }
+const { normalizeTaskBudget } = require('./task-budget') as typeof import('./task-budget')
+const { SCHEDULER_ROOT, readResourceSnapshot } = require('./resource-snapshot') as typeof import('./resource-snapshot')
 
 const ADMISSION_EVENT_AGGREGATE_WINDOW_MS = Math.max(1000, Math.min(60000, Number(process.env.RESOURCE_ADMISSION_EVENT_AGGREGATE_MS || process.env.RESOURCE_ADMISSION_EVENT_DEDUPE_MS || 10000)))
 

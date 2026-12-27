@@ -35,10 +35,6 @@ function hasFrontendDistAssets(distDir = DIST_DIR) {
         return false;
     return refs.some(ref => /\.js$/i.test(ref));
 }
-function assertFrontendDistReady(distDir = DIST_DIR) {
-    if (!hasFrontendDistAssets(distDir))
-        throw new Error('frontend dist is missing or incomplete; rebuild frontend first');
-}
 function assertFrontendBuildSourceReady(feDir = FE_DIR) {
     const required = ['package.json', 'index.html', 'vite.config.ts', 'src'];
     for (const name of required) {
@@ -129,7 +125,6 @@ function buildFrontendDist(options = {}, callback) {
 module.exports = {
     getFrontendDistAssetRefs,
     hasFrontendDistAssets,
-    assertFrontendDistReady,
     assertFrontendBuildSourceReady,
     rollbackFrontendDist,
     buildFrontendDist,

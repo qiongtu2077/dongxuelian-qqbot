@@ -8,40 +8,15 @@ import type { IncomingMessage, ServerResponse } from 'http'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { exec, execSync } = require('child_process') as typeof import('child_process')
-const { json, collectBody, log, readFileSyncSafe, writeFileSyncSafe, sleepSync, shellQuote, getErrorMessage } = require('../utils') as {
-  json(res: unknown, data: unknown, status?: number): void
-  collectBody(req: unknown, res: unknown, callback: (body: string) => void | Promise<void>): void
-  log(message: unknown): void
-  readFileSyncSafe(filePath: string, maxBytes?: number): string
-  writeFileSyncSafe(filePath: string, content: unknown): void
-  sleepSync(ms: number): void
-  shellQuote(value: unknown): string
-  getErrorMessage(error: unknown): string
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: unknown, res: unknown): boolean }
-const { KOISHI_DIR, KOISHI_PID_FILE, DATA_DIR } = require('../paths') as { KOISHI_DIR: string; KOISHI_PID_FILE: string; DATA_DIR: string }
-const { checkPortState } = require('../tools') as { checkPortState(port: unknown): PortState }
-const { resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort, getLinuxNapcatQQExecutable, getNapcatToken } = require('../napcat') as {
-  resolveNapcatWebuiListenPort(): number
-  resolveNapcatOnebotListenPort(): number
-  getLinuxNapcatQQExecutable(): string
-  getNapcatToken(): string
-}
-const { readLoggingConfig, writeLoggingConfig, getFilteredLogEntries } = require('../logging') as {
-  readLoggingConfig(): unknown
-  writeLoggingConfig(config: unknown): { enabled?: boolean }
-  getFilteredLogEntries(options: Record<string, unknown>): unknown
-}
-const { resolveKoishiListenPort } = require('../tools') as { resolveKoishiListenPort(): number }
-const { waitKoishiPortFree } = require('../deploy-state') as { waitKoishiPortFree(): void }
-const { restartNapcatService } = require('../napcat-service') as {
-  restartNapcatService(serviceName: string, port: number, koishiDir: string, onebotPort: number): Promise<{ botReconnected: boolean }>
-}
+const { json, collectBody, log, readFileSyncSafe, writeFileSyncSafe, shellQuote, getErrorMessage } = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
+const { KOISHI_DIR, KOISHI_PID_FILE, DATA_DIR } = require('../paths') as typeof import('../paths')
+const { checkPortState, resolveKoishiListenPort } = require('../tools') as typeof import('../tools')
+const { resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort, getLinuxNapcatQQExecutable, getNapcatToken } = require('../napcat') as typeof import('../napcat')
+const { readLoggingConfig, writeLoggingConfig, getFilteredLogEntries } = require('../logging') as typeof import('../logging')
+const { waitKoishiPortFree } = require('../deploy-state') as typeof import('../deploy-state')
+const { restartNapcatService } = require('../napcat-service') as typeof import('../napcat-service')
 const { assertNapcatSelected } = require('../protocol-runtime') as typeof import('../protocol-runtime')
-
-interface PortState {
-  status: string
-}
 
 interface LegacyNapcatStatus {
   running: boolean
@@ -135,6 +110,7 @@ function normalizeQqNumber(value: unknown): string {
   return String(value || '').replace(/[^0-9]/g, '')
 }
 
+// 从当前 Koishi 配置读取账号，未配置或不可读时返回空字符串。
 function readKoishiSelfId(): string {
   try {
     const yml = fs.readFileSync(path.join(KOISHI_DIR, 'koishi.yml'), 'utf8')
@@ -143,6 +119,21 @@ function readKoishiSelfId(): string {
   } catch {
     return ''
   }
+}
+
+/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
+function connectionEvidence(now: number, qq = readKoishiSelfId()) {
+  const unknown = { masked:qq ? '••••'+qq.slice(-3) : '', adapter:'unknown', account:'unknown', uptimeMs:null }
+  try {
+    const row = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'bot-connection.json'), 'utf8'))
+    if (!Number.isSafeInteger(row.pid) || row.pid<=0 || !Number.isSafeInteger(row.at) || row.at>now ||
+        now-row.at>75000 || !Number.isSafeInteger(row.startedAt) || row.startedAt>row.at ||
+        !['connected','connecting','offline','unknown'].includes(row.adapter) ||
+        !['unknown','online','offline','mismatch'].includes(row.account)) return unknown
+    process.kill(row.pid,0)
+    return { masked:/^••••\d{1,3}$/.test(row.masked) ? row.masked : unknown.masked,
+      adapter:row.adapter, account:row.account, uptimeMs:now-row.startedAt }
+  } catch { return unknown }
 }
 
 // Replaces a configuration file in its own directory while preserving its existing mode.
@@ -165,9 +156,10 @@ function resolveNapcatRestartQq(): string {
 
 // --- Route Handlers ---
 
-function handleGetBotStatus(req: IncomingMessage, res: ServerResponse): void {
-  const { connectionEvidence } = require('./mobile-control') as typeof import('./mobile-control')
-  const evidence = connectionEvidence(Date.now())
+// 同一份账号快照用于在线状态和页面显示，避免重复读取配置。
+function handleGetBotStatus(_req: IncomingMessage, res: ServerResponse): void {
+  const qq = readKoishiSelfId()
+  const evidence = connectionEvidence(Date.now(), qq)
   try {
     let running = 0
     if (process.platform === 'win32') {
@@ -176,7 +168,6 @@ function handleGetBotStatus(req: IncomingMessage, res: ServerResponse): void {
       const out = execSync("ps aux | grep 'koishi/lib/worker' | grep -v grep", { encoding: 'utf8', timeout: 3000 }).trim()
       running = out.split('\n').filter(Boolean).length
     }
-    const qq = readKoishiSelfId()
     return json(res, { running: running > 0 || evidence.uptimeMs!==null, workers: running, qq, evidence })
   } catch { return json(res, { running: evidence.uptimeMs!==null, workers: 0, evidence }) }
 }
@@ -383,7 +374,6 @@ export = {
   stopKoishiProcesses,
   getLegacyNapcatStatus,
   readKoishiSelfId,
+  connectionEvidence,
   resolveNapcatRestartQq,
-  readLoggingConfig,
-  writeLoggingConfig,
 }

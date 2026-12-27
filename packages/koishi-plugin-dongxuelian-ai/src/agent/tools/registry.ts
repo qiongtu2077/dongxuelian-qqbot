@@ -4,6 +4,7 @@
  * 边界: 不调 AI API、不读配置、不存用户状态。
  * 状态: toolRegistry (module-level const)。
  */
+import { stringifyError } from '../../core/values'
 const getTimeTool = require('./get-time') as typeof import('./get-time') & AgentTool
 const calculatorTool = require('./calculator') as typeof import('./calculator') & AgentTool
 const webSearchTool = require('./web-search') as typeof import('./web-search') & AgentTool
@@ -47,15 +48,6 @@ interface AgentTool {
 
 interface ToolGroup {
   tools: AgentTool[]
-}
-
-interface AgentChannelConfig {
-  enabled?: boolean
-  tools?: Record<string, boolean>
-}
-
-interface AgentToolsConfig {
-  channels: Record<string, AgentChannelConfig>
 }
 
 interface ToolExecuteResult {
@@ -121,10 +113,6 @@ function getToolDefinitions(channel: string = 'qq'): Array<{ type: 'function'; f
 }
 
 /** 安全执行工具：超时 + 错误包裹 */
-function getRegistryErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error || '')
-}
-
 async function executeTool(toolName: string, params: Record<string, unknown> = {}, context: Record<string, unknown> = {}): Promise<ToolExecuteResult> {
   const tool = toolRegistry[toolName]
   if (!tool) return { ok: false, text: `未知工具：${toolName}`, error: `未知工具：${toolName}` }
@@ -149,7 +137,7 @@ async function executeTool(toolName: string, params: Record<string, unknown> = {
     const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2)
     return { ok: true, text }
   } catch (err) {
-    const errorMessage = getRegistryErrorMessage(err)
+    const errorMessage = stringifyError(err || '')
     const message = `工具 '${toolName}' 执行失败: ${errorMessage}`
     return { ok: false, text: message, error: errorMessage }
   } finally {

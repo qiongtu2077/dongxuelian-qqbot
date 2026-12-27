@@ -1,4 +1,10 @@
-declare function parseSkillPositiveInt(value: string | number | undefined, fallback: number, min: number, max: number): number;
+/**
+ * MODULE: 技能文件加载 + 系统提示词构建。
+ * 职责: 从 core/modes/lore 三目录加载 SKILL*.md 文件，缓存内容，提供提示词构建器。
+ * 边界: 不调 AI API，不访问对话历史，不修改 messages 数组。
+ * 状态: skillsCache (Array), skillsContentCache (Object), fingerprint refresh promise。
+ */
+import { parseBoundedInteger } from '../../core/values';
 declare function readSkillTextIfSmall(file: string): Promise<string>;
 declare function stripSkillFrontmatter(text?: string): string;
 declare function getSkillDirectoryFingerprint(dir: string): Promise<string>;
@@ -15,7 +21,7 @@ declare function buildFriendlySafetyFramework(): string;
 declare function buildAbusiveSystemPrompt(): string;
 declare function getSkillsCount(): number;
 declare const _default: {
-    parseSkillPositiveInt: typeof parseSkillPositiveInt;
+    parseSkillPositiveInt: typeof parseBoundedInteger;
     readSkillTextIfSmall: typeof readSkillTextIfSmall;
     stripSkillFrontmatter: typeof stripSkillFrontmatter;
     getSkillDirectoryFingerprint: typeof getSkillDirectoryFingerprint;

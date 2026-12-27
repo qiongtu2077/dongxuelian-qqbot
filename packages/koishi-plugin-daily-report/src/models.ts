@@ -1,7 +1,8 @@
 /**
  * MODULE: 数据模型定义。
- * 参考Python插件的dataclass设计。
+ * 职责: 按日报引擎的正式输出结构构造内容，同时支持缺少审计信息的历史日报。
  */
+import { GROUNDED_OUTPUT_VERSION } from './report-exchange'
 import type { GroundedReportResult } from './report-runner'
 
 interface ReportDisplayState {
@@ -17,66 +18,29 @@ const REPORT_EMPTY_STATES = Object.freeze({
   review: '本期互动依据不足，暂不生成锐评。',
 })
 
-interface TokenUsage {
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-}
+// --- 分析结果与展示状态 --- //
 
-interface Topic {
-  id: number
-  title: string
-  summary: string
-  participants: string[]
-}
+// 分析结果和构造函数共享正式日报元素类型，旧数据允许缺少统计元信息。
+type Topic = GroundedReportResult['topics'][number]
+type UserTitle = GroundedReportResult['userTitles'][number]
+type GoldenQuote = GroundedReportResult['goldenQuotes'][number]
+type ReportContent = Pick<GroundedReportResult, 'topics' | 'userTitles' | 'goldenQuotes' | 'qualityReview' | 'tokenUsage'>
 
-interface UserTitle {
-  name: string
-  userId: string
-  title: string
-  reason: string
-  mbti: string
-}
-
-interface GoldenQuote {
-  content: string
-  sender: string
-  reason: string
-  userId: string
-}
-
-interface QualityDimension {
-  name: string
-  percentage: number
-  comment: string
-  color: string
-}
-
-interface QualityReview {
-  title: string
-  subtitle: string
-  dimensions: QualityDimension[]
-  summary: string
-}
-
-interface AnalysisResult extends ReportDisplayState {
-  topics: Topic[]
-  userTitles: UserTitle[]
-  goldenQuotes: GoldenQuote[]
-  qualityReview: QualityReview | null
-  tokenUsage: TokenUsage
+interface AnalysisResult extends ReportDisplayState, ReportContent {
   meta?: GroundedReportResult['meta']
 }
 
 // 只有整体成功且模块明确不足的新链结果可展示空态，旧链、失败或未知状态不能冒充不足。
 function getReportEmptyStates(analysis: ReportDisplayState): Partial<Record<keyof typeof REPORT_EMPTY_STATES, string>> {
   const result: Partial<Record<keyof typeof REPORT_EMPTY_STATES, string>> = {}
-  if (analysis.analysisVersion !== 'grounded-report-1' || analysis.meta?.analysisState !== 'complete') return result
+  if (analysis.analysisVersion !== GROUNDED_OUTPUT_VERSION || analysis.meta?.analysisState !== 'complete') return result
   for (const module of ['topics', 'quotes', 'portraits', 'review'] as const) {
     if (analysis.audit?.modules[module] === 'insufficient') result[module] = REPORT_EMPTY_STATES[module]
   }
   return result
 }
+
+// --- 结果构造 --- //
 
 /**
  * 创建默认的分析结果

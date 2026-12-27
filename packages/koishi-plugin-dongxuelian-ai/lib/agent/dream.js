@@ -4,7 +4,7 @@
  * Responsibility: expose Dream status and enqueue S2 memory compaction tasks.
  * Boundary: does not call LLM and does not rewrite memory files in Koishi main process.
  */
-const { DASHBOARD_MEMORY_DIR, DAILY_DIR, DREAM_SIZE_THRESHOLD, submitAgentMemoryCompactionTask, getDailyTotalSize, getDreamStatus: getMemoryDreamStatus, getLongTermFile, readLongTermFile, safeUserId, } = require('../resource-workers/memory-worker');
+const { DASHBOARD_MEMORY_DIR, DAILY_DIR, submitAgentMemoryCompactionTask, getDreamStatus: getMemoryDreamStatus, getLongTermFile, readLongTermFile, safeUserId, } = require('../resource-workers/memory-worker');
 const dreamLocks = new Map();
 // Submit a Dream compaction task once per user in the current process.
 async function runDream(userId) {
@@ -23,13 +23,6 @@ async function runDream(userId) {
     task.finally(() => dreamLocks.delete(lockKey));
     return task;
 }
-// Submit Dream compaction only when daily memory size reaches the threshold.
-async function runDreamIfNeeded(userId) {
-    const totalSize = await getDailyTotalSize(userId);
-    if (totalSize < DREAM_SIZE_THRESHOLD)
-        return null;
-    return runDream(userId);
-}
 // Return Dream status without invoking LLM work.
 function getDreamStatus(userId) {
     return getMemoryDreamStatus(userId);
@@ -38,7 +31,6 @@ module.exports = {
     DASHBOARD_MEMORY_DIR,
     DAILY_DIR,
     runDream,
-    runDreamIfNeeded,
     getDreamStatus,
     getLongTermFile,
     readLongTermFile,

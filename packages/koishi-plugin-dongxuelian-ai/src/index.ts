@@ -130,10 +130,8 @@ const {
 const {
   channelSharedCache,       // 频道共享消息缓存（群聊上下文窗口）
   channelTodayCache,        // 频道今日统计缓存
-  getConversationKey,       // 用户会话唯一标识生成
   getChannelKey,            // 频道唯一标识生成
   saveSharedChannelTurn,    // 保存群聊共享消息轮次
-  findChannelMessageById, collectReplyChain, // 消息查找 + 引用链收集
   getQuoteInfo,
   getQuotedMessageNote, getSharedContextNote, // 引用/共享上下文注入文本
   getRecentUserMessages,     // 取最近用户消息，用于搜索追问补全
@@ -148,15 +146,12 @@ const {
   sanitizeUserName,         // 昵称安全清洗
   extractAtIds,             // 提取消息中所有 @id
   isDirectAtBot, getBotMentionCount, hasOtherMentions, // @bot 检测
-  pickJailbreakFallbackReply, // 越狱兜底回复
-  readJsonFile,             // 文件 IO 工具
   shouldTriggerRandom, calculateWillFactor, // 随机触发判断 + 意愿因子计算
 } = require('./core/utils') as typeof import('./core/utils')
 const { logDebug } = require('./core/logging-config') as typeof import('./core/logging-config') // 调试日志输出
 const { shouldTriggerRareVoiceWithDiagnostics, logRareVoiceEvent } = require('./diagnostics/rare-voice-diagnostics') as typeof import('./diagnostics/rare-voice-diagnostics') // 罕见语音抽签与诊断
 const { buildPrivateSearchContext } = require('./routing/search-context') as typeof import('./routing/search-context')
-const agentEngine = require('./agent/engine') as typeof import('./agent/engine') // Agent 执行引擎
-const { enqueueAgentTask, configureAgentQueue } = require('./agent/queue') as typeof import('./agent/queue') // Agent 任务队列
+const { configureAgentQueue } = require('./agent/queue') as typeof import('./agent/queue') // Agent 任务队列
 const {
   handleChatResult,
   retellAgentResult,
@@ -362,31 +357,10 @@ interface IndexRepeatCandidate {
 type IndexBuildRepeatCandidate = (session: IndexRepeatSession, plain: string, analyzed?: IndexRepeatAnalysis) => IndexRepeatCandidate
 type IndexCheckGroupRepeat = (session: IndexRepeatSession, candidate: IndexRepeatCandidate | null | undefined, channelKey: string, currentUserId: string, now?: number) => IndexRepeatCandidate | null
 type IndexHandleCommandState = Parameters<typeof handleCommand>[2]
-type IndexHandleChatResultOptions = Parameters<typeof handleChatResult>[1]
-type IndexAgentTaskResult = Awaited<ReturnType<IndexHandleChatResultOptions['agentEngine']['run']>>
-type IndexHandleAgentAutoRouteInput = Parameters<typeof handleAgentAutoRoute>[0]
 
-interface IndexAgentTaskAdapterInput {
-  channelKey: string
-  userId: string
-  timeoutMs?: number
-  fn: () => Promise<IndexAgentTaskResult>
-}
-
-const configureAgentQueueForFlows: IndexHandleChatResultOptions['configureAgentQueue'] = (queueConfig): void => {
-  configureAgentQueue(queueConfig)
-}
-
+// 将命令处理器的可选参数转换为聊天调用参数。
 const callOpenAIForHandler: IndexHandleCommandState['callOpenAI'] = (messages, stream, options) => {
   return callOpenAI(messages, !!stream, options || {})
-}
-
-const enqueueAgentTaskForChatResult: IndexHandleChatResultOptions['enqueueAgentTask'] = async (input: IndexAgentTaskAdapterInput): Promise<IndexAgentTaskResult> => {
-  return await enqueueAgentTask(input) as IndexAgentTaskResult
-}
-
-const enqueueAgentTaskForAutoRoute: IndexHandleAgentAutoRouteInput['enqueueAgentTask'] = (input): Promise<unknown> => {
-  return enqueueAgentTask(input)
 }
 
 function getIndexErrorMessage(error: unknown): string {
@@ -495,7 +469,7 @@ function apply(ctx: IndexContext): void {
   registerCapabilityFailureContext(ctx as Parameters<typeof registerCapabilityFailureContext>[0])
   ctx.on('dispose', resetCapabilityFailureNotifier)
   ctx.on('dispose', flushTokenUsage)
-  registerPluginLifecycle(ctx, { agentEngine, configureAgentQueue, chat, retellAgentResult })
+  registerPluginLifecycle(ctx, { configureAgentQueue, chat, retellAgentResult })
   ctx.on('dispose', installMessageTraces(reason => ctx.logger('message-trace').warn(reason)))
 
   ctx.middleware(traceMiddleware<IndexSession>(async (session, next) => {
@@ -879,11 +853,7 @@ function apply(ctx: IndexContext): void {
                   isAdmin: hasAdminPermission(liveSession),
                   userText: p.combinedText,
                   randomTriggered: true,
-                  resolveBot,
                   chat: chat as unknown as Parameters<typeof handleChatResult>[1]['chat'],
-                agentEngine,
-                enqueueAgentTask: enqueueAgentTaskForChatResult,
-                configureAgentQueue: configureAgentQueueForFlows,
               })
               if (reply) {
                 reply = reply.replace(/【语音风格[：:][^】]+】/g, '').trim() || reply
@@ -1112,15 +1082,9 @@ function apply(ctx: IndexContext): void {
             userName,
             userText,
             forwardSummaryText,
-            randomTriggered,
             recentUserMessages,
-            searchContext: searchContext as unknown as Record<string, unknown>,
-            resolveBot,
-            chat,
-            agentEngine,
-            enqueueAgentTask: enqueueAgentTaskForAutoRoute,
-            configureAgentQueue: configureAgentQueueForFlows,
-            retellAgentResult: retellAgentResult as unknown as (result: unknown, input: Record<string, unknown>) => Promise<string>,
+            searchContext,
+            configureAgentQueue,
           })
           if (autoRouteResult.handled) {
             return safeSendReplyWithFreshness(ctx, liveSession, autoRouteResult.reply || '', randomTriggered, resolveBot, randomSendOptions)
@@ -1136,13 +1100,9 @@ function apply(ctx: IndexContext): void {
             isAdmin: hasAdminPermission(liveSession),
             userText,
             randomTriggered,
-            resolveBot,
-          searchContext,
-          chat: chat as unknown as Parameters<typeof handleChatResult>[1]['chat'],
-          agentEngine,
-          enqueueAgentTask: enqueueAgentTaskForChatResult,
-          configureAgentQueue: configureAgentQueueForFlows,
-        })
+            searchContext,
+            chat: chat as unknown as Parameters<typeof handleChatResult>[1]['chat'],
+          })
         if (!reply) { traceEvent('reply.empty',{reason:'empty_response'}); return }
         if (randomTriggered && chatMeta.randomReplyMode === 'ambient_water') {
           randomSendOptions = buildAmbientWaterSendOptions(randomSendOptions)

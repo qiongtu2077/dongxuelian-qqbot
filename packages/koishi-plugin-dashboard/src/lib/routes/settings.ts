@@ -11,24 +11,12 @@ const {
   writeFileSyncSafe,
   getErrorMessage,
   getObjectErrorMessage: getLegacyErrorMessage,
-} = require('../utils') as {
-  json(res: ServerResponse, data: unknown, status?: number): void
-  collectBody(req: IncomingMessage, res: ServerResponse, callback: (body: string) => void | Promise<void>): void
-  readFileSyncSafe(filePath: string, maxBytes?: number): string
-  writeFileSyncSafe(filePath: string, content: unknown): void
-  getErrorMessage(error: unknown): string
-  getObjectErrorMessage(error: unknown): unknown
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: IncomingMessage, res: ServerResponse): boolean }
+} = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
 const { ConfigTransactionError, executeConfigTransaction, recoverPendingConfigTransactions } = require('../config-transaction') as typeof import('../config-transaction')
-const { DATA_DIR, CUSTOM_PROVIDERS_FILE, FALLBACK_CHAINS_FILE } = require('../paths') as {
-  DATA_DIR: string
-  CUSTOM_PROVIDERS_FILE: string
-  FALLBACK_CHAINS_FILE: string
-}
+const { DATA_DIR, CUSTOM_PROVIDERS_FILE, FALLBACK_CHAINS_FILE } = require('../paths') as typeof import('../paths')
 const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime') as typeof import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')
 
-type RouteHandler = (req: IncomingMessage, res: ServerResponse, pathname: string, url: URL) => unknown
 type RegexRouteHandler = (req: IncomingMessage, res: ServerResponse, match: RegExpMatchArray, pathname: string, url: URL) => unknown
 type WhitelistType = 'summary' | 'random' | 'userBlacklist' | 'videoBlacklist'
 type WhitelistKind = 'array' | 'object'
@@ -98,34 +86,6 @@ interface SettingsJsonBody {
   providers?: unknown
   providerId?: unknown
   keyValue?: unknown
-}
-
-type UsageMetricKey = 'total' | 'requests' | 'input' | 'output' | 'cacheCreation' | 'cacheRead'
-type UsageMetrics = Record<UsageMetricKey, number>
-
-interface UsagePatch {
-  label?: string
-  provider?: string
-  total?: unknown
-  requests?: unknown
-  input?: unknown
-  output?: unknown
-  cacheCreation?: unknown
-  cacheRead?: unknown
-}
-
-interface UsageStat extends UsageMetrics {
-  key?: string
-  label?: string
-  provider?: string
-}
-
-type UsageMap = Record<string, UsageStat>
-
-interface UsageDay extends UsageMetrics {
-  date: string
-  models: UsageMap
-  [provider: string]: string | number | UsageMap
 }
 
 interface ToolSummary {
@@ -475,175 +435,6 @@ function verifyApiConfigReadback(providers: CustomProviderConfig[], chains: Fall
   }
 }
 
-function handleGetKeysUsage(req: IncomingMessage, res: ServerResponse): void {
-  if (!requireAdmin(req, res)) return
-  try {
-    const usageFile = path.join(DATA_DIR, 'token-usage.json')
-    if (!fs.existsSync(usageFile)) return json(res, { days: [], providers: [], models: [] })
-    const raw = fs.readFileSync(usageFile, 'utf8')
-    const parsed: unknown = JSON.parse(raw)
-    const data = isRecord(parsed) ? parsed : {}
-    const providers = new Map<string, UsageStat>()
-    const models = new Map<string, UsageStat>()
-    const toNum = (value: unknown): number => {
-      const n = Number(value || 0)
-      return Number.isFinite(n) && n > 0 ? n : 0
-    }
-    const addStat = (map: Map<string, UsageStat>, key: string, patch: UsagePatch = {}) => {
-      if (!key) return
-      const current = map.get(key) || { key, label: key, total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0 }
-      current.label = patch.label || current.label || key
-      current.provider = patch.provider || current.provider || ''
-      current.total += toNum(patch.total)
-      current.requests += toNum(patch.requests)
-      current.input += toNum(patch.input)
-      current.output += toNum(patch.output)
-      current.cacheCreation += toNum(patch.cacheCreation)
-      current.cacheRead += toNum(patch.cacheRead)
-      map.set(key, current)
-    }
-    const unknownModelKey = (provider: string): string => `${provider || 'unknown'}:unknown`
-    const normalizeModelKey = (model: unknown, provider = ''): string => {
-      const raw = String(model || '').trim()
-      const prov = String(provider || '').trim() || raw.split(':')[0]
-      if (!raw) return unknownModelKey(prov)
-      if (/:(?:legacy|unknown)$/i.test(raw)) return unknownModelKey(prov)
-      return raw
-    }
-    const addDayModelStat = (dayModels: UsageMap, key: string, patch: UsagePatch = {}) => {
-      if (!key) return
-      const current = dayModels[key] || { provider: patch.provider || '', total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0 }
-      current.provider = patch.provider || current.provider || ''
-      current.total += toNum(patch.total)
-      current.requests += toNum(patch.requests)
-      current.input += toNum(patch.input)
-      current.output += toNum(patch.output)
-      current.cacheCreation += toNum(patch.cacheCreation)
-      current.cacheRead += toNum(patch.cacheRead)
-      dayModels[key] = current
-    }
-    const addMetric = (target: UsageMap, provider: string, patch: UsagePatch = {}) => {
-      if (!provider) return
-      const current = target[provider] || { total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0 }
-      current.total += toNum(patch.total)
-      current.requests += toNum(patch.requests)
-      current.input += toNum(patch.input)
-      current.output += toNum(patch.output)
-      current.cacheCreation += toNum(patch.cacheCreation)
-      current.cacheRead += toNum(patch.cacheRead)
-      target[provider] = current
-    }
-    const reservedDayKeys = new Set(['date', 'total', 'input', 'output', 'cacheCreation', 'cacheRead', 'requests', 'models'])
-    const providerLabel = (p: string): string => p === 'opencode' ? 'OpenCode' : p === 'glm' ? 'GLM' : p === 'dashscope' ? '阿里云' : p === 'deepseek' ? 'DeepSeek' : p === 'mimorium' ? 'MiMo' : p
-    const days = Object.keys(data).sort().slice(-30).map((date): UsageDay => {
-      const rawSource = data[date]
-      const source = isRecord(rawSource) ? rawSource : {}
-      const day: UsageDay = { date, total: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, requests: 0, models: {} }
-      const sourceProviders = isRecord(source.providers) ? source.providers : null
-      if (sourceProviders) {
-        const providerTotals: Record<string, number> = {}
-        const modelTotalsByProvider: UsageMap = {}
-        for (const [prov, stat] of Object.entries(sourceProviders)) {
-          const statObj: UsagePatch = isRecord(stat) ? stat : {}
-          const value = isRecord(stat) ? toNum(statObj.total) : toNum(stat)
-          providerTotals[prov] = value
-          day[prov] = value
-          addStat(providers, prov, {
-            label: providerLabel(prov),
-            total: value,
-            requests: statObj.requests,
-            input: statObj.input,
-            output: statObj.output,
-            cacheCreation: statObj.cacheCreation,
-            cacheRead: statObj.cacheRead,
-          })
-        }
-        const sourceModels = isRecord(source.models) ? source.models : {}
-        for (const [model, stat] of Object.entries(sourceModels)) {
-          const statObj: UsagePatch = isRecord(stat) ? stat : {}
-          const provider = statObj.provider || String(model || '').split(':')[0]
-          const modelKey = normalizeModelKey(model, provider)
-          const modelTotal = toNum(statObj.total)
-          if (provider) addMetric(modelTotalsByProvider, provider, {
-            total: modelTotal,
-            requests: statObj.requests,
-            input: statObj.input,
-            output: statObj.output,
-            cacheCreation: statObj.cacheCreation,
-            cacheRead: statObj.cacheRead,
-          })
-          addDayModelStat(day.models, modelKey, {
-            provider,
-            total: modelTotal,
-            requests: toNum(statObj.requests),
-            input: toNum(statObj.input),
-            output: toNum(statObj.output),
-            cacheCreation: toNum(statObj.cacheCreation),
-            cacheRead: toNum(statObj.cacheRead),
-          })
-          addStat(models, modelKey, {
-            label: /:(?:legacy|unknown)$/i.test(String(model || '')) ? `${providerLabel(provider)} 未分模型` : modelKey,
-            provider,
-            total: modelTotal,
-            requests: statObj.requests,
-            input: statObj.input,
-            output: statObj.output,
-            cacheCreation: statObj.cacheCreation,
-            cacheRead: statObj.cacheRead,
-          })
-        }
-        for (const [prov, total] of Object.entries(providerTotals)) {
-          const modelStat: UsageStat = modelTotalsByProvider[prov] || { total: 0, requests: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0 }
-          const residual = total - toNum(modelStat.total)
-          if (residual > 0) {
-            const providerSource = sourceProviders[prov]
-            const providerStat: UsagePatch = isRecord(providerSource) ? providerSource : {}
-            const residualKey = unknownModelKey(prov)
-            const residualPatch = {
-              provider: prov,
-              total: residual,
-              requests: Math.max(0, toNum(providerStat.requests) - toNum(modelStat.requests)),
-              input: Math.max(0, toNum(providerStat.input) - toNum(modelStat.input)),
-              output: Math.max(0, toNum(providerStat.output) - toNum(modelStat.output)),
-              cacheCreation: Math.max(0, toNum(providerStat.cacheCreation) - toNum(modelStat.cacheCreation)),
-              cacheRead: Math.max(0, toNum(providerStat.cacheRead) - toNum(modelStat.cacheRead)),
-            }
-            addDayModelStat(day.models, residualKey, residualPatch)
-            addStat(models, residualKey, {
-              label: `${providerLabel(prov)} 未分模型`,
-              ...residualPatch,
-            })
-          }
-        }
-        day.total = toNum(source.total) || Object.keys(day).reduce((sum, key) => sum + (reservedDayKeys.has(key) ? 0 : toNum(day[key])), 0)
-        day.requests = toNum(source.requests)
-        day.input = toNum(source.input)
-        day.output = toNum(source.output)
-        day.cacheCreation = toNum(source.cacheCreation)
-        day.cacheRead = toNum(source.cacheRead)
-      } else {
-        for (const [prov, count] of Object.entries(source)) {
-          const value = toNum(count)
-          day[prov] = value
-          day.total += value
-          addStat(providers, prov, { label: providerLabel(prov), total: value })
-          if (!reservedDayKeys.has(prov)) {
-            const legacyKey = unknownModelKey(prov)
-            addDayModelStat(day.models, legacyKey, { provider: prov, total: value })
-            addStat(models, legacyKey, {
-              label: `${providerLabel(prov)} 未分模型`,
-              provider: prov,
-              total: value,
-            })
-          }
-        }
-      }
-      return day
-    })
-    return json(res, { days, providers: [...providers.values()], models: [...models.values()] })
-  } catch { return json(res, { days: [], providers: [], models: [] }) }
-}
-
 function handlePutKeys(req: IncomingMessage, res: ServerResponse): void {
   if (!requireAdmin(req, res)) return
   collectBody(req, res, (body) => {
@@ -835,7 +626,6 @@ const routes = {
   'GET /dashboard/api/whitelist': handleGetWhitelist,
   'PUT /dashboard/api/whitelist': handlePutWhitelist,
   'GET /dashboard/api/keys': handleGetKeys,
-  'GET /dashboard/api/keys/usage': handleGetKeysUsage,
   'PUT /dashboard/api/keys': handlePutKeys,
   'GET /dashboard/api/providers/custom': handleGetCustomProviders,
   'PUT /dashboard/api/providers/custom': handlePutCustomProviders,

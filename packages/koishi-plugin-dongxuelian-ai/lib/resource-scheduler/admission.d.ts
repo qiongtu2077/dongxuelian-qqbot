@@ -1,20 +1,6 @@
 type AdmissionDecisionType = 'run_now' | 'queue' | 'downgrade' | 'defer' | 'reject' | 'silent_drop';
 type TaskBudgetInput = Record<string, unknown>;
-interface TaskBudget {
-    taskId: string;
-    kind: string;
-    source: string;
-    channelKey: string;
-    userId: string;
-    exclusive: boolean;
-    priority: number;
-    minMemMb: number;
-    degradable: boolean;
-    deferable: boolean;
-    fallbacks: string[];
-    queueTimeoutMs: number;
-    runTimeoutMs: number;
-}
+type TaskBudget = ReturnType<typeof import('./task-budget').normalizeTaskBudget>;
 interface ResourceSnapshotLike {
     resourceState: string;
     botMode: string;

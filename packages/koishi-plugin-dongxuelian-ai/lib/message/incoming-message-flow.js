@@ -5,6 +5,7 @@
  * 边界: 不发送消息、不注册 middleware、不调用 chat/Agent；只做当前消息的入站材料处理。
  * 状态: 无模块级状态。
  */
+const values_1 = require("../core/values");
 const { getConversationKey } = require('../conversation');
 const { extractImageRefFromContent, getMessageSegments, getCurrentImageSegments, normalizeSegmentData, getFileSegmentData, getVoiceSegmentData, } = require('./message-segment');
 const { storeImageUrl, storeImageTargets, getImageEntry } = require('../media/image/image-store');
@@ -19,13 +20,9 @@ const { logStickerShadowIngestDiagnostic } = require('../diagnostics/diagnostics
 function getIncomingUserId(session) {
     return session.userId || session.author?.id || session.username || '';
 }
-// 将入站处理异常转换为可记录的错误文本。
-function getIncomingMessageFlowErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 // 使用插件日志记录语音落库失败，缺少上下文时保留控制台诊断。
 function warnIncomingAudioFailure(ctx, error) {
-    const message = `[incoming-message-flow] voice ingest failed: ${getIncomingMessageFlowErrorMessage(error)}`;
+    const message = `[incoming-message-flow] voice ingest failed: ${(0, values_1.stringifyError)(error)}`;
     const logger = ctx && typeof ctx.logger === 'function' ? ctx.logger('dongxuelian-ai') : null;
     if (logger && typeof logger.warn === 'function') {
         logger.warn(message);

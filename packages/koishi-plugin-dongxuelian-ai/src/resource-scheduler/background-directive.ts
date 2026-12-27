@@ -8,22 +8,11 @@ const {
   readResourceContext,
 } = require('./resource-directive') as typeof import('./resource-directive')
 const {
-  RESOURCE_TASK_KIND,
   shouldYieldToToolActiveKind,
 } = require('../resource-common/resource-task-kinds') as typeof import('../resource-common/resource-task-kinds')
 const {
   readResourceActivityLease,
 } = require('./resource-activity-lease') as typeof import('./resource-activity-lease')
-
-type ResourceDirectiveAction =
-  | 'pass'
-  | 'queue_daily'
-  | 'status_only'
-  | 'silent_drop'
-  | 'reject'
-  | 'defer'
-  | 'queue'
-  | 'downgrade'
 
 type BackgroundDirectiveAction = 'run' | 'park'
 

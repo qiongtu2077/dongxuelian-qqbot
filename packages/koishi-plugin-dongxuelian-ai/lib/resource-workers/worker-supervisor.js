@@ -4,6 +4,7 @@
  * 职责: 生成 worker 启动配置、记录 supervisor 状态、审计 stale running 任务。
  * 边界: 只定点清理明确归属当前异常任务的进程，不实现 S9 扩容迁移。
  */
+const values_1 = require("../core/values");
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -79,13 +80,7 @@ async function stopOwnedWorkerProcesses(timeoutMs = 5000) {
     clearOwnedWorkerProcesses();
     return { requested: targets.map(target => target.pid), forced };
 }
-function resolveBoundedNumber(value, fallback, min, max) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
-const RESOURCE_WORKER_ZOMBIE_STAGNATION_MS = resolveBoundedNumber(process.env.RESOURCE_WORKER_ZOMBIE_STAGNATION_MS, 15 * 60 * 1000, 60000, 60 * 60 * 1000);
+const RESOURCE_WORKER_ZOMBIE_STAGNATION_MS = (0, values_1.clampNumber)(process.env.RESOURCE_WORKER_ZOMBIE_STAGNATION_MS, 15 * 60 * 1000, 60000, 60 * 60 * 1000);
 // 判断 deferred 任务是否已经超过自身有效期。
 function isTaskExpired(task) {
     const expiresAt = Date.parse(String(task?.expiresAt || ''));

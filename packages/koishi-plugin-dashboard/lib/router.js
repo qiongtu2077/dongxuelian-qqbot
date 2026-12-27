@@ -1,40 +1,39 @@
 'use strict';
-const { authMiddleware } = require('./routes/auth');
-const galleryRoutes = require('./routes/gallery');
-const authRoutes = require('./routes/auth');
-const configRoutes = require('./routes/config');
-const agentRoutes = require('./routes/agent');
-const settingsRoutes = require('./routes/settings');
-const aiModelApiRoutes = require('./routes/ai-model-api');
-const botRoutes = require('./routes/bot');
-const deployRoutes = require('./routes/deploy');
-const resourceRoutes = require('./routes/resource');
-const participationRoutes = require('./routes/participation');
-const protocolRoutes = require('./routes/protocol');
-const jmAllowlistRoutes = require('./routes/jm-allowlist');
-const messageTraceRoutes = require('./routes/message-trace');
-const mobileRoutes = require('./routes/mobile');
+const authRoutes = require("./routes/auth");
+const galleryRoutes = require("./routes/gallery");
+const configRoutes = require("./routes/config");
+const agentRoutes = require("./routes/agent");
+const settingsRoutes = require("./routes/settings");
+const aiModelApiRoutes = require("./routes/ai-model-api");
+const botRoutes = require("./routes/bot");
+const deployRoutes = require("./routes/deploy");
+const resourceRoutes = require("./routes/resource");
+const participationRoutes = require("./routes/participation");
+const protocolRoutes = require("./routes/protocol");
+const jmAllowlistRoutes = require("./routes/jm-allowlist");
+const messageTraceRoutes = require("./routes/message-trace");
+const mobileRoutes = require("./routes/mobile");
+const modules = [
+    galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes,
+    botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes,
+    jmAllowlistRoutes, messageTraceRoutes, mobileRoutes,
+];
 const exactRoutes = new Map();
 const prefixRoutes = [];
 const regexRoutes = [];
-for (const mod of [galleryRoutes, authRoutes, configRoutes, agentRoutes, settingsRoutes, aiModelApiRoutes, botRoutes, deployRoutes, resourceRoutes, participationRoutes, protocolRoutes, jmAllowlistRoutes, messageTraceRoutes, mobileRoutes]) {
-    if (mod.routes)
-        for (const [key, handler] of Object.entries(mod.routes))
-            exactRoutes.set(key, handler);
-    if (mod.prefixRoutes) {
-        if (Array.isArray(mod.prefixRoutes)) {
-            for (const item of mod.prefixRoutes)
-                prefixRoutes.push(item);
-        }
-        else {
-            for (const [prefix, handler] of Object.entries(mod.prefixRoutes))
-                prefixRoutes.push({ prefix, method: prefix.split(' ')[0], handler });
-        }
+for (const mod of modules) {
+    for (const [key, handler] of Object.entries(mod.routes)) {
+        // 同名路由曾导致用量查询被静默覆盖，注册时直接指出冲突。
+        if (exactRoutes.has(key))
+            throw new Error('Dashboard 路由重复注册 ' + key);
+        exactRoutes.set(key, handler);
     }
+    if (mod.prefixRoutes)
+        prefixRoutes.push(...mod.prefixRoutes);
     if (mod.regexRoutes)
-        for (const item of mod.regexRoutes)
-            regexRoutes.push(item);
+        regexRoutes.push(...mod.regexRoutes);
 }
+// --- 鉴权与分发 --- //
 const preAuthKeys = new Set([
     'GET /dashboard/api/auth/session',
     'POST /dashboard/api/login',
@@ -50,22 +49,17 @@ const preAuthKeys = new Set([
 function dispatch(req, res, pathname, url) {
     const method = req.method;
     const key = method + ' ' + pathname;
-    if (preAuthKeys.has(key)) {
-        const handler = exactRoutes.get(key);
-        if (handler) {
-            handler(req, res, pathname, url);
-            return true;
-        }
-    }
-    if (!authMiddleware(req, res, pathname))
-        return true;
     const handler = exactRoutes.get(key);
+    // 只有已注册的公开入口可以跳过统一鉴权。
+    const isPublic = handler && preAuthKeys.has(key);
+    if (!isPublic && !authRoutes.authMiddleware(req, res, pathname))
+        return true;
     if (handler) {
         handler(req, res, pathname, url);
         return true;
     }
     for (const pfx of prefixRoutes) {
-        if (pfx.method && pfx.method !== method)
+        if (pfx.method !== method)
             continue;
         if (pathname.startsWith(pfx.prefix)) {
             pfx.handler(req, res, pathname, url);
@@ -73,14 +67,11 @@ function dispatch(req, res, pathname, url) {
         }
     }
     for (const route of regexRoutes) {
-        const pattern = route.pattern || route[0];
-        const routeMethod = route.method || route[1];
-        const rxHandler = route.handler || route[2];
-        if (!pattern || !rxHandler || method !== routeMethod)
+        if (method !== route.method)
             continue;
-        const match = pathname.match(pattern);
+        const match = pathname.match(route.pattern);
         if (match) {
-            rxHandler(req, res, match, pathname, url);
+            route.handler(req, res, match, pathname, url);
             return true;
         }
     }

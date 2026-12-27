@@ -48,19 +48,6 @@ export interface ResourceTask {
     retryAfter?: string;
     requeueReason?: string;
 }
-export interface ResourceTaskResult {
-    taskId: string;
-    kind: string;
-    ok: boolean;
-    level?: string;
-    mode?: string;
-    reason?: string;
-    textPath?: string | null;
-    imagePath?: string | null;
-    reply?: string;
-    warnings?: string[];
-    createdAt: string;
-}
 export interface ResourceWorkerState {
     name: string;
     pid: number;

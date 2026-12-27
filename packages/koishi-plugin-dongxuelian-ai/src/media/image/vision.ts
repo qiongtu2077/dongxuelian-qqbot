@@ -3,6 +3,7 @@
  * 职责: 标记 session 是否含待处理图片、提取图片 payload、追加视觉消息到 messages。
  * 边界: 只操作 session 标记和 messages 数组尾部，不调 AI API，不改 conversation 持久层。
  */
+import { stringifyError } from '../../core/values'
 const {
   isVisionModel,
 } = require('../../core/api') as typeof import('../../core/api')
@@ -87,11 +88,6 @@ interface AppendVisionResult {
   ok: boolean
   reply?: string
   visionContext?: VisionContext
-}
-
-// 统一视觉读取失败的日志文本。
-function getVisionErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 // 标记单个图片目标；调用方必须先完成回复准入。
@@ -194,7 +190,7 @@ async function appendVisionMessage(messages: VisionMessage[], session: VisionSes
     }) - 1
     return { ok: true, visionContext }
   } catch (error) {
-    ctx.logger('dongxuelian-ai').warn('Vision: ' + getVisionErrorMessage(error))
+    ctx.logger('dongxuelian-ai').warn('Vision: ' + stringifyError(error))
     return { ok: false, reply: identifyFailReply }
   } finally {
     clearVisionSession(session)

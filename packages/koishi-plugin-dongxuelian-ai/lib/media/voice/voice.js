@@ -5,6 +5,7 @@
  * 边界: 不发送消息、不写对话历史、不改 conversation。
  * 状态: 无持久状态。
  */
+const values_1 = require("../../core/values");
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -17,9 +18,6 @@ const { DATA_DIR } = require('../../core/constants');
 const ASR_TIMEOUT_MS = 10000;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const VOICE_TEMP_DIR = path.join(DATA_DIR, 'voice-temp');
-function getVoiceErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function extractVoicePayload(session) {
     const segments = Array.isArray(session?.event?.message) ? session.event.message : [];
     for (const seg of segments) {
@@ -63,7 +61,7 @@ async function downloadVoiceFile(url, destPath) {
                 await resolveAndValidateHostname(parsed);
             }
             catch (error) {
-                console.warn(`[voice-asr] download_url_rejected detail=${getVoiceErrorMessage(error)}`);
+                console.warn(`[voice-asr] download_url_rejected detail=${(0, values_1.stringifyError)(error)}`);
                 return finish(null);
             }
             try {
@@ -101,7 +99,7 @@ async function downloadVoiceFile(url, destPath) {
                             finish(destPath);
                         }
                         catch (error) {
-                            console.warn(`[voice-asr] temp_voice_write_failed detail=${getVoiceErrorMessage(error)}`);
+                            console.warn(`[voice-asr] temp_voice_write_failed detail=${(0, values_1.stringifyError)(error)}`);
                             finish(null);
                         }
                     });
@@ -111,7 +109,7 @@ async function downloadVoiceFile(url, destPath) {
                 currentReq.on('error', () => finish(null));
             }
             catch (error) {
-                console.warn(`[voice-asr] network_setup_failed detail=${getVoiceErrorMessage(error)}`);
+                console.warn(`[voice-asr] network_setup_failed detail=${(0, values_1.stringifyError)(error)}`);
                 finish(null);
             }
         })();
@@ -135,7 +133,7 @@ function convertToWav(srcPath) {
                 }
             }
             catch (error) {
-                console.warn(`[voice-asr] conversion_fallback_failed ffmpeg=${getVoiceErrorMessage(err)} silk=${getVoiceErrorMessage(error)}`);
+                console.warn(`[voice-asr] conversion_fallback_failed ffmpeg=${(0, values_1.stringifyError)(err)} silk=${(0, values_1.stringifyError)(error)}`);
             }
             resolve(null);
         });
@@ -277,7 +275,7 @@ async function transcribeVoice(session, config) {
                 downloaded = String(recordInfo.file);
         }
         catch (error) {
-            console.warn(`[voice-asr] onebot_get_record_failed detail=${getVoiceErrorMessage(error)}`);
+            console.warn(`[voice-asr] onebot_get_record_failed detail=${(0, values_1.stringifyError)(error)}`);
         }
     }
     if (!downloaded)

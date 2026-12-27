@@ -4,6 +4,7 @@
  * 职责: 通知已完成任务和新失败日报，持久化日报分段送达进度。
  * 边界: 不构造 QQ session；只有调用方注入 bot sender 时才发送消息。
  */
+const values_1 = require("../core/values");
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
@@ -46,10 +47,6 @@ function isFailedNotifyCoolingDown(notify, now = Date.now()) {
 // 仅按任务存储实际写回的状态计入通知结果。
 function didNotifyStatusPersist(next, expectedStatus) {
     return String(next && next.notify && next.notify.status || '') === expectedStatus;
-}
-// 把未知错误压成日志可读文本。
-function getNotifierErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error || '');
 }
 // 读取日报文本结果，失败时返回空字符串。
 function readReportText(result) {
@@ -240,7 +237,7 @@ function createDailyReportSender(options = {}) {
                 // 调用已开始却没有可落盘回执：明确未知，下一次仅重试未确认段。
                 (0, runtime_1.recordRuntime)('push.report_unknown', 'report');
                 updateDailyReportDeliveryProgress(task, { ...progress, pendingSegment: index, confirmedSegments: index, state: 'unknown' });
-                throw new Error(`日报发送结果未知（第 ${index + 1}/${segments.length} 段），已确认段不会重发：${getNotifierErrorMessage(error)}`);
+                throw new Error(`日报发送结果未知（第 ${index + 1}/${segments.length} 段），已确认段不会重发：${(0, values_1.stringifyError)(error || '')}`);
             }
         }
         (0, runtime_1.recordRuntime)(failure ? 'push.report_notice' : 'push.report', 'report');
@@ -349,7 +346,7 @@ function createAgentTaskSender(options = {}) {
                 }
                 catch (error) {
                     if (logger)
-                        logger.warn(`agent task retell failed, falling back to guard: task=${task.id}, error=${getNotifierErrorMessage(error)}`);
+                        logger.warn(`agent task retell failed, falling back to guard: task=${task.id}, error=${(0, values_1.stringifyError)(error || '')}`);
                 }
             }
         }

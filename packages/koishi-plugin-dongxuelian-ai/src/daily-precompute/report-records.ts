@@ -3,11 +3,11 @@ import fs = require('fs')
 import path = require('path')
 import { randomUUID } from 'crypto'
 import { StringDecoder } from 'string_decoder'
-import constants = require('../core/constants')
+import status = require('./precompute-status')
+import coverage = require('./daily-coverage')
 import files = require('../resource-common/files')
 import { createReportPeriod, getReportIndexDates, getReportRecordExpiryMs, resolveReportPeriod, isTimestampInReportPeriod, ReportPeriod } from './report-period'
 import taskStore = require('../resource-workers/task-store')
-const { DATA_DIR } = constants
 const { appendJsonlEvent, sanitizeId, writeJsonAtomic } = files
 const { listActiveDailyReportTasks } = taskStore
 
@@ -47,7 +47,7 @@ interface RankedRecord { record: ReportRecord; order: number }
 interface IntegrityRange { firstTimestamp: number; lastTimestamp: number; count: number }
 interface ProtectedPeriod { channelKey: string; period: ReportPeriod }
 
-export const REPORT_INDEX_ROOT = path.join(DATA_DIR, 'daily-precompute', 'index')
+export const REPORT_INDEX_ROOT = status.INDEX_ROOT
 
 // 读取有界工程参数，非法数值保持明确默认值。
 function readByteLimit(name: string, defaultValue: number, max: number): number {
@@ -65,7 +65,7 @@ const MAX_LINE_BYTES = 2 * MAX_BODY_BYTES + 64 * 1024
 // 按既有安全标识规则定位自然日单群索引。
 export function getReportIndexFile(date: string, channelKey: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !channelKey) throw new Error('日报索引日期或群号无效')
-  return path.join(REPORT_INDEX_ROOT, date, `${sanitizeId(channelKey)}.jsonl`)
+  return status.getPrecomputeIndexFile(date, channelKey)
 }
 
 // 文件不存在时大小为零，其他磁盘错误必须向上报告。
@@ -352,14 +352,11 @@ function compactReportRecordGroup(file: string, protectedPeriods: ProtectedPerio
 
 // 原始范围改变后丢弃同自然日同群的派生统计，仍有来源时按现有统计职责重新计数。
 function resetDerivedPrecomputeFiles(file: string): void {
-  // 延迟加载避免 precompute-index 的追加入口与原始记录模块形成初始化环。
-  const status = require('./precompute-status') as typeof import('./precompute-status')
-  const index = require('./precompute-index') as typeof import('./precompute-index')
   const date = path.basename(path.dirname(file))
   const channelKey = path.basename(file, '.jsonl')
   const targets = [
-    path.join(status.SLOTS_ROOT, date, channelKey),
-    index.getPrecomputeCoverageFile(date, channelKey),
+    status.getPrecomputeSlotDir(date, channelKey),
+    status.getPrecomputeCoverageFile(date, channelKey),
     status.getDailyFinalInputFile(date, channelKey),
   ]
   for (const target of targets) {
@@ -367,7 +364,7 @@ function resetDerivedPrecomputeFiles(file: string): void {
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('日报派生维护目标超出预计算目录')
     fs.rmSync(target, { recursive: true, force: true })
   }
-  if (fileSize(file) > 0) index.updatePrecomputeCoverage(date, channelKey)
+  if (fileSize(file) > 0) coverage.updatePrecomputeCoverage(date, channelKey)
 }
 
 // 有界轮转维护过期来源；每组前重新读取全部活动窗口，组间让出主进程事件循环。

@@ -5,6 +5,7 @@
  * 边界: 不决定随机触发，不写 conversation，由调用方负责随机/历史上下文。
  * 状态: sendFailState 为进程内风控状态，重启后重建。
  */
+const values_1 = require("../core/values");
 const { h } = require('koishi');
 const { sendReply } = require('./reply');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
@@ -27,9 +28,6 @@ const sendFailState = {
     notifyIntervalMs: 30 * 1000,
     notifyScheduled: false,
 };
-function getSafeSendErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function asSafeSendBasicSession(session) {
     return session;
 }
@@ -44,6 +42,7 @@ function logStaleRandomSkip(ctx, stage, options = {}) {
     }
     catch { /* non-critical: diagnostic logging only */ }
 }
+// 向管理员通报连续发送失败引起的消息限制。
 async function notifyAdminsSendFailure(ctx, bot) {
     const admins = getAdminUserIds(true);
     const msg = '⚠️ 连续发送失败，已进入消息受限状态';
@@ -57,7 +56,7 @@ async function notifyAdminsSendFailure(ctx, bot) {
             }
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn('notify admin send failure: ' + getSafeSendErrorMessage(error));
+            ctx.logger('dongxuelian-ai').warn('notify admin send failure: ' + (0, values_1.stringifyError)(error));
         }
     }));
 }
@@ -100,21 +99,22 @@ function canSendDuringSafeSendWindow(ctx, session, prefix) {
     }
     return true;
 }
+// 更新发送失败计数并处理达到限制后的通知。
 async function handleRateLimitedSendFailure(ctx, session, error, now, resolveBot = null) {
     const getBot = typeof resolveBot === 'function' ? resolveBot : createBotResolver(ctx, session);
     sendFailState.streak++;
     sendFailState.lastFailAt = now;
-    ctx.logger('dongxuelian-ai').error(`safeSendReply: rate limited (streak=${sendFailState.streak}): ${getSafeSendErrorMessage(error)}`);
+    ctx.logger('dongxuelian-ai').error(`safeSendReply: rate limited (streak=${sendFailState.streak}): ${(0, values_1.stringifyError)(error)}`);
     if (sendFailState.streak <= 2) {
         sendFailState.lastNotifyAt = now;
         notifyAdminsSendFailure(ctx, getBot()).catch((notifyError) => {
-            ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${getSafeSendErrorMessage(notifyError)}`);
+            ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${(0, values_1.stringifyError)(notifyError)}`);
         });
     }
     else if (now - sendFailState.lastNotifyAt > sendFailState.notifyIntervalMs) {
         sendFailState.lastNotifyAt = now;
         notifyAdminsSendFailure(ctx, getBot()).catch((notifyError) => {
-            ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${getSafeSendErrorMessage(notifyError)}`);
+            ctx.logger('dongxuelian-ai').warn(`notify admin send failure task failed: ${(0, values_1.stringifyError)(notifyError)}`);
         });
     }
     if (sendFailState.streak >= sendFailState.maxStreak) {
@@ -135,7 +135,7 @@ async function handleRateLimitedSendFailure(ctx, session, error, now, resolveBot
                         }
                     }
                     catch (error) {
-                        ctx.logger('dongxuelian-ai').warn(`notify admin unlock failed: ${getSafeSendErrorMessage(error)}`);
+                        ctx.logger('dongxuelian-ai').warn(`notify admin unlock failed: ${(0, values_1.stringifyError)(error)}`);
                     }
                 }));
             }, 30 * 60 * 1000);
@@ -243,7 +243,7 @@ async function safeSendReply(ctx, session, reply, isRandom = false, resolveBot =
             return;
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').error(`safeSendReply: restricted notice failed: ${getSafeSendErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').error(`safeSendReply: restricted notice failed: ${(0, values_1.stringifyError)(error)}`);
             return;
         }
     }
@@ -368,9 +368,9 @@ async function safeSendRareVoice(ctx, session, options = {}) {
     }
     catch (error) {
         logRareVoiceEvent(ctx, session, { stage: 'send_result', reason: 'exception', sent: false,
-            error: getSafeSendErrorMessage(error), elapsedMs: Date.now() - startedAt });
+            error: (0, values_1.stringifyError)(error), elapsedMs: Date.now() - startedAt });
         try {
-            ctx.logger('dongxuelian-ai').warn(`safeSendRareVoice failed: ${getSafeSendErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`safeSendRareVoice failed: ${(0, values_1.stringifyError)(error)}`);
         }
         catch { /* non-critical: logging only */ }
         return false;

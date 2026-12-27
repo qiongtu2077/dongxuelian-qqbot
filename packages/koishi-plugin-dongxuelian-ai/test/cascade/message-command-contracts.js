@@ -1352,7 +1352,7 @@ async function runMessageCommandContracts(context) {
     check('L33 memory tools hidden when memory disabled', !isolatedRegistry.getToolDefinitions('dashboard').some(item => ['remember_memory', 'search_memory', 'forget_memory', 'list_memory'].includes(item.function.name)))
     check('L33 non-memory tools unaffected when memory disabled', isolatedRegistry.getToolDefinitions('dashboard').some(item => item.function.name === 'browser_action'))
     await isolatedConfig.patchAgentConfig({ memory: { enabled: true, adminOnly: false } })
-    // L43: AgentPanel 只提交可见字段时，patch/merge 必须保留未提交的 queue/cron/memory/planMode/push
+    // 客户端只提交可见字段时，合并必须保留未提交的 queue/cron/memory/planMode/push。
     await isolatedConfig.saveAgentConfig({
       version: 2,
       channels: { qq: { enabled: true, tools: {} }, dashboard: { enabled: true, tools: {} } },
@@ -1363,7 +1363,7 @@ async function runMessageCommandContracts(context) {
       cron: { enabled: true, onceEnabled: false },
       memory: { enabled: false, adminOnly: false },
     })
-    // 模拟 AgentPanel 保存：只带可见字段 dangerousPolicy + mcp + channels
+    // 模拟仅含 dangerousPolicy、mcp 和 channels 的增量保存。
     await isolatedConfig.patchAgentConfig({ dangerousPolicy: 'auto', mcp: { enabled: true, allowWriteWorkspace: false, allowRunLocal: false, exposeDangerousActions: false } })
     const l43After = isolatedConfig.getAgentConfig()
     check('L43 patch save preserves hidden queue.maxGlobal', l43After.queue.maxGlobal === 9)

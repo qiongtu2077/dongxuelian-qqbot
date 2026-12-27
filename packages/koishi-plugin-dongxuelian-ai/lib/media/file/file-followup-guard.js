@@ -6,21 +6,14 @@
  */
 const state = require('./file-followup-state');
 const evidence = require('../../chat/file-followup-evidence');
-const looksLikeFileFollowup = state.looksLikeFileFollowup;
-const selectActiveFileAnchor = state.selectActiveFileAnchor;
-const buildFileFollowupState = state.buildFileFollowupState;
-const toolCallsIncludeAnalyzeFile = evidence.toolCallsIncludeAnalyzeFile;
-const toolResultsIncludeFileEvidence = evidence.toolResultsIncludeFileEvidence;
-const selectFileEvidenceResult = evidence.selectFileEvidenceResult;
-const resolveUnguardedFileFollowup = evidence.resolveUnguardedFileFollowup;
-const buildFileEvidenceReply = evidence.buildFileEvidenceReply;
-module.exports = {
-    looksLikeFileFollowup,
-    toolCallsIncludeAnalyzeFile,
-    toolResultsIncludeFileEvidence,
-    selectFileEvidenceResult,
-    selectActiveFileAnchor,
-    buildFileFollowupState,
-    resolveUnguardedFileFollowup,
-    buildFileEvidenceReply,
+const guard = {
+    looksLikeFileFollowup: state.looksLikeFileFollowup,
+    toolCallsIncludeAnalyzeFile: evidence.toolCallsIncludeAnalyzeFile,
+    toolResultsIncludeFileEvidence: evidence.toolResultsIncludeFileEvidence,
+    selectFileEvidenceResult: evidence.selectFileEvidenceResult,
+    selectActiveFileAnchor: state.selectActiveFileAnchor,
+    buildFileFollowupState: state.buildFileFollowupState,
+    resolveUnguardedFileFollowup: evidence.resolveUnguardedFileFollowup,
+    buildFileEvidenceReply: evidence.buildFileEvidenceReply,
 };
+module.exports = guard;

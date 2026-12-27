@@ -217,9 +217,10 @@ function listTrackedFiles(scopes = ['packages'], options = {}) {
     .sort()
 }
 
+// Git 索引会保留尚未暂存的删除项，源码审计只读取当前工作区实际存在的文件。
 function listSourceFiles(options = {}) {
   return listTrackedFiles(['packages'], options)
-    .filter(isTrackedSourceFile)
+    .filter(file => isTrackedSourceFile(file) && fs.existsSync(path.join(ROOT, file)))
 }
 
 function isPathConfigFile(relPath) {
@@ -235,9 +236,10 @@ function isPathConfigFile(relPath) {
   return false
 }
 
+// 路径和配置检查与源码检查使用同一份工作区状态。
 function listPathConfigFiles(options = {}) {
   return listTrackedFiles(['packages', 'scripts', 'local-deployer', 'start.js', 'setup.sh', 'deploy.bat', 'package.json'], options)
-    .filter(isPathConfigFile)
+    .filter(file => isPathConfigFile(file) && fs.existsSync(path.join(ROOT, file)))
 }
 
 function getSourceRoot(relPath) {
@@ -598,6 +600,23 @@ function detectCycles(filesMap) {
   }
 }
 
+// 找出运行时的模块说明符。纯类型依赖会被 TypeScript 擦除，不参与加载环判断。
+function runtimeSpecifier(node) {
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+    return node.arguments.length === 1 ? node.arguments[0] : undefined
+  }
+  if (ts.isImportEqualsDeclaration(node)) {
+    return !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference) ? node.moduleReference.expression : undefined
+  }
+  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return
+  const clause = ts.isImportDeclaration(node) ? node.importClause : node
+  if (clause?.isTypeOnly) return
+  const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause
+  if (!node.importClause?.name && bindings?.elements?.length && bindings.elements.every(item => item.isTypeOnly)) return
+  return node.moduleSpecifier
+}
+
+// 按源码根目录构建运行时静态依赖图，另列函数内的动态加载位置。
 function analyzeDynamicRequire(files) {
   const occurrences = []
   const byCategory = {}
@@ -661,26 +680,10 @@ function analyzeDynamicRequire(files) {
         classificationSummary[classificationKey] = (classificationSummary[classificationKey] || 0) + 1
       }
 
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require' && node.arguments.length === 1) {
-        const arg = node.arguments[0]
-        if (ts.isStringLiteralLike(arg)) {
-          const resolved = resolveRelativeImport(relPath, arg.text)
-          const currentRoot = getSourceRoot(relPath)
-          if (resolved && currentRoot && getSourceRoot(resolved) === currentRoot) {
-            graph.get(currentRoot).get(relPath).add(resolved)
-          }
-        }
-      }
-
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        const specifier = node.moduleSpecifier
-        if (specifier && ts.isStringLiteralLike(specifier)) {
-          const resolved = resolveRelativeImport(relPath, specifier.text)
-          const currentRoot = getSourceRoot(relPath)
-          if (resolved && currentRoot && getSourceRoot(resolved) === currentRoot) {
-            graph.get(currentRoot).get(relPath).add(resolved)
-          }
-        }
+      const specifier = runtimeSpecifier(node)
+      if (specifier && ts.isStringLiteralLike(specifier)) {
+        const resolved = resolveRelativeImport(relPath, specifier.text)
+        if (resolved && getSourceRoot(resolved) === root) graph.get(root).get(relPath).add(resolved)
       }
 
       ts.forEachChild(node, (child) => visit(child, state))
@@ -1244,8 +1247,9 @@ function isMockOrSmokePath(relPath) {
   )
 }
 
+// 识别只执行仓库检查或技能管理的脚本。
 function isAuditToolPath(relPath) {
-  return /^scripts\/(?:ts-diff-check|check-syntax|skill-hub)\.js$/.test(normalizeRel(relPath))
+  return /^scripts\/(?:check-syntax|skill-hub)\.js$/.test(normalizeRel(relPath))
 }
 
 function hasLoopbackAddress(text) {
@@ -1471,15 +1475,16 @@ function classifyUntrackedArtifact(relPath) {
   return make('untracked_other_file', 'manual-review', 'worktree-scope', 'untracked file needs point review')
 }
 
+// 按 Git 索引统计已跟踪产物，仅在显式要求时合并未跟踪文件。
 function analyzeArtifactInventory(options = {}) {
   const trackedFiles = listTrackedFiles(['.'], {})
+  const trackedSet = new Set(trackedFiles)
   const untrackedFiles = options.includeUntracked ? listTrackedFiles(['.'], { includeUntracked: true })
-    .filter((relPath) => !trackedFiles.includes(relPath)) : listTrackedFiles([], {})
+    .filter((relPath) => !trackedSet.has(relPath)) : []
   const trackedBroad = trackedFiles.filter((relPath) => /(^|\/)(?:lib|dist|data)\/|(^|\/)(?:build|release)\/|\.(?:tgz|zip|7z|rar|tar|gz)$/i.test(relPath))
   const trackedHits = trackedBroad.map((file) => ({ file, ...classifyTrackedArtifact(file) }))
   const realTrackedHits = trackedHits.filter((item) => item.bucket !== 'handwritten_src_lib_false_positive')
-  const untrackedHits = (options.includeUntracked ? untrackedFiles : [])
-    .map((file) => ({ file, ...classifyUntrackedArtifact(file) }))
+  const untrackedHits = untrackedFiles.map((file) => ({ file, ...classifyUntrackedArtifact(file) }))
   const archiveHits = trackedFiles.concat(untrackedFiles)
     .filter((file) => /\.(?:tgz|zip|7z|rar|tar|gz)$/i.test(file))
     .map((file) => ({ file }))
@@ -1500,6 +1505,78 @@ function analyzeArtifactInventory(options = {}) {
   }
 }
 
+// --- 客户端 API 引用 --- //
+
+// 只沿真实前端入口的静态导入追踪，未挂载的旧页面和测试不会把废弃请求标成在用。
+function auditClient(files, entry, client) {
+  const api = createSource(client)
+  const declarations = new Map()
+  for (const node of api.source.statements) {
+    if (!hasExportModifier(node)) continue
+    if (ts.isFunctionDeclaration(node) && node.name) declarations.set(node.name.text, lineOf(api, node))
+    if (!ts.isVariableStatement(node)) continue
+    for (const variable of node.declarationList.declarations) {
+      if (variable.name.getText() !== 'api' || !ts.isObjectLiteralExpression(variable.initializer)) continue
+      for (const property of variable.initializer.properties) {
+        if (property.name) declarations.set('api.' + property.name.getText(), lineOf(api, property))
+      }
+    }
+  }
+
+  const reached = new Set()
+  const used = new Set()
+  const review = []
+  const pending = [entry]
+  while (pending.length) {
+    const file = pending.pop()
+    if (reached.has(file)) continue
+    reached.add(file)
+    const meta = createSource(file)
+    const objects = new Set()
+    for (const node of meta.source.statements) {
+      const specifier = runtimeSpecifier(node)
+      if (!specifier || !ts.isStringLiteralLike(specifier)) continue
+      const target = resolveRelativeImport(file, specifier.text)
+      if (!target) continue
+      if (target !== client) {
+        if (files.has(target)) pending.push(target)
+        continue
+      }
+      const bindings = node.importClause?.namedBindings
+      if (!bindings || !ts.isNamedImports(bindings)) {
+        review.push({ file, line: lineOf(meta, node), reason: '非具名导入' })
+        continue
+      }
+      // Dashboard 使用具名函数，工作台还通过 api 对象传递方法引用。
+      for (const item of bindings.elements) {
+        if (item.isTypeOnly) continue
+        const name = (item.propertyName || item.name).text
+        if (name === 'api') objects.add(item.name.text)
+        else used.add(name)
+      }
+    }
+    if (!objects.size) continue
+    // 同时覆盖直接调用和注册到读取表的引用，动态下标留给人工核对。
+    function visit(node) {
+      if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
+        && ts.isIdentifier(node.expression) && objects.has(node.expression.text)) {
+        if (ts.isPropertyAccessExpression(node)) used.add('api.' + node.name.text)
+        else if (ts.isStringLiteralLike(node.argumentExpression)) used.add('api.' + node.argumentExpression.text)
+        else review.push({ file, line: lineOf(meta, node), reason: '动态方法名' })
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(meta.source)
+  }
+  const unused = [...declarations].filter(([name]) => !used.has(name)).map(([name, line]) => ({ name, line }))
+  const root = getSourceRoot(entry)
+  const unmounted = [...files].filter(file => getSourceRoot(file) === root && /\.(?:vue|tsx)$/.test(file) && !reached.has(file))
+  return { entry, client, declarations: declarations.size, unused, unmounted, review }
+}
+
+// --- 命令入口 --- //
+
+// 生成所选范围的只读审计结果，不改源码或路由。
 function main() {
   const mode = process.argv[2]
   const options = {
@@ -1513,7 +1590,16 @@ function main() {
     fileCount: files.length,
   }
 
-  if (mode === 'dynamic-require') Object.assign(result, analyzeDynamicRequire(files))
+  if (mode === 'client-api') {
+    const sources = new Set(files)
+    const dashboard = 'packages/koishi-plugin-dashboard/frontend/src/'
+    const agent = 'packages/agent-console/src/'
+    result.clients = [
+      auditClient(sources, dashboard + 'main.ts', dashboard + 'api.ts'),
+      auditClient(sources, agent + 'main.tsx', agent + 'api/client.ts'),
+    ]
+  }
+  else if (mode === 'dynamic-require') Object.assign(result, analyzeDynamicRequire(files))
   else if (mode === 'duplicate-helper') Object.assign(result, analyzeDuplicateHelpers(files))
   else if (mode === 'type-escape') Object.assign(result, analyzeTypeEscape(files, options))
   else if (mode === 'console-misc') Object.assign(result, analyzeConsoleMisc(files, options))
@@ -1525,7 +1611,7 @@ function main() {
   }
   else if (mode === 'artifact-inventory') Object.assign(result, analyzeArtifactInventory(options))
   else {
-    console.error('usage: node scripts/audit-src-metrics.js <dynamic-require|duplicate-helper|type-escape|console-misc|long-files|path-config|artifact-inventory>')
+    console.error('usage: node scripts/audit-src-metrics.js <client-api|dynamic-require|duplicate-helper|type-escape|console-misc|long-files|path-config|artifact-inventory>')
     process.exit(2)
   }
 

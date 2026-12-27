@@ -7,7 +7,6 @@ type LocalTaskPublicStatus = ReturnType<DeployStateModule['getTaskPublicStatus']
 type CommandInfo = ReturnType<ToolsModule['getCommandInfo']>;
 type PortState = ReturnType<ToolsModule['checkPortState']>;
 type NapcatDetection = ReturnType<NapcatModule['detectNapcatInstallation']>;
-type NapcatStartEntry = ReturnType<NapcatModule['getNapcatStartEntry']>;
 interface UnsupportedPortState extends Record<string, unknown> {
     available: false;
     status: 'unsupported';
@@ -72,11 +71,6 @@ interface DownloadResult {
     name: string;
 }
 type DownloadCallback = (err: Error | null, filePath?: string, detail?: unknown) => void;
-interface RunNpmOptions {
-    env?: Record<string, string>;
-    cwd?: string;
-    timeout?: number;
-}
 interface ProxyEndpointLike {
     raw: string;
     hostname: string;
@@ -278,9 +272,6 @@ interface ArchiveExtractResult {
     destinationDir: string;
     size: number;
 }
-interface PrepareNpmInstallOptions {
-    forceRepair?: boolean;
-}
 interface GithubReleaseAsset {
     name?: string;
     browser_download_url?: string;
@@ -306,7 +297,6 @@ declare function isBlockedDownloadHost(hostname: unknown): boolean;
 declare function getLocalWorkDirSafety(): LocalWorkDirSafety;
 declare function getLocalDeployTarget(): LocalDeployTarget;
 declare function requireWindowsLocalDeployTarget(req: IncomingMessage, res: ServerResponse): boolean;
-declare function ensureWritableDir(dir: string): void;
 declare function copyWorkspaceResource(sourceRoot: string, targetRoot: string, relativePath: string, options?: CopyWorkspaceResourceOptions): boolean;
 declare function ensurePackagedWorkspace(options?: RuntimeLayoutOptions): RuntimeWorkspaceResult;
 declare function writeRuntimeLayout(options?: RuntimeLayoutOptions): void;
@@ -322,13 +312,10 @@ declare function getDownloadFileName(parsed: URL, response: IncomingMessage, opt
 declare function downloadToRuntime(url: string | URL, options?: DownloadOptions | DownloadCallback, callback?: DownloadCallback): void;
 declare function psCommandArg(value: unknown): string;
 declare function formatLocalNpmCommand(args?: string[]): string;
-declare function getNoProxyEnvOverrides(): Record<string, string>;
 declare function runNpmConfigGet(name: string): string;
-declare function runNpmCommand(args: string[], options?: RunNpmOptions): string;
 declare function collectNpmInstallDiagnostics(force?: boolean): NpmDiagnostics;
 declare function collectNpmProxyCandidates(diagnostics?: NpmDiagnostics): NpmProxyCandidate[];
 declare function diagnoseNpmProxy(diagnostics?: NpmDiagnostics): NpmProxyDiagnosis;
-declare function repairNpmProxyConfig(env?: Record<string, string>): NpmRepairAction[];
 declare function commandListForNpmProxyFix(hasNpmProxy: boolean, hasEnvProxy: boolean): string[];
 declare function buildNpmInstallFailureGuide(logLines?: string[] | string, diagnostics?: NpmDiagnostics | null): NpmInstallFailureGuide | null;
 declare function getBlockedLocalTaskStatus<TExtra extends Record<string, unknown>>(key: LocalTaskKey, extra: TExtra): LocalTaskPublicStatus & BlockedLocalTaskExtra & TExtra;
@@ -360,12 +347,6 @@ declare function downloadNapcatWindowsRelease(installDir: string, callback: Inst
 declare function pickNodeWindowsRelease(releases: unknown): PortableNodeAsset;
 declare function findExtractedNodeRoot(stagingDir: string): string;
 declare function installPortableNodeWindows(callback: InstallCallback): void;
-declare function getNapcatStartEntry(): NapcatStartEntry;
-declare function prepareNpmInstallRun(options?: PrepareNpmInstallOptions): {
-    env: Record<string, string>;
-    diagnostics: NpmDiagnostics;
-    repair: NpmRepairState;
-};
 declare const _default: {
     MAX_DOWNLOAD_BYTES: number;
     MAX_DEPLOY_TASK_LOG_BYTES: number;
@@ -384,7 +365,6 @@ declare const _default: {
     getLocalWorkDirSafety: typeof getLocalWorkDirSafety;
     getLocalDeployTarget: typeof getLocalDeployTarget;
     requireWindowsLocalDeployTarget: typeof requireWindowsLocalDeployTarget;
-    ensureWritableDir: typeof ensureWritableDir;
     copyWorkspaceResource: typeof copyWorkspaceResource;
     ensurePackagedWorkspace: typeof ensurePackagedWorkspace;
     writeRuntimeLayout: typeof writeRuntimeLayout;
@@ -400,13 +380,10 @@ declare const _default: {
     downloadToRuntime: typeof downloadToRuntime;
     psCommandArg: typeof psCommandArg;
     formatLocalNpmCommand: typeof formatLocalNpmCommand;
-    getNoProxyEnvOverrides: typeof getNoProxyEnvOverrides;
     runNpmConfigGet: typeof runNpmConfigGet;
-    runNpmCommand: typeof runNpmCommand;
     collectNpmInstallDiagnostics: typeof collectNpmInstallDiagnostics;
     collectNpmProxyCandidates: typeof collectNpmProxyCandidates;
     diagnoseNpmProxy: typeof diagnoseNpmProxy;
-    repairNpmProxyConfig: typeof repairNpmProxyConfig;
     commandListForNpmProxyFix: typeof commandListForNpmProxyFix;
     buildNpmInstallFailureGuide: typeof buildNpmInstallFailureGuide;
     getBlockedLocalTaskStatus: typeof getBlockedLocalTaskStatus;
@@ -439,7 +416,5 @@ declare const _default: {
     pickNodeWindowsRelease: typeof pickNodeWindowsRelease;
     findExtractedNodeRoot: typeof findExtractedNodeRoot;
     installPortableNodeWindows: typeof installPortableNodeWindows;
-    getNapcatStartEntry: typeof getNapcatStartEntry;
-    prepareNpmInstallRun: typeof prepareNpmInstallRun;
 };
 export = _default;

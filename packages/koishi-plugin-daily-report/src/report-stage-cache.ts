@@ -13,7 +13,7 @@ import type { ReportStageBindings } from './report-stage-bindings'
 import { verifyReportStageOrigin } from './report-stage-bindings'
 import { reportCacheDigest, assertReportCachePolicy, assertReportCacheAttempts, verifyReportCacheAttempts } from './report-cache-provenance'
 import type { ReportCacheModelPolicy, ReportCacheActualAttempt } from './report-cache-provenance'
-import { assertReportFields } from './report-exchange'
+import { assertReportFields, GROUNDED_OUTPUT_VERSION } from './report-exchange'
 
 export type ReportCachedStage = 'grouping' | 'selection' | 'overview' | 'quotes' | 'portraits' | 'review'
 export type ReportStageCachePolicies = Record<ReportCachedStage, ReportCacheModelPolicy>
@@ -150,7 +150,7 @@ export class ReportStageCache {
     if (!CACHED_STAGES.includes(request.stage) || !['ordinary', 'detailed'].includes(request.mode) || !request.system || !request.input
       || request.maxTokens !== (['grouping', 'selection'].includes(request.stage) ? 4096 : 2048)) throw new Error('阶段缓存实际请求条件无效')
     verifyReportStageOrigin(snapshot, request.bindings)
-    return reportCacheDigest({ version: 'stage-request-1', analysisVersion: 'grounded-report-1', stage: request.stage, mode: request.mode,
+    return reportCacheDigest({ version: 'stage-request-1', analysisVersion: GROUNDED_OUTPUT_VERSION, stage: request.stage, mode: request.mode,
       channelKey: this.taskIdentity.channelKey, periodStartMs: this.options.context.period.periodStartMs, periodEndMs: this.options.context.period.periodEndMs,
       system: request.system, input: request.input, bindings: request.bindings, policyIdentity: this.policies[request.stage].identity,
       parameters: { temperature: 0.2, thinking: false, maxTokens: request.maxTokens,

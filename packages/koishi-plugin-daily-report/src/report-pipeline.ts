@@ -90,7 +90,6 @@ type AnalyzerReportData = Parameters<typeof analyzeWithAI>[0]
 type RenderReportData = Parameters<typeof renderReport>[0]
 type RenderAnalysis = Parameters<typeof renderReport>[1]
 
-// 把未知错误压成稳定字符串，供 result.json 和 worker 日志使用。
 // 确保输出目录存在。
 function ensureOutputDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })

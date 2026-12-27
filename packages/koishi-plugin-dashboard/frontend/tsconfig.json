@@ -5,6 +5,8 @@
     "moduleResolution": "bundler",
     "jsx": "preserve",
     "strict": true,
+    "noUnusedLocals": true,
+    "allowUnreachableCode": false,
     "noImplicitAny": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

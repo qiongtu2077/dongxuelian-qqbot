@@ -13,6 +13,7 @@ import type { ReportCandidate } from './report-candidates'
 import { createTopicContext, createTopicOverviewContext, createTopicOverviewMergeContext, getTopicInstructions, readTopicOverview, createTopicCardContext, getTopicCatalogInstructions, readTopicCards, createTopicCardRepair, createTopicCatalogContext, readTopicDirectory, readTopicCatalogSelection } from './report-topics'
 import type { TopicCandidate, TopicOverview, TopicContext, TopicCard } from './report-topics'
 import { createGroundedOutputContext, getGroundedOutputInstructions, readGroundedQuotes, readGroundedPortraits, createGroundedPortraitRepair, readGroundedReview, GROUNDED_QUOTE_CHARACTERS } from './report-outputs'
+import { GROUNDED_OUTPUT_VERSION } from './report-exchange'
 import type { GroundedQuote, GroundedPortrait, GroundedOutputContext } from './report-outputs'
 import { createReportEvidenceMetrics } from './report-progress'
 import { ReportRequestPool, ReportRequestBoundaryError } from './report-request-pool'
@@ -45,7 +46,7 @@ interface RunState {
   submitted: Set<string>; classified: Set<string>; cached: Set<string>; deterministic: Set<string>; selected: Set<string>; deepRead: Set<string>; displayed: Set<string>
 }
 export interface GroundedReportResult {
-  analysisVersion: 'grounded-report-1'
+  analysisVersion: typeof GROUNDED_OUTPUT_VERSION
   topics: Array<{ id: number; title: string; summary: string; participants: string[] }>
   goldenQuotes: Array<{ content: string; sender: string; reason: string; userId: string }>
   userTitles: Array<{ name: string; userId: string; title: string; reason: string; mbti: string }>
@@ -507,7 +508,7 @@ export async function runGroundedReport(data: GroundedReportInput, full: boolean
     meta.topicInputMessageCount = snapshot.sources.length; meta.omittedMessageCount = 0
     meta.coverageRate = snapshot.sources.length ? 100 : null; meta.analysisState = 'complete'
     reportProgress(state)
-    return { analysisVersion: 'grounded-report-1', topics: topics.overviews.map((value, index) => ({ id: index + 1, title: value.title, summary: value.summary,
+    return { analysisVersion: GROUNDED_OUTPUT_VERSION, topics: topics.overviews.map((value, index) => ({ id: index + 1, title: value.title, summary: value.summary,
       participants: [...new Set(topics.selected[index].fragments.map(fragment => snapshot.sources[fragment.sourceId - 1].userId))]
         .map(userId => snapshot.sources.find(source => source.userId === userId)!.name) })),
       goldenQuotes: quotes.map(({ content, sender, reason, userId }) => ({ content, sender, reason, userId })),

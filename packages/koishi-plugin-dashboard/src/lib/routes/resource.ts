@@ -12,58 +12,13 @@ import { buildResourceDiagnosticDetail, buildResourceDiagnosticsPage, parseResou
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { execFileSync } = require('child_process') as typeof import('child_process')
-const { json, collectBody, parsePositiveInt, readFileSyncSafe, writeFileSyncSafe } = require('../utils') as {
-  json(res: ServerResponse, data: unknown, status?: number): void
-  collectBody(req: IncomingMessage, res: ServerResponse, callback: (body: string) => void | Promise<void>): void
-  parsePositiveInt(value: unknown, fallback: number, min: number, max: number): number
-  readFileSyncSafe(filePath: string): string
-  writeFileSyncSafe(filePath: string, content: string): void
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: IncomingMessage, res: ServerResponse): boolean }
-const { DATA_DIR, KOISHI_DIR } = require('../paths') as { DATA_DIR: string; KOISHI_DIR: string }
+const { json, collectBody, parsePositiveInt, readFileSyncSafe, writeFileSyncSafe } = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
+const { DATA_DIR, KOISHI_DIR } = require('../paths') as typeof import('../paths')
 const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime') as typeof import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')
 
 type RouteHandler = (req: IncomingMessage, res: ServerResponse, pathname: string, url: URL) => unknown
 type ManagementModule<Name extends import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime').ManagementModuleName> = import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime').ManagementModule<Name>
-
-interface ResourceSnapshotLike extends Record<string, unknown> {
-  botMode?: unknown
-  resourceState?: unknown
-  serverMode?: unknown
-  serverModeSource?: unknown
-  toolActive?: unknown
-  renderActive?: unknown
-  backgroundAllowed?: unknown
-  memAvailableMb?: unknown
-  memTotalMb?: unknown
-  memSource?: unknown
-}
-
-interface ResourceGateStatusLike extends Record<string, unknown> {
-  meta?: ResourceGateMetaLike | null
-}
-
-interface ResourceGateMetaLike extends Record<string, unknown> {
-  taskId?: unknown
-  kind?: unknown
-  step?: unknown
-  owner?: unknown
-  channelKey?: unknown
-  userId?: unknown
-  startedAt?: unknown
-  heartbeatAt?: unknown
-  memAvailableMb?: unknown
-}
-
-interface ResourceQueueSummaryLike extends Record<string, unknown> {
-  pending?: unknown
-}
-
-interface PrecomputeSummaryLike extends Record<string, unknown> {
-  coverageCount?: unknown
-  slotCount?: unknown
-  coverage?: unknown
-}
 
 type ResourceTaskLike = ReturnType<ManagementModule<'resource.taskStore'>['listResourceTasks']>[number]
 
@@ -202,55 +157,8 @@ function listProcessMetricFiles(systemRoot: string, startMs: number, endMs: numb
   return files
 }
 
-// 从文件尾部读取最近 JSONL 行，短区间优先保留最新精度。
-function readJsonlTailLines(file: string, maxBytes = MEMORY_HISTORY_MAX_FULL_FILE_BYTES): string[] {
-  try {
-    const stat = fs.statSync(file)
-    if (!stat.isFile()) return []
-    const size = stat.size
-    const start = Math.max(0, size - maxBytes)
-    const length = size - start
-    const fd = fs.openSync(file, 'r')
-    try {
-      const buffer = Buffer.alloc(length)
-      fs.readSync(fd, buffer, 0, length, start)
-      const lines = buffer.toString('utf8').split(/\r?\n/).filter(Boolean)
-      return start > 0 ? lines.slice(1) : lines
-    } finally {
-      fs.closeSync(fd)
-    }
-  } catch {
-    /* non-critical: Dashboard status remains usable without an auxiliary memory sample. */
-    return []
-  }
-}
-
-// 从文件指定偏移附近读取 JSONL 行，采样大文件时避免整文件读入。
-function readJsonlChunkLines(file: string, size: number, offset: number): string[] {
-  const half = Math.floor(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES / 2)
-  const start = Math.max(0, Math.min(size, offset - half))
-  const length = Math.max(0, Math.min(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES, size - start))
-  if (!length) return []
-  try {
-    const fd = fs.openSync(file, 'r')
-    try {
-      const buffer = Buffer.alloc(length)
-      fs.readSync(fd, buffer, 0, length, start)
-      const lines = buffer.toString('utf8').split(/\r?\n/).filter(Boolean)
-      const leftSafe = start === 0 ? 0 : 1
-      const rightSafe = start + length >= size ? lines.length : Math.max(leftSafe, lines.length - 1)
-      return lines.slice(leftSafe, rightSafe)
-    } finally {
-      fs.closeSync(fd)
-    }
-  } catch {
-    /* non-critical: Dashboard history sampling skips unreadable file chunks. */
-    return []
-  }
-}
-
 // 读取 metrics 行；小文件全读，大文件按偏移均匀取样。
-function readSampledJsonlLines(file: string, rangeMs: number, isEndFile: boolean): string[] {
+function readSampledJsonlLines(file: string, rangeMs: number, isEndFile: boolean, reader: ResourceModuleSet['files']): string[] {
   let stat
   try {
     stat = fs.statSync(file)
@@ -262,14 +170,19 @@ function readSampledJsonlLines(file: string, rangeMs: number, isEndFile: boolean
   if (stat.size <= MEMORY_HISTORY_MAX_FULL_FILE_BYTES) {
     try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean) } catch { /* non-critical: Dashboard history skips transiently unreadable small metrics files. */ return [] }
   }
-  if (isEndFile && rangeMs <= 60 * 60 * 1000) return readJsonlTailLines(file, MEMORY_HISTORY_MAX_FULL_FILE_BYTES * 2)
+  if (isEndFile && rangeMs <= 60 * 60 * 1000) {
+    const limit = MEMORY_HISTORY_MAX_FULL_FILE_BYTES * 2
+    return reader.readJsonlWindow(file, stat.size, Math.max(0, stat.size - limit), limit)
+  }
 
   const maxChunks = Math.max(4, Math.min(96, Math.ceil(MEMORY_HISTORY_MAX_SAMPLED_LINES_PER_FILE / 80)))
   const seen = new Set<string>()
   const lines: string[] = []
   for (let i = 0; i < maxChunks; i += 1) {
-    const offset = maxChunks === 1 ? stat.size - 1 : Math.floor((stat.size - 1) * (i / (maxChunks - 1)))
-    for (const line of readJsonlChunkLines(file, stat.size, offset)) {
+    // maxChunks 至少为 4，首末两个采样中心覆盖文件头和文件尾。
+    const offset = Math.floor((stat.size - 1) * (i / (maxChunks - 1)))
+    const start = Math.max(0, offset - Math.floor(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES / 2))
+    for (const line of reader.readJsonlWindow(file, stat.size, start, MEMORY_HISTORY_SAMPLE_CHUNK_BYTES)) {
       if (seen.has(line)) continue
       seen.add(line)
       lines.push(line)
@@ -306,7 +219,7 @@ function collectMemoryHistory(mods: ResourceModuleSet, range: string) {
 
   for (const file of files) {
     const isEndFile = path.basename(file).includes(endStamp)
-    const lines = readSampledJsonlLines(file, rangeMs, isEndFile)
+    const lines = readSampledJsonlLines(file, rangeMs, isEndFile, mods.files)
     for (const line of lines) {
       let item
       try { item = JSON.parse(line) } catch { /* non-critical: malformed metrics lines are ignored. */ continue }

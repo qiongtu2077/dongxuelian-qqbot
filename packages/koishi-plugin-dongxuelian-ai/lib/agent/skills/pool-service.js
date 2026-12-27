@@ -1,7 +1,7 @@
 "use strict";
 /**
  * MODULE: Skill Pool 管理。
- * 职责: 管理本地 Skill 池（安装/卸载/列表/同步内置）。
+ * 职责: 管理本地 Skill 池的安装、卸载和查询。
  * 边界: 不执行远程下载、不管理启用状态。
  * 状态: 无（manifest 文件持久化）。
  */
@@ -10,16 +10,10 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { SKILL_POOL_DIR, validateSkillName, ensureDir, removeDir, isPathSafe } = require('./store');
 const { scanSkillDirectory, listScannedSkillFiles } = require('./scanner');
-const { DATA_DIR } = require('../../core/constants');
 const { readJsonFile, writeJsonFile } = require('../../core/utils');
-const { ensureRuntimeSkillSeeds } = require('../../persona/skills/skill-seeds');
 const { parseFrontmatterDocument } = require('../../core/frontmatter');
 const POOL_MANIFEST_FILE = path.join(SKILL_POOL_DIR, 'manifest.json');
-const BUILTIN_SKILLS_DIR = path.join(DATA_DIR, 'ai-skills', 'docs');
 const EMPTY_MANIFEST = { schema: 'skill-pool-manifest.v1', skills: {} };
-function isPoolManifest(data) {
-    return !!data && typeof data === 'object' && data.schema === 'skill-pool-manifest.v1' && !!data.skills;
-}
 async function readPoolManifest() {
     const data = await readJsonFile(POOL_MANIFEST_FILE, null, { maxBytes: 512 * 1024 });
     if (data && data.schema === 'skill-pool-manifest.v1' && data.skills)
@@ -106,32 +100,6 @@ async function getPoolSkillInfo(name) {
     const manifest = await readPoolManifest();
     return manifest.skills[name] || null;
 }
-async function syncBuiltinSkills() {
-    ensureRuntimeSkillSeeds();
-    if (!fs.existsSync(BUILTIN_SKILLS_DIR))
-        return { synced: 0 };
-    let entries;
-    try {
-        entries = fs.readdirSync(BUILTIN_SKILLS_DIR, { withFileTypes: true });
-    }
-    catch {
-        /* non-critical: builtin skill seed directory may be absent or unreadable */
-        return { synced: 0 };
-    }
-    let synced = 0;
-    for (const entry of entries) {
-        if (!entry.isDirectory())
-            continue;
-        const skillDir = path.join(BUILTIN_SKILLS_DIR, entry.name);
-        const meta = parseSkillMeta(skillDir);
-        if (!meta)
-            continue;
-        const result = await installToPool(skillDir, { source: 'builtin', force: true });
-        if (result.ok)
-            synced++;
-    }
-    return { synced };
-}
 module.exports = {
     POOL_MANIFEST_FILE,
     readPoolManifest,
@@ -139,6 +107,5 @@ module.exports = {
     removeFromPool,
     listPoolSkills,
     getPoolSkillInfo,
-    syncBuiltinSkills,
     parseSkillMeta,
 };

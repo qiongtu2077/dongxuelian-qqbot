@@ -2,9 +2,10 @@
 /**
  * MODULE: chat-result-flow
  * 职责: 处理 chat 返回的 heavy tool 请求，并将 Agent 结果转回 chat 口吻。
- * 边界: 不发送消息、不注册队列、不拥有中间件；chat/Agent/队列由调用方注入。
+ * 边界: 只提交后台任务并在需要时调用聊天回调，不注册队列或发送消息。
  * 状态: 无。
  */
+const values_1 = require("../core/values");
 const { getRecentUserMessages } = require('../conversation');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
 const { externalToolsDenied } = require('../routing/external-tool-policy');
@@ -15,9 +16,6 @@ const { guardAgentRetellReply, redactAgentMaterial } = require('./agent-retell-g
 const { submitAgentWorkerTask } = require('../agent/worker-submission');
 const { createAgentRunWorkerPayload } = require('../resource-workers/agent-payload');
 const AGENT_RETELL_FALLBACK = '我查到了点东西，但刚刚没组织好，换个问法。';
-function getChatResultErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error || '');
-}
 function normalizeChatResultText(chatResult, fallback = '') {
     if (typeof chatResult === 'string')
         return chatResult;
@@ -42,7 +40,7 @@ async function retellToolBlockedReply(chatResult, { ctx, session, userText, rand
         return normalizeChatResultText(chatReply, seedText).trim() || seedText;
     }
     catch (error) {
-        ctx.logger('dongxuelian-ai').warn(`tool blocked retell failed: ${getChatResultErrorMessage(error)}`);
+        ctx.logger('dongxuelian-ai').warn(`tool blocked retell failed: ${(0, values_1.stringifyError)(error || '')}`);
         return seedText;
     }
 }
@@ -75,12 +73,12 @@ async function retellAgentResult(agentResult, { ctx, session, channelKey, curren
         return finalReply;
     }
     catch (error) {
-        ctx.logger('dongxuelian-ai').warn(`agent result retell failed: ${getChatResultErrorMessage(error)}`);
+        ctx.logger('dongxuelian-ai').warn(`agent result retell failed: ${(0, values_1.stringifyError)(error || '')}`);
         return AGENT_RETELL_FALLBACK;
     }
 }
 // 将聊天模型选中的耗时工具交给后台，普通回复直接返回。
-async function handleChatResult(chatResult, { ctx, session, channelKey, currentUserId, userName, userText, randomTriggered, isAdmin = false, resolveBot = null, searchContext = null, chat, agentEngine, enqueueAgentTask, configureAgentQueue, }) {
+async function handleChatResult(chatResult, { ctx, session, channelKey, currentUserId, userName, userText, randomTriggered, isAdmin = false, searchContext = null, chat, }) {
     if (chatResult && typeof chatResult === 'object' && chatResult.heavyToolsRequested) {
         const chatResultObject = chatResult;
         const heavyToolsRequested = Array.isArray(chatResultObject.heavyToolsRequested) ? chatResultObject.heavyToolsRequested : [];
@@ -168,8 +166,8 @@ async function handleChatResult(chatResult, { ctx, session, channelKey, currentU
         catch (error) {
             const code = error && typeof error === 'object' && 'code' in error ? String(error.code || '') : '';
             if (code === 'AGENT_QUEUE_FULL' || code === 'AGENT_QUEUE_REJECTED')
-                return getChatResultErrorMessage(error);
-            ctx.logger('dongxuelian-ai').warn(`chat heavy-tool agent failed: ${getChatResultErrorMessage(error)}`);
+                return (0, values_1.stringifyError)(error || '');
+            ctx.logger('dongxuelian-ai').warn(`chat heavy-tool agent failed: ${(0, values_1.stringifyError)(error || '')}`);
             return 'Agent 暂时不可用。';
         }
     }

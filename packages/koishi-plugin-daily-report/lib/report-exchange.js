@@ -6,9 +6,12 @@
  * 状态: 无全局状态。
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.GROUNDED_OUTPUT_VERSION = void 0;
 exports.assertReportFields = assertReportFields;
 exports.assertReportDisplayText = assertReportDisplayText;
 exports.assertReportObjectKeys = assertReportObjectKeys;
+// 分析产物、阶段缓存和展示共用同一标识，版本变化时旧缓存不会误命中。
+exports.GROUNDED_OUTPUT_VERSION = 'grounded-report-1';
 // 精确字段集合拒绝未知形状，不能把额外输出当作已验证材料。
 function assertReportFields(value, names, label) {
     if (!value || typeof value !== 'object' || Array.isArray(value)

@@ -1,15 +1,8 @@
 'use strict'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
-const { uniquePaths, readFileContent } = require('./utils') as {
-  uniquePaths(paths: string[]): string[]
-  readFileContent(p: string, maxBytes?: number): string
-}
-const { KOISHI_DIR, LOCAL_NAPCAT_DIR_FILE, runtimePath } = require('./paths') as {
-  KOISHI_DIR: string
-  LOCAL_NAPCAT_DIR_FILE: string
-  runtimePath(...parts: string[]): string
-}
+const { uniquePaths, readFileContent } = require('./utils') as typeof import('./utils')
+const { KOISHI_DIR, LOCAL_NAPCAT_DIR_FILE, runtimePath } = require('./paths') as typeof import('./paths')
 
 type NapcatMarkerType = 'installer' | 'entry' | 'config' | 'package'
 type NapcatInspectionStatus = 'missing' | 'installed' | 'partial' | 'unknown' | 'unsupported'

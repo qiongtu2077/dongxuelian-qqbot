@@ -13,7 +13,7 @@ const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/publi
 const { createReportAnalysisDiagnostics, ReportAnalysisError } = loadManagementModule('daily.reportAnalysis');
 // 一次最多一个完整封闭批次；同一分类输入、永久来源与政策才能被前台精确采用。
 async function runReportBackgroundBatch(options) {
-    const { store, snapshot, context } = options, { taskId, channelKey, deadlineMs } = store.taskIdentity;
+    const { store, snapshot, context } = options, { channelKey, deadlineMs } = store.taskIdentity;
     if (deadlineMs !== options.startedAtMs + 90000 || !Number.isSafeInteger(options.startedAtMs)
         || context.sourceCompleteness !== 'complete' || !snapshot.hasStableMessageIds || options.catalog.scope.channelKey !== channelKey
         || context.period.periodStartMs !== options.catalog.scope.periodStartMs || context.period.periodEndMs !== options.catalog.scope.periodEndMs) {

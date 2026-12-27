@@ -219,11 +219,16 @@ async function testScopedWorkspaceReads(page, state) {
   await selectTab(page, '智能体统计')
   await waitForText(page, '管理员密码已过期')
   assert.equal(state.configRequests, before + 1)
-  await page.type('input[placeholder="管理员密码"]', 'smoke-admin-password')
-  await page.click('.admin-dialog-card button[type="submit"]')
+  // 首次验证已经覆盖弹窗。这里取消后从独立验证页重新进入，不能丢失普通登录。
+  await page.click('.admin-dialog-card button.secondary')
+  await waitForText(page, '需要管理员权限进入 Agent 工作台。')
+  await page.type('.gate-panel input[placeholder="管理员密码"]', 'smoke-admin-password')
+  await page.click('.gate-panel button[type="submit"]')
   await page.waitForSelector('.metric-grid')
   await page.waitForNetworkIdle({ idleTime: 120 })
   assert.equal(state.adminExpired, false)
+  assert.equal(await page.evaluate(() => localStorage.getItem('dashboard_token')), 'smoke-access-token')
+  assert.equal(state.adminVerifyRequests, 2)
 }
 
 /** Delivers a delayed old-account response after an authenticated session switch. */
@@ -323,6 +328,50 @@ async function testImageClipboard(page, state) {
   if (!followup.history.some(item => item.images?.[0] === sent.images[0])) throw new Error('follow-up omitted the recent image context')
 }
 
+// 在实际会话列表内验证回到底部按钮的阈值、可见性和点击效果。
+async function testScrollToBottom(page) {
+  await page.click('textarea')
+  await page.keyboard.sendCharacter('滚动测试\n'.repeat(80))
+  await page.click('.composer-actions button')
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.messages')
+    return el.innerText.includes('滚动测试') && document.querySelector('.composer-actions button').textContent === '发送'
+      && el.scrollHeight - el.clientHeight > 480 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1
+  })
+
+  // 立即定位到目标距离，避免把平滑滚动途中的位置当成最终结果。
+  const scrollUp = async distance => {
+    const actual = await page.$eval('.messages', (element, offset) => {
+      element.scrollTo({ top: element.scrollHeight - element.clientHeight - offset, behavior: 'instant' })
+      return element.scrollHeight - element.clientHeight - element.scrollTop
+    }, distance)
+    assert.equal(actual, distance)
+  }
+  const original = page.viewport()
+  for (const viewport of [original, { width: 390, height: 844 }]) {
+    await page.setViewport(viewport)
+    await scrollUp(201)
+    await page.waitForSelector('.scroll-bottom-btn', { timeout: 3000 })
+    const clickable = await page.$eval('.scroll-bottom-btn', button => {
+      const box = button.getBoundingClientRect()
+      const input = document.querySelector('.composer').getBoundingClientRect()
+      return box.width > 0 && box.height > 0 && box.bottom <= input.top
+        && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button
+    })
+    assert(clickable, `回到底部按钮不可点击或遮挡输入框，窗口宽度 ${viewport.width}`)
+    await scrollUp(200)
+    await page.waitForFunction(() => !document.querySelector('.scroll-bottom-btn'), { timeout: 3000 })
+    await scrollUp(480)
+    await page.waitForSelector('.scroll-bottom-btn', { visible: true, timeout: 3000 })
+    await page.click('.scroll-bottom-btn')
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.messages')
+      return el.scrollHeight - el.clientHeight - el.scrollTop <= 1 && !document.querySelector('.scroll-bottom-btn')
+    }, { timeout: 4000 })
+  }
+  await page.setViewport(original)
+}
+
 /** Exercises admin reauthentication and expired-access login guidance in a real browser. */
 async function main() {
   const browserPath = findBrowserExecutable()
@@ -390,6 +439,7 @@ async function main() {
     if (state.taskPollRequests !== 2) throw new Error(`expected task completion polling, got ${state.taskPollRequests}`)
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('agent_console_history'))), [])
     await testImageClipboard(page, state)
+    await testScrollToBottom(page)
     state.taskNeverCompletes = true
     await page.type('textarea', '继续计算')
     await page.click('.composer-actions button')

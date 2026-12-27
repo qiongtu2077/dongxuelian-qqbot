@@ -1,8 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.routes = void 0;
+exports.routes = exports.connectionEvidence = void 0;
 exports.hostCpu = hostCpu;
-exports.connectionEvidence = connectionEvidence;
 const node_crypto_1 = require("node:crypto");
 const node_fs_1 = require("node:fs");
 const node_os_1 = require("node:os");
@@ -48,25 +47,8 @@ function hostCpu() {
     }
     return { percent, sampledAt };
 }
-/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
-function connectionEvidence(now) {
-    const qq = bot.readKoishiSelfId();
-    const unknown = { masked: qq ? '••••' + qq.slice(-3) : '', adapter: 'unknown', account: 'unknown', uptimeMs: null };
-    try {
-        const row = JSON.parse((0, node_fs_1.readFileSync)((0, node_path_1.join)(DATA_DIR, 'bot-connection.json'), 'utf8'));
-        if (!Number.isSafeInteger(row.pid) || row.pid <= 0 || !Number.isSafeInteger(row.at) || row.at > now ||
-            now - row.at > 75000 || !Number.isSafeInteger(row.startedAt) || row.startedAt > row.at ||
-            !['connected', 'connecting', 'offline', 'unknown'].includes(row.adapter) ||
-            !['unknown', 'online', 'offline', 'mismatch'].includes(row.account))
-            return unknown;
-        process.kill(row.pid, 0);
-        return { masked: /^••••\d{1,3}$/.test(row.masked) ? row.masked : unknown.masked,
-            adapter: row.adapter, account: row.account, uptimeMs: now - row.startedAt };
-    }
-    catch {
-        return unknown;
-    }
-}
+// 旧的移动控制调用方继续从这里读取连接证据。
+exports.connectionEvidence = bot.connectionEvidence;
 // --- 配置快照和签收事务 --- //
 /** 读取与网页共享的配置，损坏文件不当作默认设置覆盖。 */
 function settings() {

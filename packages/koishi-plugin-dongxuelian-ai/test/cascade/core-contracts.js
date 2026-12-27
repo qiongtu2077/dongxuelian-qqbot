@@ -88,6 +88,7 @@ async function runCoreContracts(context) {
     path.join(LIB, 'core', 'api.js'),
     path.join(LIB, 'conversation.js'),
     path.join(LIB, 'core', 'utils.js'),
+    path.join(LIB, 'core', 'values.js'),
     path.join(LIB, 'core', 'constants.js'),
     path.join(LIB, 'persona', 'persona.js'),
     path.join(LIB, 'persona', 'persona-schema.js'),
@@ -115,6 +116,9 @@ async function runCoreContracts(context) {
     path.join(LIB, 'lifecycle', 'startup-schedulers.js'),
     path.join(LIB, 'daily-precompute', 'report-period.js'),
     path.join(LIB, 'daily-precompute', 'report-records.js'),
+    path.join(LIB, 'daily-precompute', 'precompute-index.js'),
+    path.join(LIB, 'daily-precompute', 'precompute-status.js'),
+    path.join(LIB, 'daily-precompute', 'daily-coverage.js'),
     path.join(LIB, 'daily-precompute', 'report-analysis.js'),
     path.join(LIB, 'lifecycle', 'plugin-lifecycle.js'),
     path.join(LIB, 'message', 'message-segment.js'),
@@ -263,6 +267,7 @@ async function runCoreContracts(context) {
   duplicateScanFiles.push('commands/essence-command.js', '../../koishi-plugin-group-name-at/lib/scope-schema.js')
   duplicateScanFiles.push('daily-precompute/report-period.js', 'daily-precompute/report-records.js')
   duplicateScanFiles.push('daily-precompute/report-analysis.js')
+  duplicateScanFiles.push('daily-precompute/precompute-index.js', 'daily-precompute/precompute-status.js', 'daily-precompute/daily-coverage.js')
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-evidence.js')
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-candidates.js')
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-exchange.js', '../../koishi-plugin-daily-report/lib/report-reading.js')
@@ -276,6 +281,7 @@ async function runCoreContracts(context) {
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-batch-catalog.js')
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-classification-cache.js')
   duplicateScanFiles.push('../../koishi-plugin-daily-report/lib/report-cache-provenance.js', '../../koishi-plugin-daily-report/lib/report-stage-bindings.js', '../../koishi-plugin-daily-report/lib/report-stage-cache.js')
+  duplicateScanFiles.push('core/values.js')
   for (const file of duplicateScanFiles) {
     const src = read(path.join(LIB, file))
     const matches = src.matchAll(/(?:^(?:async\s+)?function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>))/gm)
@@ -311,6 +317,18 @@ async function runCoreContracts(context) {
   if (getCounts().failed === 0 || seenFunctions.size + allowedDuplicateCount === functions.length) check(`function names unique across AI lib (${functions.length})`, seenFunctions.size + allowedDuplicateCount === functions.length)
 
   section('5. utility pure functions')
+  const { parseBoundedInteger, clampNumber, stringifyError } = modules.values
+  checkEqual('integer config retains decimal prefix', parseBoundedInteger('15.9ms', 3, 1, 20), 15)
+  checkEqual('integer config caps at maximum', parseBoundedInteger('27', 3, 1, 20), 20)
+  checkEqual('integer config floors at minimum', parseBoundedInteger('-5', 3, 1, 20), 1)
+  checkEqual('invalid integer retains out-of-range default', parseBoundedInteger('', -1, 1, 20), -1)
+  checkEqual('fractional config preserves decimals', clampNumber('0.35', 0, 0, 1), 0.35)
+  checkEqual('number config rejects trailing text', clampNumber('15ms', 3, 1, 20), 3)
+  checkEqual('number config rejects infinity', clampNumber(Infinity, 3, 1, 20), 3)
+  checkEqual('error text omits the error class', stringifyError(new Error('读取失败')), '读取失败')
+  checkEqual('non-error object keeps string conversion', stringifyError({ message: 'x' }), '[object Object]')
+  checkEqual('falsy value keeps its literal text', stringifyError(false), 'false')
+  checkEqual('null value keeps its literal text', stringifyError(null), 'null')
   checkEqual('formatPercent integer', u.formatPercent(0.02), '2%')
   checkEqual('formatPercent decimal', u.formatPercent(0.008), '0.8%')
   checkEqual('stripMentions removes xml at', u.stripMentions('<at id="123"/> hello'), 'hello')

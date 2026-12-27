@@ -11,23 +11,9 @@ const {
   readFileSyncSafe,
   writeFileSyncSafe,
   getObjectErrorMessage: getLegacyErrorMessage,
-} = require('../utils') as {
-  json(res: ServerResponse, data: unknown, status?: number): void
-  collectBody(req: IncomingMessage, res: ServerResponse, callback: (body: string) => void | Promise<void>): void
-  readFileSyncSafe(filePath: string, maxBytes?: number): string
-  writeFileSyncSafe(filePath: string, content: unknown): void
-  getObjectErrorMessage(error: unknown): unknown
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: IncomingMessage, res: ServerResponse): boolean }
-const { DATA_DIR, PLUGIN_ROOT, CUSTOM_PROVIDERS_FILE, PERSONAS_DIR, CORE_DIR, MODES_DIR, LORES_DIR } = require('../paths') as {
-  DATA_DIR: string
-  PLUGIN_ROOT: string
-  CUSTOM_PROVIDERS_FILE: string
-  PERSONAS_DIR: string
-  CORE_DIR: string
-  MODES_DIR: string
-  LORES_DIR: string
-}
+} = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
+const { DATA_DIR, PLUGIN_ROOT, PERSONAS_DIR, CORE_DIR, MODES_DIR, LORES_DIR } = require('../paths') as typeof import('../paths')
 const { checkPortState } = require('../tools') as typeof import('../tools')
 const { resolveNapcatOnebotListenPort } = require('../napcat') as typeof import('../napcat')
 const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime') as typeof import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')

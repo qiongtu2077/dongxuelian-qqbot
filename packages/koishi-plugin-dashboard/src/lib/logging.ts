@@ -2,11 +2,7 @@
 
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
-const { KOISHI_DIR, DEBUG_LOG_CONFIG_FILE, MAX_LOG_LIMIT } = require('./paths') as {
-  KOISHI_DIR: string
-  DEBUG_LOG_CONFIG_FILE: string
-  MAX_LOG_LIMIT: number
-}
+const { KOISHI_DIR, DEBUG_LOG_CONFIG_FILE, MAX_LOG_LIMIT } = require('./paths') as typeof import('./paths')
 const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime') as typeof import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')
 const { redactSensitiveText } = loadManagementModule('core.redactor') as {
   redactSensitiveText(input: string): string

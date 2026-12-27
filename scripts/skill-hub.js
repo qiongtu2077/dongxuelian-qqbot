@@ -7,13 +7,10 @@
  */
 const hub = require('../packages/koishi-plugin-dongxuelian-ai/lib/agent/skill-hub')
 
+// 列出或搜索本地技能，也可按完整名称切换启用状态。
 async function main(argv = process.argv.slice(2)) {
   const [command, ...rest] = argv
-  if (!command || command === 'list') {
-    process.stdout.write(hub.formatSkillHubItems(hub.listSkillHubItems(rest.join(' '))) + '\n')
-    return
-  }
-  if (command === 'search') {
+  if (!command || command === 'list' || command === 'search') {
     process.stdout.write(hub.formatSkillHubItems(hub.listSkillHubItems(rest.join(' '))) + '\n')
     return
   }

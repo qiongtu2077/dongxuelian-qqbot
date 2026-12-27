@@ -80,9 +80,13 @@ describe('群详情编辑与删除', () => {
     await openDetails()
     expect(wrapper.text()).toContain('详情读取失败')
     expect(wrapper.find('[role="dialog"] form').exists()).toBe(false)
-    await wrapper.findAll('button').find(button => button.text() === '重新加载').trigger('click')
+    // 白名单卡片也可能显示重试按钮，只操作当前群的详情弹窗。
+    await wrapper.get('[role="dialog"]').findAll('button').find(button => button.text() === '重新加载').trigger('click')
     await flushPromises()
+    expect(api.fetchGroupSettings).toHaveBeenCalledTimes(2)
+    expect(api.fetchGroupSettings).toHaveBeenLastCalledWith('10001')
     expect(wrapper.find('[role="dialog"] form').exists()).toBe(true)
+    expect(wrapper.get('input[aria-label="群 10001 详情名称"]').element.value).toBe('测试群')
     expect(api.saveGroupSettings).not.toHaveBeenCalled()
   })
 

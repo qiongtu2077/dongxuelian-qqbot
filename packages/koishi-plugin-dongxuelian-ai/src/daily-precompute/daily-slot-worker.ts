@@ -4,7 +4,7 @@
  * 边界: 不调用 AI；AI 摘要留给后续受控 worker 扩展。
  */
 const path = require('path') as typeof import('path')
-const { SLOTS_ROOT } = require('./precompute-status') as typeof import('./precompute-status')
+const { getPrecomputeSlotDir } = require('./precompute-status') as typeof import('./precompute-status')
 const { readPrecomputeIndex, updatePrecomputeCoverage, writePrecomputeEvent } = require('./precompute-index') as typeof import('./precompute-index')
 const { sanitizeId, writeJsonAtomic } = require('../resource-common/files') as typeof import('../resource-common/files')
 
@@ -72,7 +72,7 @@ function runDailySlotTask(task: DailySlotTaskLike): Record<string, unknown> {
     generatedBy: 'daily-slot-worker:non-ai',
     updatedAt: new Date().toISOString(),
   }
-  const file = path.join(SLOTS_ROOT, sanitizeId(date), sanitizeId(channelKey), `${sanitizeId(slotId)}.json`)
+  const file = path.join(getPrecomputeSlotDir(date, channelKey), `${sanitizeId(slotId)}.json`)
   writeJsonAtomic(file, slot)
   const coverage = updatePrecomputeCoverage(date, channelKey)
   writePrecomputeEvent('daily_slot_written', { date, channelKey, slotId, messageCount: records.length })

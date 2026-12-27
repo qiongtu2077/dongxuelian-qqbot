@@ -10,13 +10,7 @@ import { startMobileListener } from './lib/mobile-listener'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const http = require('http') as typeof import('http')
-const { parsePositiveInt, isLoopbackAddress, getRemoteAddress, isInsidePath, log } = require('./lib/utils') as {
-  parsePositiveInt(value: unknown, fallback: number, min: number, max: number): number
-  isLoopbackAddress(address: unknown): boolean
-  getRemoteAddress(req: IncomingMessage | null | undefined): string
-  isInsidePath(parent: string, child: string): boolean
-  log(message: unknown): void
-}
+const { parsePositiveInt, isLoopbackAddress, getRemoteAddress, isInsidePath, log } = require('./lib/utils') as typeof import('./lib/utils')
 const {
   PORT,
   HOST,
@@ -49,21 +43,10 @@ const {
   ensureInitialCredentials,
   applyCorsHeaders,
   rejectCrossSiteRequest,
-} = require('./lib/auth') as {
-  isLocalAuthBypass(req: IncomingMessage): boolean
-  requireAdmin(req: IncomingMessage, res: ServerResponse): boolean
-  shouldGenerateResetTokenOnStartup(): boolean
-  getResetToken(): string
-  generateResetToken(): string
-  ensureInitialCredentials(): void
-  applyCorsHeaders(req: IncomingMessage, res: ServerResponse): void
-  rejectCrossSiteRequest(req: IncomingMessage, res: ServerResponse): boolean
-}
-const { getNapcatToken } = require('./lib/napcat') as { getNapcatToken(): string }
-const { napcatProxy } = require('./lib/napcat-proxy') as {
-  napcatProxy(req: IncomingMessage, res: ServerResponse, reqPath: string, body?: string | null, options?: { token?: string }): void
-}
-const router = require('./lib/router') as { dispatch(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL): boolean }
+} = require('./lib/auth') as typeof import('./lib/auth')
+const { getNapcatToken } = require('./lib/napcat') as typeof import('./lib/napcat')
+const { napcatProxy } = require('./lib/napcat-proxy') as typeof import('./lib/napcat-proxy')
+const router = require('./lib/router') as typeof import('./lib/router')
 const { serveSlDesktop, installSlDesktop } = require('./lib/sl-desktop') as typeof import('./lib/sl-desktop')
 
 const STATIC_MIME_TYPES: Record<string, string> = {

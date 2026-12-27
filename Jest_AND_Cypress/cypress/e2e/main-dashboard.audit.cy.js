@@ -1,5 +1,8 @@
+import { modelConfig, provider } from '../../tests/fixtures/model-config'
+
 // 为主控制台页面注册无副作用的只读响应。
 function interceptCommonReads() {
+  cy.intercept('GET', '**/dashboard/api/auth/session', { access: true, admin: true, mode: 'password' }).as('session')
   cy.intercept('GET', '**/dashboard/api/features', [])
   cy.intercept('GET', '**/dashboard/api/commands', [])
   cy.intercept('GET', '**/dashboard/api/status', {})
@@ -8,23 +11,6 @@ function interceptCommonReads() {
   cy.intercept('GET', '**/dashboard/api/qq/ssh-info', { host: '', user: 'root' })
   cy.intercept('GET', '**/dashboard/api/qq/selfid', { selfId: '10000' })
   cy.intercept('GET', '**/dashboard/api/throttle', { maxPerMinute: 20 })
-  cy.intercept('GET', '**/dashboard/api/providers', {
-    deepseek: { name: 'DeepSeek', models: [{ id: 'chat' }, { id: 'vision', vision: true }, { id: 'lite' }] },
-  })
-  cy.intercept('GET', '**/dashboard/api/config', { provider: 'deepseek', model: 'chat', baseUrl: '' })
-  cy.intercept('GET', '**/dashboard/api/fallback', {
-    chains: {
-      chat: [{ provider: 'deepseek', model: 'chat' }],
-      vision: [{ provider: 'deepseek', model: 'vision' }],
-      lightweight: [{ provider: 'deepseek', model: 'lite' }],
-    },
-    defaults: {
-      chat: [{ provider: 'deepseek', model: 'chat' }],
-      vision: [{ provider: 'deepseek', model: 'vision' }],
-      lightweight: [{ provider: 'deepseek', model: 'lite' }],
-    },
-  })
-  cy.intercept('GET', '**/dashboard/api/providers/custom', [])
   cy.intercept('GET', '**/dashboard/api/env/check', {
     host: { platform: 'linux', arch: 'x64', hostname: 'source-host' },
     localDeployTarget: { platform: 'linux', arch: 'x64', canRunWindowsLocalDeploy: false, blockedReason: 'e2e backend is Linux' },
@@ -60,7 +46,7 @@ describe('主控制台按钮浏览器审查（排除独立 Agent 控制台）', 
       expect(win.localStorage.getItem('dashboard_deploy_guide_skipped')).to.equal('true')
       expect(win.localStorage.getItem('dashboard_deploy_unlocked')).to.equal(null)
     })
-    cy.contains('.active-view-label', '功能地图')
+    cy.contains('.active-view-label', '功能与指令')
   })
 
   it('跳过部署引导明确说明不检查或证明部署成功', () => {
@@ -75,7 +61,7 @@ describe('主控制台按钮浏览器审查（排除独立 Agent 控制台）', 
     cy.window().then(win => {
       expect(win.localStorage.getItem('dashboard_deploy_guide_skipped')).to.equal('true')
     })
-    cy.contains('.active-view-label', '功能地图')
+    cy.contains('.active-view-label', '功能与指令')
   })
 
   it('只保留正常启动入口且点击后只发出一次启动请求', () => {
@@ -86,13 +72,25 @@ describe('主控制台按钮浏览器审查（排除独立 Agent 控制台）', 
     cy.contains('测试 startBot API').should('not.exist')
     cy.contains('button', '启动引擎').click()
     cy.wait('@startBot').its('request.body').should('deep.equal', {})
+    cy.get('@startBot.all').should('have.length', 1)
   })
 
-  it('模型页面只有一个备用链保存入口且没有无效兜底开关', () => {
+  it('模型页面只保存当前能力的优先级，不再展示旧备用链开关', () => {
+    const config = modelConfig()
+    cy.intercept('GET', '**/dashboard/api/ai-model-api/config', { ok: true, catalog: [provider], config })
+    cy.intercept('GET', '**/dashboard/api/keys/usage?*', req => {
+      const { startDate, endDate } = req.query
+      req.reply({ range: { startDate, endDate }, summary: { requests: 0 }, days: [], providers: [], models: [] })
+    })
+    cy.intercept('PUT', '**/dashboard/api/ai-model-api/priority', { ok: true, config }).as('savePriority')
     visitUnlockedDashboard()
 
-    cy.contains('button', '模型配置').click()
-    cy.contains('button', '保存全部备用链').should('have.length', 1)
+    cy.get('button[aria-label="AI模型与API配置"]').click()
+    cy.get('[aria-label="模型优先级能力"] button').should('have.length', 4).contains('识图').click()
+    cy.get('.ai-model-api .section-head button.primary-btn').should('have.length', 1).and('contain', '保存优先级').click()
+    cy.wait('@savePriority').its('request.body').should('deep.equal', { capability: 'vision', steps: config.priorities.vision })
+    cy.contains('模型优先级已保存')
+    cy.contains('button', '保存全部备用链').should('not.exist')
     cy.contains('button', '保存 聊天 Fallback').should('not.exist')
     cy.contains('主模型兜底（最后试一次主模型）').should('not.exist')
   })
@@ -114,7 +112,7 @@ describe('主控制台按钮浏览器审查（排除独立 Agent 控制台）', 
     cy.intercept('GET', '**/dashboard/api/deploy/progress/task123', { state: 'success', stage: 'complete', lines: ['done'] })
     visitUnlockedDashboard()
 
-    cy.contains('button', '部署').click()
+    cy.get('button[aria-label="部署"]').click()
     cy.contains('button', '切换到远程 Linux 部署').click()
     cy.contains('button', '发布已确认预览').should('be.disabled')
     cy.contains('button', '生成部署预览').click()
@@ -129,6 +127,7 @@ describe('主控制台按钮浏览器审查（排除独立 Agent 控制台）', 
   it('不会进入或点击独立 Agent 控制台', () => {
     visitUnlockedDashboard()
 
+    cy.get('button[aria-label="Agent 控制台"]').should('be.visible')
     cy.location('pathname').should('eq', '/dashboard/')
     cy.get('a[href^="/agent/"]').should('not.exist')
   })

@@ -6,6 +6,8 @@
     "outDir": "lib",
     "rootDir": "src",
     "strict": true,
+    "noUnusedLocals": true,
+    "allowUnreachableCode": false,
     "noEmit": false,
     "allowJs": false,
     "esModuleInterop": true,

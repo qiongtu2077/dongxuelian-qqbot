@@ -48,7 +48,7 @@ description: 莲莲Bot 源码与文档索引。用于回答“去哪里查”“
 - Agent Console API 客户端：`packages/agent-console/src/api/client.ts`
 - Agent Console 样式：`packages/agent-console/src/styles.css`
 - Dashboard standalone 后端：`packages/koishi-plugin-dashboard/standalone.js`
-- Dashboard Agent 面板：`packages/koishi-plugin-dashboard/frontend/src/components/AgentPanel.vue`
+- 独立 Agent 控制台入口和聊天页见 `packages/agent-console/src/main.tsx`、`packages/agent-console/src/ChatPage.tsx`。
 
 ## 测试与质量门禁
 

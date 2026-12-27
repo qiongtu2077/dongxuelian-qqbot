@@ -6,9 +6,7 @@
 const {
   DASHBOARD_MEMORY_DIR,
   DAILY_DIR,
-  DREAM_SIZE_THRESHOLD,
   submitAgentMemoryCompactionTask,
-  getDailyTotalSize,
   getDreamStatus: getMemoryDreamStatus,
   getLongTermFile,
   readLongTermFile,
@@ -38,13 +36,6 @@ async function runDream(userId: unknown): Promise<DreamResult> {
   return task
 }
 
-// Submit Dream compaction only when daily memory size reaches the threshold.
-async function runDreamIfNeeded(userId: unknown): Promise<DreamResult | null> {
-  const totalSize = await getDailyTotalSize(userId)
-  if (totalSize < DREAM_SIZE_THRESHOLD) return null
-  return runDream(userId)
-}
-
 // Return Dream status without invoking LLM work.
 function getDreamStatus(userId: unknown): Promise<Record<string, unknown>> {
   return getMemoryDreamStatus(userId)
@@ -54,7 +45,6 @@ export = {
   DASHBOARD_MEMORY_DIR,
   DAILY_DIR,
   runDream,
-  runDreamIfNeeded,
   getDreamStatus,
   getLongTermFile,
   readLongTermFile,

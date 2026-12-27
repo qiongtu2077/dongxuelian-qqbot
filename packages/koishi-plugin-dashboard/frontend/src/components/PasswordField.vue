@@ -32,7 +32,7 @@ export default {
     autofocus: { type: Boolean, default: false },
   },
   emits: ['update:modelValue', 'enter'],
-  setup(props, { emit }) {
+  setup(_props, { emit }) {
     const visible = ref(false)
     function onInput(event: Event) {
       emit('update:modelValue', event.target instanceof HTMLInputElement ? event.target.value : '')

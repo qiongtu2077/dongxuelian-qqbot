@@ -6,10 +6,9 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 const { isInsidePath, removePathWithRetry, uniquePaths, sleepSync } = require('./utils');
 const { KOISHI_DIR, DATA_DIR, LOCAL_NAPCAT_DIR_FILE, isPackagedLocalWorkspace, toProjectRel, resolveProjectRel, runtimePath } = require('./paths');
-const { getCommandInfo, getPortableNodeDir } = require('./tools');
-const { detectNapcatInstallation, inspectNapcatCandidate } = require('./napcat');
-const { localTasks } = require('./deploy-state');
-const { psQuote, getLocalDeployTarget } = require('./deploy-helpers');
+const { getCommandInfo } = require('./tools');
+const { inspectNapcatCandidate } = require('./napcat');
+const { psQuote } = require('./deploy-helpers');
 function getLegacyErrorMessage(error) {
     return error.message;
 }

@@ -3,6 +3,7 @@
  * 职责: 生成 worker 启动配置、记录 supervisor 状态、审计 stale running 任务。
  * 边界: 只定点清理明确归属当前异常任务的进程，不实现 S9 扩容迁移。
  */
+import { clampNumber } from '../core/values'
 const fs = require('fs')
 const path = require('path')
 const { spawn } = require('child_process') as typeof import('child_process')
@@ -107,13 +108,7 @@ async function stopOwnedWorkerProcesses(timeoutMs = 5000): Promise<Record<string
   return { requested: targets.map(target => target.pid), forced }
 }
 
-function resolveBoundedNumber(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
-
-const RESOURCE_WORKER_ZOMBIE_STAGNATION_MS = resolveBoundedNumber(
+const RESOURCE_WORKER_ZOMBIE_STAGNATION_MS = clampNumber(
   process.env.RESOURCE_WORKER_ZOMBIE_STAGNATION_MS,
   15 * 60 * 1000,
   60000,

@@ -16,21 +16,6 @@ interface ReadAgentSkillContext {
   userMessage?: string
 }
 
-interface AgentSkillSummary {
-  name?: string
-}
-
-interface AgentSkillReadResult {
-  name: string
-  kind: string
-  description?: string
-  file: string
-  references: string[]
-  truncated: boolean
-  chars: number
-  content: string
-}
-
 const { readAgentSkill, findRelevantAgentSkills } = require('../skills') as typeof import('../skills')
 const { getEnabledSkills } = require('../config') as typeof import('../config')
 

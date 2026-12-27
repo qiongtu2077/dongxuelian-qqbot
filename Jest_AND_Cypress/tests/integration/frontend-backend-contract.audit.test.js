@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { abilities, modelConfig, provider } from '../fixtures/model-config'
 import AiModelApiConfigPanel from '../../../packages/koishi-plugin-dashboard/frontend/src/components/AiModelApiConfigPanel.vue'
 
 const fs = require('node:fs')
@@ -21,26 +22,12 @@ function sourceBetween(source, start, end) {
 
 // --- 统一模型配置行为 ---
 
-const abilities = { text: '文字', vision: '识图', 'voice-asr': '语音识别', 'voice-tts': '语音合成' }
 const configEndpoint = '/dashboard/api/ai-model-api/config'
 const priorityEndpoint = '/dashboard/api/ai-model-api/priority'
 const discoverEndpoint = '/dashboard/api/ai-model-api/discover'
 const detectEndpoint = '/dashboard/api/ai-model-api/detect'
 const fixtureKey = 'fixture-api-key'
-const provider = { id: 'openai', name: '示例供应商', discoveryAvailable: true, supportedCapabilities: Object.keys(abilities) }
 const importedProvider = { ...provider, id: 'custom-fixture', name: '测试连接', custom: true }
-
-// 构造当前接口的脱敏响应，每项能力使用独立的已保存模型。
-function modelConfig() {
-  const capabilities = Object.keys(abilities)
-  const models = capabilities.map(capability => ({ id: `${capability}-main`, name: `${capability}-main`, capabilities: [capability] }))
-  models.push({ id: 'text-backup', name: 'text-backup', capabilities: ['text'] })
-  return {
-    version: 1, capabilities,
-    providers: { openai: { key: { configured: true, prefix: '****' }, models } },
-    priorities: Object.fromEntries(capabilities.map(capability => [capability, [{ provider: 'openai', model: `${capability}-main` }]])),
-  }
-}
 
 // 提供浏览器传输边界，API 包装与两层模型配置组件均执行真实实现。
 function response(status, data) {

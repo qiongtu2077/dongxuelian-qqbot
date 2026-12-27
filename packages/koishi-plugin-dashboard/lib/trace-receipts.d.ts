@@ -10,7 +10,7 @@ export declare function pendingReminders(device: DeviceIdentity, incidents: Inci
     cursor: string | null;
     items: {
         id: string;
-        category: "protocol" | "message" | "config" | "model" | "media" | "resource" | "service";
+        category: "message" | "protocol" | "config" | "model" | "media" | "resource" | "service";
         count: number;
     }[];
     active: string[];

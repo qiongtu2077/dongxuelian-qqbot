@@ -5,22 +5,19 @@ type RouteHandler = (req: HttpRequest, res: HttpResponse, pathname: string, url:
 type RegexRouteHandler = (req: HttpRequest, res: HttpResponse, match: RegExpMatchArray, pathname: string, url: URL) => unknown;
 interface PrefixRoute {
     prefix: string;
-    method?: string;
+    method: string;
     handler: RouteHandler;
 }
-interface RegexRouteObject {
-    pattern?: RegExp;
-    method?: string;
-    handler?: RegexRouteHandler;
-    0?: RegExp;
-    1?: string;
-    2?: RegexRouteHandler;
+interface RegexRoute {
+    pattern: RegExp;
+    method: string;
+    handler: RegexRouteHandler;
 }
 declare function dispatch(req: HttpRequest, res: HttpResponse, pathname: string, url: URL): boolean;
 declare const _default: {
     dispatch: typeof dispatch;
     exactRoutes: Map<string, RouteHandler>;
     prefixRoutes: PrefixRoute[];
-    regexRoutes: RegexRouteObject[];
+    regexRoutes: RegexRoute[];
 };
 export = _default;

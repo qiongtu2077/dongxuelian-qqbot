@@ -5,6 +5,7 @@
  * 边界: 不注册消息 middleware、不发送消息、不处理聊天/随机/Agent 路由决策。
  * 状态: 仅持有 sensitiveTimer；其他定时器由 startup-schedulers / agent cron 自己持有。
  * ========================================================================== */
+const values_1 = require("../core/values");
 const fsSync = require('fs');
 const chat_turn_budget_1 = require("./chat-turn-budget");
 const runtime_1 = require("../diagnostics/message-trace/runtime");
@@ -44,9 +45,6 @@ const RESOURCE_HOST_SAMPLE_INTERVAL_MS = Math.max(30000, Math.min(10 * 60 * 1000
 const DONE_WATCH_DEBOUNCE_MS = Math.max(50, Math.min(5000, Number(process.env.RESOURCE_DONE_WATCH_DEBOUNCE_MS || 300)));
 const LINUX_BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
 const STARTUP_RECOVERY_STATE_FILE = path.join(DATA_DIR, 'startup-recovery-state.json');
-function getLifecycleErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function resolveLifecycleBot(ctx) {
     const bot = Array.isArray(ctx.bots) ? ctx.bots[0] : ctx.bot;
     return bot || null;
@@ -152,7 +150,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             });
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`result notifier failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`result notifier failed: ${(0, values_1.stringifyError)(error)}`);
         }
         finally {
             resultNotifierBusy = false;
@@ -160,7 +158,7 @@ function registerPluginLifecycle(ctx, options = {}) {
     };
     // 任务完成事件驱动回调 - 立刻触发结果通知（同进程；worker 子进程内的完成不会经此路径）
     const onTaskCompleted = (_taskId) => {
-        runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`event-driven result notifier failed: ${getLifecycleErrorMessage(error)}`));
+        runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`event-driven result notifier failed: ${(0, values_1.stringifyError)(error)}`));
     };
     // 跨进程事件驱动：已完成与失败目录都触发主进程通知，旧失败仍由通知版本过滤。
     // 文件出现即触发结果通知。这是主路径（Linux 下走 inotify），轮询仅作纯兜底。
@@ -171,7 +169,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             return;
         doneWatchDebounceTimer = setTimeout(() => {
             doneWatchDebounceTimer = null;
-            runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`watch-driven result notifier failed: ${getLifecycleErrorMessage(error)}`));
+            runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`watch-driven result notifier failed: ${(0, values_1.stringifyError)(error)}`));
         }, DONE_WATCH_DEBOUNCE_MS);
         if (doneWatchDebounceTimer.unref)
             doneWatchDebounceTimer.unref();
@@ -190,13 +188,13 @@ function registerPluginLifecycle(ctx, options = {}) {
                     scheduleWatchedNotify();
                 });
                 watcher.on?.('error', (error) => {
-                    ctx.logger('dongxuelian-ai').warn(`${status} watcher error, falling back to polling: ${getLifecycleErrorMessage(error)}`);
+                    ctx.logger('dongxuelian-ai').warn(`${status} watcher error, falling back to polling: ${(0, values_1.stringifyError)(error)}`);
                 });
                 doneWatchers.push(watcher);
                 ctx.logger('dongxuelian-ai').info(`${status} dir watcher started: ${doneDir}`);
             }
             catch (error) {
-                ctx.logger('dongxuelian-ai').warn(`failed to start ${status} dir watcher, relying on polling fallback: ${getLifecycleErrorMessage(error)}`);
+                ctx.logger('dongxuelian-ai').warn(`failed to start ${status} dir watcher, relying on polling fallback: ${(0, values_1.stringifyError)(error)}`);
             }
         }
     };
@@ -220,7 +218,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             runSupervisorOnce({ start: true, once: true, generation: supervisorGeneration });
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`resource worker supervisor failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`resource worker supervisor failed: ${(0, values_1.stringifyError)(error)}`);
         }
         finally {
             supervisorBusy = false;
@@ -306,7 +304,7 @@ function registerPluginLifecycle(ctx, options = {}) {
         await loadRandomVoiceRateCache();
         restoreTodayCache();
         trimChannelRuntimeCaches();
-        cleanupDailyStatsFiles().catch(error => ctx.logger('dongxuelian-ai').warn(`daily stats cleanup failed: ${getLifecycleErrorMessage(error)}`));
+        cleanupDailyStatsFiles().catch(error => ctx.logger('dongxuelian-ai').warn(`daily stats cleanup failed: ${(0, values_1.stringifyError)(error)}`));
         scheduleDailyStatsCleanup(ctx);
         scheduleReportSourceCleanup(ctx);
         scheduleImageStorageCleanup(ctx);
@@ -321,7 +319,7 @@ function registerPluginLifecycle(ctx, options = {}) {
                 ctx.logger('dongxuelian-ai').info(`agent cron scheduler restored ${count} task(s)`);
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`agent cron scheduler restore failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`agent cron scheduler restore failed: ${(0, values_1.stringifyError)(error)}`);
         }
         await runResourceSupervisorOnce();
         collectProcessMetrics({ sampler: 'koishi-main', supervisorGeneration });
@@ -336,21 +334,21 @@ function registerPluginLifecycle(ctx, options = {}) {
             const enabled = await readJsonFile(POLITICAL_DETECT_FILE, []);
             if (Array.isArray(enabled)) {
                 for (const channelKey of enabled) {
-                    analyzeChannelSensitive(channelKey).catch(error => ctx.logger('dongxuelian-ai').warn(`sensitive scan failed: ${getLifecycleErrorMessage(error)}`));
+                    analyzeChannelSensitive(channelKey).catch(error => ctx.logger('dongxuelian-ai').warn(`sensitive scan failed: ${(0, values_1.stringifyError)(error)}`));
                 }
             }
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`sensitive scan scheduler failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`sensitive scan scheduler failed: ${(0, values_1.stringifyError)(error)}`);
         }
     }, 1800000);
     const resultNotifierTimer = setInterval(() => {
-        runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`result notifier tick failed: ${getLifecycleErrorMessage(error)}`));
+        runResultNotifierOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`result notifier tick failed: ${(0, values_1.stringifyError)(error)}`));
     }, RESULT_NOTIFIER_INTERVAL_MS);
     if (resultNotifierTimer.unref)
         resultNotifierTimer.unref();
     const supervisorTimer = setInterval(() => {
-        runResourceSupervisorOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`resource supervisor tick failed: ${getLifecycleErrorMessage(error)}`));
+        runResourceSupervisorOnce().catch(error => ctx.logger('dongxuelian-ai').warn(`resource supervisor tick failed: ${(0, values_1.stringifyError)(error)}`));
     }, RESOURCE_SUPERVISOR_INTERVAL_MS);
     if (supervisorTimer.unref)
         supervisorTimer.unref();
@@ -372,7 +370,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             agentCron.stopCronScheduler();
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`agent cron scheduler stop failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`agent cron scheduler stop failed: ${(0, values_1.stringifyError)(error)}`);
         }
         clearTopicSwitchLocks();
         await Promise.all([(0, chat_turn_budget_1.cancelChatTurnStages)(), clearChannelQueues(), closeGroupSceneWrites()]);
@@ -384,7 +382,7 @@ function registerPluginLifecycle(ctx, options = {}) {
             await stopOwnedWorkerProcesses();
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`resource worker dispose failed: ${getLifecycleErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`resource worker dispose failed: ${(0, values_1.stringifyError)(error)}`);
         }
     });
 }

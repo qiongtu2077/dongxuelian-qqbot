@@ -5,6 +5,7 @@
  * 边界: 全程静默，不发消息，不阻塞 chat/agent。
  * 状态: 内存并发队列。
  */
+const values_1 = require("../../core/values");
 const fs = require('fs/promises');
 const path = require('path');
 const https = require('https');
@@ -19,12 +20,10 @@ const MAX_REDIRECTS = 5;
 let activeCount = 0;
 const queue = [];
 const inFlight = new Map();
-function getFileAnalyzerErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function taskKey(channelKey, messageId) {
     return `${String(channelKey || '')}::${String(messageId || '')}`;
 }
+// 按频道和消息去重，仅将尚未处理的文件加入有界队列。
 async function enqueueFileAnalysis(channelKey, messageId) {
     if (!channelKey || !messageId)
         return;
@@ -41,7 +40,7 @@ async function enqueueFileAnalysis(channelKey, messageId) {
         drainQueue();
     }
     catch (error) {
-        console.warn(`[file-analyzer] enqueue failed: ${getFileAnalyzerErrorMessage(error)}`);
+        console.warn(`[file-analyzer] enqueue failed: ${(0, values_1.stringifyError)(error)}`);
     }
 }
 function drainQueue() {
@@ -173,7 +172,7 @@ async function downloadWithFallback(url, fileId, destPath, messageId = '') {
             return destPath;
         }
         catch (error) {
-            console.warn(`[file-analyzer] direct_download_failed detail=${getFileAnalyzerErrorMessage(error)}`);
+            console.warn(`[file-analyzer] direct_download_failed detail=${(0, values_1.stringifyError)(error)}`);
         }
     }
     const candidates = [];
@@ -200,11 +199,12 @@ async function downloadWithFallback(url, fileId, destPath, messageId = '') {
             }
         }
         catch (error) {
-            console.warn(`[file-analyzer] onebot_get_file_failed detail=${getFileAnalyzerErrorMessage(error)}`);
+            console.warn(`[file-analyzer] onebot_get_file_failed detail=${(0, values_1.stringifyError)(error)}`);
         }
     }
     return null;
 }
+// 读取文件、提取内容并将分析结果写回对应的历史记录。
 async function runAnalysis({ channelKey, messageId }) {
     try {
         const entry = await getFileEntry(channelKey, messageId);
@@ -242,11 +242,11 @@ async function runAnalysis({ channelKey, messageId }) {
         return summary;
     }
     catch (e) {
-        console.warn('[file-analyzer] analysis failed:', getFileAnalyzerErrorMessage(e));
+        console.warn('[file-analyzer] analysis failed:', (0, values_1.stringifyError)(e));
         try {
             const entry = await getFileEntry(channelKey, messageId);
             if (entry && !entry.analyzed) {
-                await markFileAnalyzed(channelKey, messageId, `[文件解析失败: ${getFileAnalyzerErrorMessage(e) || 'unknown'}]`);
+                await markFileAnalyzed(channelKey, messageId, `[文件解析失败: ${(0, values_1.stringifyError)(e) || 'unknown'}]`);
             }
         }
         catch { /* non-critical: analysis failure marker is best-effort after primary failure */

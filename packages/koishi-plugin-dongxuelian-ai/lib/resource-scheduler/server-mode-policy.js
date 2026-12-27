@@ -4,7 +4,6 @@
  * 职责: 读取 / 写入 serverMode 配置，并把资源档位与活跃租约解释成可审计的后台可用状态。
  * 边界: 不接管任务准入，不替代 mode-policy，不写 worker 状态机。
  */
-const fs = require('fs');
 const path = require('path');
 const { DATA_DIR } = require('../core/constants');
 const { ensureDir, nowIso, readJsonFile, writeJsonAtomic } = require('../resource-common/files');

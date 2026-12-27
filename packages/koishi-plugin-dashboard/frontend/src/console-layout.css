@@ -37,14 +37,14 @@ code,pre,time { font-variant-numeric: tabular-nums; }
 input:not([type="checkbox"]):not([type="radio"]),textarea,select { min-width: 0; max-width: 100%; min-height: 38px; padding: 8px 11px; border: 1px solid var(--control-border); border-radius: var(--radius-md); color: var(--text); background: var(--input); font: inherit; }
 input::placeholder,textarea::placeholder { color: var(--text3); }
 input[type="checkbox"],input[type="radio"] { accent-color: var(--accent); }
-.btn,.tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; max-width: 100%; padding: 7px 14px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--card); color: var(--text); font: 600 14px/1.4 var(--font-ui); text-align:center; text-decoration:none; cursor:pointer; }
-.btn:hover,.tab-btn:hover,.icon-btn:hover { border-color:var(--accent); background:var(--raised); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; max-width: 100%; padding: 7px 14px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--card); color: var(--text); font: 600 14px/1.4 var(--font-ui); text-align:center; text-decoration:none; cursor:pointer; }
+.btn:hover,.icon-btn:hover { border-color:var(--accent); background:var(--raised); }
 .btn-sm { min-height:32px; padding:5px 10px; font-size:13px; }
 .btn-ghost { color:var(--text2); border-color:var(--control-border); }
 button:disabled { opacity:.62; cursor:not-allowed; }
 .btn-danger,.btn-danger:hover { color:var(--danger); }
 .btn-danger-solid,.btn-danger-solid:hover { color:var(--card); background:var(--danger); }
-.tab-btn.active,.btn[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:var(--accentDim); }
+.btn[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:var(--accentDim); }
 .btn-primary,.btn-primary:hover,.gate-submit,.connections .primary,.section-card .primary-btn { color:var(--on-accent); background:var(--accent); border-color:var(--accent); }
 .msg,.notice { padding:10px 13px; margin-top:10px; border-radius:var(--radius-md); color:var(--text2); background:var(--raised); overflow-wrap:anywhere; white-space:pre-wrap; }
 .msg.ok { color:var(--success); } .msg.err,.gate-error { color:var(--danger); } .msg.warn { color:var(--warning); }
@@ -69,8 +69,6 @@ dialog { color:var(--text); }
 .theme-name { display:flex; justify-content:space-between; gap:4px; align-items:center; font-weight:650; }
 .theme-name small { color:var(--accent); }
 .admin-modal-backdrop,.modal-backdrop { background:var(--scrim); backdrop-filter:none; -webkit-backdrop-filter:none; }
-.gate-panel { background:var(--card); box-shadow:none; }
-.gate-panel::before { content:none; }
 
 /* --- 登录、终端与功能目录 --- */
 .login-page { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(340px,.75fr); min-height:100dvh; background:var(--surface); }
@@ -115,7 +113,7 @@ dialog { color:var(--text); }
   .login-sidebar { width:100%; min-height:0; padding:24px 18px; align-content:start; }
   .theme-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .app input:not([type="checkbox"]):not([type="radio"]),.app select,.app textarea,.login-page input { font-size:16px; }
-  .app :is(.row,.resource-actions,.row-actions,.protocol-tools) { flex-wrap:wrap; }
+  .app :is(.row,.resource-actions,.row-actions) { flex-wrap:wrap; }
   .app .card { max-width:100%; }
 }
 @media (pointer:coarse) {

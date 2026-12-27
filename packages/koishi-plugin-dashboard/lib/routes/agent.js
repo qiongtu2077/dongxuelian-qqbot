@@ -75,6 +75,7 @@ async function handleGetAgentConfig(req, res) {
         return json(res, { ok: false, message: getLegacyErrorMessage(e) }, 500);
     }
 }
+// 校验管理员身份后合并本次提交的配置，保留未编辑的运行选项。
 async function handlePutAgentConfig(req, res) {
     if (!requireAdmin(req, res))
         return;
@@ -83,8 +84,7 @@ async function handlePutAgentConfig(req, res) {
             const data = JSON.parse(body || '{}');
             const agentConfig = loadManagementModule('agent.config');
             const safety = loadManagementModule('agent.safety');
-            // L43: AgentPanel 只提交可见字段，必须用 patch/merge 保留未提交的 queue/cron/memory/planMode/push，
-            // 否则保存工具开关或 MCP 时会把这些隐藏高级配置静默重置为默认值。
+            // 客户端允许只提交部分配置，合并时保留未提交的队列、调度、记忆和推送策略。
             const saved = await agentConfig.patchAgentConfig(data.config || data);
             if (data.mode)
                 await safety.setMode(data.mode);

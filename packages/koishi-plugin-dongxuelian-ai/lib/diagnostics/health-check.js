@@ -4,7 +4,7 @@
  * 职责: 依次测试各已配置供应商的连通性，返回状态报告。
  * 边界: 不修改 conversation，不修改运行时配置。只读探测。
  */
-const { PROVIDERS, DEEPSEEK_KEY_FILE, DASHSCOPE_KEY_FILE, GLM_KEY_FILE, MIMORIUM_KEY_FILE, KEY_FILE } = require('../core/constants');
+const { PROVIDERS, DEEPSEEK_KEY_FILE, DASHSCOPE_KEY_FILE, GLM_KEY_FILE, MIMORIUM_KEY_FILE } = require('../core/constants');
 const { loadConfig } = require('../core/runtime-config');
 const { requestChatCompletions } = require('../core/api');
 const { admitTask } = require('../resource-scheduler/admission');

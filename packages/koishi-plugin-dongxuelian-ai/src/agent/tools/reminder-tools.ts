@@ -115,7 +115,7 @@ function isReminderVisibleToContext(cron: CronEntry = { id: '' }, context: Remin
 
 async function executeListReminders(params: ReminderToolParams = {}, context: ReminderToolContext = {}): Promise<string> {
   const limit = Math.max(1, Math.min(parseInt(String(params.limit), 10) || 10, 20))
-  const data = await loadCrons()
+  const data = await loadCrons() satisfies CronData
   const items = (data.crons || [])
     .filter(cron => isReminderVisibleToContext(cron, context))
     .sort((a, b) => (a.runAt || a.nextRunAt || 0) - (b.runAt || b.nextRunAt || 0))
@@ -125,7 +125,7 @@ async function executeListReminders(params: ReminderToolParams = {}, context: Re
 }
 
 async function executeCancelReminder(params: ReminderToolParams = {}, context: ReminderToolContext = {}): Promise<string> {
-  const data = await loadCrons()
+  const data = await loadCrons() satisfies CronData
   const visible = (data.crons || [])
     .filter(cron => isReminderVisibleToContext(cron, context))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || (b.runAt || b.nextRunAt || 0) - (a.runAt || a.nextRunAt || 0) || String(b.id || '').localeCompare(String(a.id || '')))

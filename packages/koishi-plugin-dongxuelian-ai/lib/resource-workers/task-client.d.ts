@@ -39,10 +39,8 @@ interface SubmitWorkerTaskWithAdmissionResult {
     accepted: boolean;
 }
 declare function buildAdmissionInput(taskId: string, input: SubmitWorkerTaskInput, options?: SubmitWorkerTaskOptions): Record<string, unknown>;
-declare function submitWorkerTask(input: SubmitWorkerTaskInput): ResourceTask;
 declare function submitWorkerTaskWithAdmission(input: SubmitWorkerTaskInput, options?: SubmitWorkerTaskOptions): SubmitWorkerTaskWithAdmissionResult;
 declare const _default: {
-    submitWorkerTask: typeof submitWorkerTask;
     submitWorkerTaskWithAdmission: typeof submitWorkerTaskWithAdmission;
     buildAdmissionInput: typeof buildAdmissionInput;
 };

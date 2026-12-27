@@ -5,6 +5,7 @@
  * 边界：不注册 middleware、不发送消息、不修改聊天/随机策略；只调度清理和日报预计算。
  * 状态：持有 dailyCleanupTimer 与 dailyPrecomputeTimer，dispose 时由调用方显式清理。
  * ========================================================================== */
+const values_1 = require("../core/values");
 const { trimChannelRuntimeCaches, cleanupDailyStatsFiles, } = require('../conversation');
 const { todayCst } = require('../core/utils');
 const { logDebug } = require('../core/logging-config');
@@ -26,14 +27,12 @@ let imageCleanupGeneration = 0;
 let reportCleanupGeneration = 0;
 let dailyPlanningGeneration = 0;
 const DAILY_SLOT_BACKLOG_STOP_MAX_PENDING = Math.max(1, Number(process.env.DAILY_SLOT_BACKLOG_STOP_MAX_PENDING || 8));
-function getStartupSchedulerErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error || '');
-}
 function getNextShanghaiMidnightDelayMs(now = Date.now()) {
     const [year, month, day] = todayCst(new Date(now)).split('-').map(Number);
     const nextMidnightUtc = Date.UTC(year, month - 1, day, 16, 0, 0, 0);
     return Math.max(1000, nextMidnightUtc - now);
 }
+// 安排每日统计和过期任务清理，执行结束后重新计算下一次运行时间。
 function scheduleDailyStatsCleanup(ctx) {
     const runDailyStatsCleanup = async () => {
         try {
@@ -43,7 +42,7 @@ function scheduleDailyStatsCleanup(ctx) {
             logDebug(ctx, 'cleanup', `daily stats cleanup removed=${result.removed} compacted=${result.compacted} tasksRemoved=${gc.removed} resultsRemoved=${gc.resultsRemoved} orphanResults=${gc.orphanResultsRemoved}`);
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`daily stats cleanup failed: ${getStartupSchedulerErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`daily stats cleanup failed: ${(0, values_1.stringifyError)(error || '')}`);
         }
         finally {
             dailyCleanupTimer = setTimeout(runDailyStatsCleanup, getNextShanghaiMidnightDelayMs());
@@ -77,7 +76,7 @@ function scheduleImageStorageCleanup(ctx) {
             }
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`image storage cleanup failed: ${getStartupSchedulerErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`image storage cleanup failed: ${(0, values_1.stringifyError)(error || '')}`);
         }
         finally {
             if (generation !== imageCleanupGeneration)
@@ -101,7 +100,7 @@ function scheduleReportSourceCleanup(ctx) {
                 logDebug(ctx, 'daily-report-source-cleanup', `scanned=${result.scanned} removed=${result.removed} retained=${result.retained}`);
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`daily report source cleanup stopped: ${getStartupSchedulerErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`daily report source cleanup stopped: ${(0, values_1.stringifyError)(error || '')}`);
         }
         finally {
             if (generation !== reportCleanupGeneration)
@@ -170,13 +169,13 @@ function scheduleDailyPrecomputePlanning(ctx) {
                 await runDailyPrecomputePlanningTick(ctx);
             }
             catch (error) {
-                ctx.logger('dongxuelian-ai').warn(`daily precompute planning failed: ${getStartupSchedulerErrorMessage(error)}`);
+                ctx.logger('dongxuelian-ai').warn(`daily precompute planning failed: ${(0, values_1.stringifyError)(error || '')}`);
             }
             if (generation === dailyPlanningGeneration)
                 await runDailyPreanalysisPlanningTick(ctx, () => generation === dailyPlanningGeneration);
         }
         catch (error) {
-            ctx.logger('dongxuelian-ai').warn(`daily preanalysis planning failed: ${getStartupSchedulerErrorMessage(error)}`);
+            ctx.logger('dongxuelian-ai').warn(`daily preanalysis planning failed: ${(0, values_1.stringifyError)(error || '')}`);
         }
         finally {
             if (generation !== dailyPlanningGeneration)

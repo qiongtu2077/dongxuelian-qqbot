@@ -1,3 +1,4 @@
+import { stringifyError } from '../../core/values'
 const fs = require('fs')
 const path: typeof import('path') = require('path')
 const { SKILLS_DIR } = require('../../core/constants') as typeof import('../../core/constants')
@@ -11,10 +12,6 @@ interface DirentLike {
   name: string
   isDirectory(): boolean
   isFile(): boolean
-}
-
-function getSkillSeedErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function samePath(left: string, right: string): boolean {
@@ -64,6 +61,7 @@ function backupRuntimeSkillFile(file: string): string {
   return backup
 }
 
+// 为缺少元信息的世界观文档补齐文件头。
 function migrateMissingLoreFrontmatter(sourceDir: string, targetDir: string): number {
   let entries: DirentLike[] = []
   try { entries = fs.readdirSync(sourceDir, { withFileTypes: true }) } catch { /* non-critical: lore seed directory may be absent */ return 0 }
@@ -88,7 +86,7 @@ function migrateMissingLoreFrontmatter(sourceDir: string, targetDir: string): nu
       fs.writeFileSync(dst, frontmatter + targetText.replace(/^\uFEFF/, ''), 'utf8')
       migrated++
     } catch (error) {
-      console.warn(`[dongxuelian-ai] skill seed lore frontmatter migration failed: ${entry.name} ${getSkillSeedErrorMessage(error)}`)
+      console.warn(`[dongxuelian-ai] skill seed lore frontmatter migration failed: ${entry.name} ${stringifyError(error)}`)
     }
   }
   return migrated

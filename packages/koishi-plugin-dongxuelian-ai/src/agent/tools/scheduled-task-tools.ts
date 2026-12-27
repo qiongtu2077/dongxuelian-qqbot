@@ -240,7 +240,7 @@ async function executeCreateScheduledTask(params: ScheduledTaskParams = {}, cont
 async function executeListScheduledTasks(params: ScheduledTaskParams = {}, context: ScheduledTaskContext = {}): Promise<string> {
   const limit = Math.max(1, Math.min(parseInt(String(params.limit), 10) || 10, 30))
   const status = String(params.status || 'active').trim()
-  const data = await loadCrons()
+  const data = await loadCrons() satisfies CronData
   const items = (data.crons || [])
     .filter(cron => isTaskVisibleToContext(cron, context))
     .filter(cron => {
@@ -302,7 +302,7 @@ async function executeRunScheduledTaskNow(params: ScheduledTaskParams = {}, cont
   if (!id) return '需要提供定时任务 id。'
   const cron = await getCron(id)
   if (!cron || !isTaskVisibleToContext(cron, context)) return '没找到可运行的定时任务。'
-  const result = await runCronNow(id)
+  const result = await runCronNow(id) satisfies ScheduledRunResult
   return result.ok ? `已运行定时任务：${cron.title || cron.id}` : `定时任务运行失败：${compactText(result.result, 300)}`
 }
 

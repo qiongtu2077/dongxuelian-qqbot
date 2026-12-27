@@ -4,13 +4,12 @@
  * 职责: 合并 slot 和未覆盖 index，生成日报 final-input。
  * 边界: 不渲染日报，不调用 AI。
  */
-const path = require('path');
-const { SLOTS_ROOT, getDailyFinalInputFile } = require('./precompute-status');
+const { getPrecomputeSlotDir, getDailyFinalInputFile } = require('./precompute-status');
 const { readPrecomputeIndex, writePrecomputeEvent } = require('./precompute-index');
-const { listJsonFiles, readJsonFile, sanitizeId, writeJsonAtomic } = require('../resource-common/files');
+const { listJsonFiles, readJsonFile, writeJsonAtomic } = require('../resource-common/files');
 // 读取指定频道的全部 slot。
 function readDailySlots(date, channelKey) {
-    const dir = path.join(SLOTS_ROOT, sanitizeId(date), sanitizeId(channelKey));
+    const dir = getPrecomputeSlotDir(date, channelKey);
     return listJsonFiles(dir, { maxFiles: 20000 }).map(file => readJsonFile(file, null)).filter((slot) => Boolean(slot));
 }
 // 合并分片产物和尾部未覆盖消息，写 final-input。

@@ -10,7 +10,7 @@
 const path = require('path');
 const chat_turn_budget_1 = require("./lifecycle/chat-turn-budget");
 const context_1 = require("./diagnostics/message-trace/context");
-const { TEST_MODE_FILE, HOSTILE_MODE_FILE, REQUEST_TIMEOUT, MAX_OUTPUT_CHARS_FRIENDLY, MAX_OUTPUT_CHARS_ABUSIVE, USER_PROFILE_DIR, POLITICAL_DETECT_FILE, JAILBREAK_OUTPUT_RE, JAPAN_SELF_IDENTIFY_RE, GENERATION_REQUEST_RE, SENSITIVE_KEYWORDS_RE, } = require('./core/constants');
+const { TEST_MODE_FILE, HOSTILE_MODE_FILE, MAX_OUTPUT_CHARS_FRIENDLY, MAX_OUTPUT_CHARS_ABUSIVE, USER_PROFILE_DIR, POLITICAL_DETECT_FILE, JAILBREAK_OUTPUT_RE, JAPAN_SELF_IDENTIFY_RE, GENERATION_REQUEST_RE, SENSITIVE_KEYWORDS_RE, } = require('./core/constants');
 const { resolvePersona, loadPersonalSkill } = require('./persona/persona'); // 人格解析 + 技能文件加载
 const { calculateRetaliationScore } = require('./behavior/retaliation'); // 攻击性评分（决定回怼力度）
 const { RARE_PROVOCATION_PROMPT, parseRareProvocationDecision, isIncompleteRareReply } = require('./behavior/rare-provocation');
@@ -41,7 +41,7 @@ const { buildFileFollowupState, } = require('./media/file/file-followup-state');
 const { handleChatToolFlow, } = require('./chat/chat-tool-flow');
 const { buildActiveGroupSceneNote } = require('./routing/group-scene-index');
 const { buildRandomModePrompt } = require('./behavior/random-reply-mode'); // 随机回复内部 mode 协议
-const { testChatPromptRegex, createChatPromptBaseMessages, createChatPromptNsfwMessage, resolveChatPromptPersonaLore, createChatPromptLoreMessage, createChatPromptSearchRuleMessage, createChatPromptRandomContextMessage, createChatPromptForwardSummaryMessage, createChatPromptShortFollowUpMessage, createChatPromptGenerationRequestMessage, createChatPromptRareContextMessage, createChatPromptConversationSummaryMessage, createChatPromptMemoryMessage, createChatPromptHistoryBackgroundMessage, createChatPromptSeriousQuestionMessage, createChatPromptUncertainQuestionMessage, createChatPromptPoliticalSensitiveMessage, createChatPromptHostileEvaluationMessage, createChatPromptPlainUserMessage, } = require('./chat/chat-prompt-builder'); // prompt 片段构造器（纯函数）
+const { createChatPromptBaseMessages, createChatPromptNsfwMessage, resolveChatPromptPersonaLore, createChatPromptLoreMessage, createChatPromptSearchRuleMessage, createChatPromptRandomContextMessage, createChatPromptForwardSummaryMessage, createChatPromptShortFollowUpMessage, createChatPromptGenerationRequestMessage, createChatPromptRareContextMessage, createChatPromptConversationSummaryMessage, createChatPromptMemoryMessage, createChatPromptHistoryBackgroundMessage, createChatPromptSeriousQuestionMessage, createChatPromptUncertainQuestionMessage, createChatPromptPoliticalSensitiveMessage, createChatPromptHostileEvaluationMessage, createChatPromptPlainUserMessage, } = require('./chat/chat-prompt-builder'); // prompt 片段构造器（纯函数）
 const { routePersonaLore } = require('./persona/persona-lore-router'); // 世界观按需注入与预算路由（纯函数）
 const { normalizeText } = require('./message/message-reader');
 const { isRareProvocation, isWideRareProvocation, isHostileInput, // 挑衅/敌意检测
@@ -88,9 +88,6 @@ function asChatToolFlowMessages(messages) {
 }
 function asFinalizeMessages(messages) {
     return messages;
-}
-function getChatErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error || '');
 }
 function getChatCompletionText(result) {
     if (typeof result === 'string')
@@ -172,9 +169,6 @@ function asRecord(value) {
 async function callOpenAIForText(messages, isRandom = false, extraBody = {}) {
     return toChatText(await callOpenAI(messages, isRandom, extraBody));
 }
-const callOpenAIForToolFlow = async (messages, randomTriggered, extraBody = {}, tools = null) => {
-    return await callOpenAI(messages, !!randomTriggered, extraBody, tools);
-};
 const hostileLevelCache = new Map();
 let lastCacheCleanupTs = 0;
 function trimRuntimeCaches(now = Date.now()) {
@@ -536,7 +530,7 @@ async function executeOwnedChatModelStage(input, imageTurn) {
         currentUserId,
         channelKey,
         activeFileContext: { ...activeFileContext, ...imageToolContext },
-        fileFollowupState: fileFollowupState,
+        fileFollowupState,
         chatTools,
         callModel: callTurnModel,
     });

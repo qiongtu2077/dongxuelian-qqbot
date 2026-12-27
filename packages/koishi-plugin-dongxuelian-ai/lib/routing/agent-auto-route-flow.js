@@ -1,8 +1,8 @@
 "use strict";
 /**
  * MODULE: agent-auto-route-flow
- * 职责: 执行 QQ 消息的 Agent 自动路由桥接，并把 Agent 结果转成 chat 口吻文本。
- * 边界: 不发送消息、不注册 middleware、不拥有队列；Agent/队列/chat 由调用方注入。
+ * 职责: 判断 QQ 消息是否进入 Agent 并提交后台任务。
+ * 边界: 返回任务回执，不发送消息或直接执行 Agent。
  * 状态: 无模块级状态。
  */
 const { heuristicRoute, buildExplicitSearchRunOptions } = require('../agent/router');
@@ -17,7 +17,7 @@ function getAutoRouteErrorMessage(error) {
     return error instanceof Error ? error.message : String(error?.message || error);
 }
 // 显式工具请求直接排入后台，保留本条消息引用的文本记录。
-async function handleAgentAutoRoute({ ctx, liveSession, channelKey, currentUserId, userName, userText, forwardSummaryText, randomTriggered, recentUserMessages, searchContext, resolveBot, chat, agentEngine, enqueueAgentTask, configureAgentQueue, retellAgentResult, }) {
+async function handleAgentAutoRoute({ ctx, liveSession, channelKey, currentUserId, userName, userText, forwardSummaryText, recentUserMessages, searchContext, configureAgentQueue, }) {
     let route = heuristicRoute(userText, 'qq', { recentUserMessages, searchContext });
     if (isJailbreakAttempt(sanitizeUserInput(userText)))
         route = { useAgent: false, reason: 'jailbreak-chat-guard' };

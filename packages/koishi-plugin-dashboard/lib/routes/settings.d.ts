@@ -29,7 +29,6 @@ declare function handleGetWhitelist(req: IncomingMessage, res: ServerResponse): 
 declare function handlePutWhitelist(req: IncomingMessage, res: ServerResponse): void;
 declare function handleGetKeys(req: IncomingMessage, res: ServerResponse): void;
 declare function normalizeFallbackChains(value: unknown, customProviders?: CustomProviderConfig[]): FallbackChains;
-declare function handleGetKeysUsage(req: IncomingMessage, res: ServerResponse): void;
 declare function handlePutKeys(req: IncomingMessage, res: ServerResponse): void;
 declare function handleGetCustomProviders(req: IncomingMessage, res: ServerResponse): void;
 declare function handlePutCustomProviders(req: IncomingMessage, res: ServerResponse): void;
@@ -47,7 +46,6 @@ declare const _default: {
         'GET /dashboard/api/whitelist': typeof handleGetWhitelist;
         'PUT /dashboard/api/whitelist': typeof handlePutWhitelist;
         'GET /dashboard/api/keys': typeof handleGetKeys;
-        'GET /dashboard/api/keys/usage': typeof handleGetKeysUsage;
         'PUT /dashboard/api/keys': typeof handlePutKeys;
         'GET /dashboard/api/providers/custom': typeof handleGetCustomProviders;
         'PUT /dashboard/api/providers/custom': typeof handlePutCustomProviders;

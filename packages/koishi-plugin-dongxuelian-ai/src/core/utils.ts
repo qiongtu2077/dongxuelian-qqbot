@@ -5,6 +5,7 @@
  * 3. Promise 路径是否所有 reject 都有 catch？
  * 4. 修改的 Map/缓存是否有大小限制和过期机制？
  */
+import { parseBoundedInteger } from './values'
 const {
   AT_ID_PATTERN_XML, AT_ID_PATTERN_CQ,
   RESERVED_PREFIXES,
@@ -17,8 +18,8 @@ const {
 const { isAdminUserId } = require('./runtime-config') as typeof import('./runtime-config')
 const dns = require('dns')
 const net = require('net')
-const MAX_TEXT_FILE_BYTES = parseUtilsPositiveInt(process.env.DONGXUELIAN_UTIL_TEXT_MAX_BYTES, 256 * 1024, 4 * 1024, 4 * 1024 * 1024)
-const MAX_JSON_FILE_BYTES = parseUtilsPositiveInt(process.env.DONGXUELIAN_UTIL_JSON_MAX_BYTES, 512 * 1024, 4 * 1024, 8 * 1024 * 1024)
+const MAX_TEXT_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_UTIL_TEXT_MAX_BYTES, 256 * 1024, 4 * 1024, 4 * 1024 * 1024)
+const MAX_JSON_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_UTIL_JSON_MAX_BYTES, 512 * 1024, 4 * 1024, 8 * 1024 * 1024)
 
 interface BasicSession {
   userId?: string
@@ -65,12 +66,6 @@ interface SplitReplyOptions {
 interface DnsAddress {
   address: string
   family: number
-}
-
-function parseUtilsPositiveInt(value: string | number | undefined, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
 }
 
 // --- 消息文本清洗 --- //

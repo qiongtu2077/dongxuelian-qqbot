@@ -30,6 +30,7 @@ declare function getToolDefinitions(channel?: string): Array<{
     type: 'function';
     function: AgentToolDefinition;
 }>;
+/** 安全执行工具：超时 + 错误包裹 */
 declare function executeTool(toolName: string, params?: Record<string, unknown>, context?: Record<string, unknown>): Promise<ToolExecuteResult>;
 declare function getToolCount(): number;
 declare function getToolSummaries(channel?: string): ToolSummary[];

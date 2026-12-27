@@ -4,6 +4,7 @@
  * 边界: 不使用 chat.js 的 system prompt 构建逻辑；不写 conversation.js。
  * 状态: 无模块级状态（每次 run() 新建循环局部变量）。
  */
+import { stringifyError } from '../core/values'
 const { requestChatCompletions } = require('../core/api') as typeof import('../core/api')
 const { loadConfig, loadCapabilityConfig } = require('../core/runtime-config') as typeof import('../core/runtime-config')
 const { getToolDefinitions, executeTool, toolRegistry } = require('./tools/registry') as typeof import('./tools/registry')
@@ -189,10 +190,6 @@ function isFallbackTool(value: unknown): value is FallbackToolLike {
   return !!value && typeof value === 'object' && typeof (value as { name?: unknown }).name === 'string'
 }
 
-function getAgentEngineErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error || '')
-}
-
 function asApiMessages(messages: AgentMessage[]): Parameters<typeof requestChatCompletions>[0] {
   return messages as unknown as Parameters<typeof requestChatCompletions>[0]
 }
@@ -242,6 +239,7 @@ function parseAgentEngineToolArguments(raw: string): unknown {
   }
 }
 
+// 按本轮的工具授权执行单次调用，需要确认时保存后续执行所需的信息。
 async function executeAgentToolCall({ tc, messages, allowedToolNames, channel, channelKey, userId, userName, userMessage, toolCount, bot, isAdmin = false, resourceTaskId = '' }: ExecuteAgentToolCallInput): Promise<ToolCallOutcome> {
   const args = parseAgentEngineToolArguments(tc.function.arguments)
   const toolName = tc.function.name
@@ -288,19 +286,21 @@ async function executeAgentToolCall({ tc, messages, allowedToolNames, channel, c
     }
     return { status: 'done', result: execResult.text, toolCount: nextToolCount }
   } catch (error) {
-    return { status: 'done', result: `工具 '${toolName}' 执行失败: ${getAgentEngineErrorMessage(error)}`, toolCount }
+    return { status: 'done', result: `工具 '${toolName}' 执行失败: ${stringifyError(error || '')}`, toolCount }
   }
 }
 
 const COMPRESS_TOOL_RESULT_THRESHOLD = 1500
 
-function compressOldToolResults(messages: AgentMessage[], currentRound: number): void {
-  let toolMsgCount = 0
-  const totalToolMsgs = messages.filter(m => m.role === 'tool').length
-  for (let i = 0; i < messages.length; i++) {
+// 从最后一轮向前遍历，保留最新两条工具结果，避免另外分配过滤后的消息数组。
+function compressOldToolResults(messages: AgentMessage[]): void {
+  let retained = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'tool') continue
-    toolMsgCount++
-    if (toolMsgCount >= totalToolMsgs - 1) break
+    if (retained < 2) {
+      retained++
+      continue
+    }
     const content = typeof messages[i].content === 'string' ? messages[i].content as string : ''
     if (content.length > COMPRESS_TOOL_RESULT_THRESHOLD) {
       messages[i] = { ...messages[i], content: content.slice(0, 400) + '\n...[已截断旧工具结果]...' }
@@ -318,6 +318,7 @@ function normalizeAgentFinalReply(text: unknown = ''): string {
   return value
 }
 
+// 继续模型与工具的多轮交互，汇总最终回复、审批状态和执行记录。
 async function continueAgent({ messages, config, tools, allowedToolNames, channel, channelKey, userId, userName, userMessage, toolCount = 0, toolResults = [], onProgress, bot, enableThinking = false, isAdmin = false, resourceTaskId = '' }: ContinueAgentInput): Promise<AgentRunResult> {
   let reply = ''
   const rounds: RoundSummary[] = []
@@ -326,7 +327,7 @@ async function continueAgent({ messages, config, tools, allowedToolNames, channe
     try {
       response = await requestChatCompletions(asApiMessages(messages), config, { _thinkingEnabled: enableThinking }, asToolDefinitions(tools))
     } catch (error) {
-      reply = `Agent 调用模型失败：${getAgentEngineErrorMessage(error)}`
+      reply = `Agent 调用模型失败：${stringifyError(error || '')}`
       break
     }
 
@@ -406,7 +407,7 @@ async function continueAgent({ messages, config, tools, allowedToolNames, channe
 
     rounds.push({ round, reasoning: response.reasoning || '', toolCalls: roundToolCalls, toolResults: roundToolResults })
 
-    if (round >= 2) compressOldToolResults(messages, round)
+    if (round >= 2) compressOldToolResults(messages)
 
     let estimated = estimateTokens(messages)
     if (estimated > 60000) {
@@ -436,9 +437,8 @@ async function continueAgent({ messages, config, tools, allowedToolNames, channe
         reply = synthResponse.message.content
       }
       reply = normalizeAgentFinalReply(reply)
-    } catch (error) {
-      // 合成失败保持空 reply，交由下游兜底，不让收尾异常打断已完成的工具执行。
-      void getAgentEngineErrorMessage(error)
+    } catch {
+      // 合成失败时保留空回复，由下游兜底，不影响已完成的工具执行。
     }
   }
   recordAgentSession({ channel, channelKey, userId, userName, userMessage, reply, toolCalls: toolCount, pendingId: null })
@@ -562,7 +562,7 @@ async function runAgent({
     messages.push({ role: 'tool', tool_call_id: call.id, content: await externalizeToolResult(outcome.result, call.function.name) })
   }
   const agentResult = await continueAgent({ messages, config, tools, allowedToolNames, channel: safeChannel, channelKey: safeChannelKey, userId: safeUserId, userName: safeUserName, userMessage: safeUserMessage, toolCount, toolResults, onProgress, bot, enableThinking: !!enableThinking, isAdmin: !!isAdmin, resourceTaskId: safeResourceTaskId })
-  onAgentReplyComplete({ userId: safeUserId, channel: safeChannel, messages }).catch(e => console.warn('[agent-engine] onAgentReplyComplete error:', getAgentEngineErrorMessage(e)))
+  onAgentReplyComplete({ userId: safeUserId, channel: safeChannel, messages }).catch(e => console.warn('[agent-engine] onAgentReplyComplete error:', stringifyError(e || '')))
   return agentResult
 }
 

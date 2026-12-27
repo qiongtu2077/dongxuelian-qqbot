@@ -41,10 +41,6 @@ interface StrippedSession {
   prefix: null
 }
 
-interface PatchTarget {
-  __dongxuelianStrippedPatch?: boolean
-}
-
 interface PatchedSessionFactory {
   (event: unknown): SessionLike
   __dongxuelianPatched?: boolean

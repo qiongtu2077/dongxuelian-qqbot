@@ -4,6 +4,7 @@
  * 边界: 不执行计划、不调用模型、不发送消息。
  * 状态: 无长期内存状态，所有计划落盘。
  */
+import { parseBoundedInteger } from '../../core/values'
 const fs = require('fs')
 const fsp = require('fs/promises')
 const path = require('path')
@@ -12,8 +13,8 @@ const { readJsonFile, writeJsonFile } = require('../../core/utils') as typeof im
 
 const PLAN_DIR: string = path.join(DATA_DIR, 'agent-plans')
 const ACTIVE_FILE: string = path.join(PLAN_DIR, 'active.json')
-const MAX_PLAN_FILE_BYTES = parsePlanStorePositiveInt(process.env.DONGXUELIAN_AGENT_PLAN_MAX_BYTES, 512 * 1024, 16 * 1024, 2 * 1024 * 1024)
-const MAX_PLAN_FILES = parsePlanStorePositiveInt(process.env.DONGXUELIAN_AGENT_PLAN_MAX_FILES, 300, 20, 2000)
+const MAX_PLAN_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_AGENT_PLAN_MAX_BYTES, 512 * 1024, 16 * 1024, 2 * 1024 * 1024)
+const MAX_PLAN_FILES = parseBoundedInteger(process.env.DONGXUELIAN_AGENT_PLAN_MAX_FILES, 300, 20, 2000)
 
 type PlanTaskState = 'todo' | 'in_progress' | 'done' | 'abandoned' | 'failed'
 type PlanState = 'todo' | 'executing' | 'done' | 'abandoned' | 'failed'
@@ -67,12 +68,6 @@ interface Plan {
 
 interface ActivePlanIndex {
   plans: string[]
-}
-
-function parsePlanStorePositiveInt(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
 }
 
 function safePlanId(id: unknown = ''): string {

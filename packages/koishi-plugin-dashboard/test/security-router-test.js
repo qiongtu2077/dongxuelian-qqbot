@@ -104,6 +104,55 @@ function testRegexRouteObjectDispatch() {
   assert.strictEqual(res.statusCode, 200)
 }
 
+// 复现两个模块同时注册用量查询的情况，禁止后加载的处理器悄悄覆盖前者。
+function testDuplicateRouteRegistration() {
+  const key = 'GET /dashboard/api/keys/usage'
+  const settings = require('../lib/routes/settings').routes
+  const entry = require.resolve('../lib/router')
+  const original = require.cache[entry]
+  assert.strictEqual(Object.hasOwn(settings, key), false)
+  try {
+    settings[key] = settings['GET /dashboard/api/keys']
+    delete require.cache[entry]
+    assert.throws(() => require(entry), /路由重复注册 GET \/dashboard\/api\/keys\/usage/)
+  } finally {
+    delete settings[key]
+    require.cache[entry] = original
+  }
+}
+
+// 通过总路由验证旧管理入口的鉴权，并确保用量查询始终由四能力接口处理。
+async function testManagementRoutes() {
+  resetDataDir()
+  const usage = '/dashboard/api/keys/usage?capability=text'
+  const ids = '/dashboard/api/admin-ids'
+  const viewer = { authorization: 'Bearer ' + auth.createToken() }
+  const session = '/dashboard/api/agent/sessions/missing'
+  const plan = '/dashboard/api/agent/plans/missing'
+  for (const [method, route] of [['GET', usage], ['GET', ids], ['PUT', ids], ['GET', session], ['GET', plan]]) {
+    const anonymous = await dispatchJson(method, route, undefined, {}, '203.0.113.8')
+    assert.strictEqual(anonymous.statusCode, 401)
+    const denied = await dispatchJson(method, route, undefined, viewer, '203.0.113.8')
+    assert.strictEqual(denied.statusCode, 403)
+    assert.strictEqual(parseJsonResponse(denied).code, 'ADMIN_REQUIRED')
+  }
+
+  const admin = adminHeaders()
+  const allowed = await dispatchJson('GET', usage, undefined, admin)
+  assert.strictEqual(allowed.statusCode, 200)
+  assert.deepStrictEqual(parseJsonResponse(allowed).days, [])
+  // 旧统计实现会忽略 capability，错误地返回 200。
+  const invalid = await dispatchJson('GET', '/dashboard/api/keys/usage?capability=legacy', undefined, admin)
+  assert.strictEqual(invalid.statusCode, 400)
+  assert.strictEqual(parseJsonResponse(invalid).message, '未知能力')
+  const missing = await dispatchJson('GET', session, undefined, admin)
+  assert.strictEqual(missing.statusCode, 404)
+  assert.strictEqual(parseJsonResponse(missing).message, '会话不存在')
+  assert.strictEqual((await dispatchJson('GET', plan, undefined, admin)).statusCode, 404)
+  assert.strictEqual((await dispatchJson('PUT', ids, { ids: ['1234'] }, admin)).statusCode, 200)
+  assert.deepStrictEqual(parseJsonResponse(await dispatchJson('GET', ids, undefined, admin)), { ids: ['1234'] })
+}
+
 // Verifies admin verification is protected by the normal access token layer.
 function testAdminVerifyRequiresAccessToken() {
   const req = makeReq('POST', '/dashboard/api/admin/verify', { origin: 'http://127.0.0.1:5150' })
@@ -300,13 +349,25 @@ function testResourceMemoryHistoryIncludesUsedMemory() {
   }
   fs.writeFileSync(path.join(systemRoot, `process-metrics-${stamp}.jsonl`), JSON.stringify(sample) + '\n', 'utf8')
 
-  const payload = resourceRoutes.collectMemoryHistory({ system: { RESOURCE_SYSTEM_ROOT: systemRoot } }, '1m')
+  const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')
+  const modules = { system: { RESOURCE_SYSTEM_ROOT: systemRoot }, files: loadManagementModule('resource.files') }
+  const payload = resourceRoutes.collectMemoryHistory(modules, '1m')
   assert.strictEqual(payload.ok, true)
   assert.strictEqual(payload.pointCount, 1)
   assert.strictEqual(payload.points[0].memAvailableMb, 600)
   assert.strictEqual(payload.points[0].memUsedMb, 400)
   assert.strictEqual(payload.points[0].minUsedMb, 400)
   assert.strictEqual(payload.points[0].maxUsedMb, 400)
+
+  // 大文件的短区间从末尾读取，长区间均匀采样，同一条记录不能重复聚合。
+  const padding = ' '.repeat(17 * 1024 * 1024)
+  fs.writeFileSync(path.join(systemRoot, `process-metrics-${stamp}.jsonl`), padding + '\n' + JSON.stringify(sample) + '\n')
+  for (const range of ['1m', '12h']) {
+    const sampled = resourceRoutes.collectMemoryHistory(modules, range)
+    assert.strictEqual(sampled.pointCount, 1)
+    assert.strictEqual(sampled.points[0].sampleCount, 1)
+    assert.strictEqual(sampled.points[0].memUsedMb, 400)
+  }
 }
 
 // Verifies opening resource status never writes an extra Dashboard process-metrics sample.
@@ -862,6 +923,8 @@ function testDailyReportAnalysisRoute() {
 // Runs all tests sequentially so rate-limit state remains deterministic.
 async function run() {
   testRegexRouteObjectDispatch()
+  testDuplicateRouteRegistration()
+  await testManagementRoutes()
   testAdminVerifyRequiresAccessToken()
   testLegacyPasswordHashTokenRejected()
   testTokenRotationInvalidatesToken()

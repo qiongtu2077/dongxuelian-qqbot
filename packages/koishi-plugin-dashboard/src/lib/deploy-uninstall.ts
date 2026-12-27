@@ -8,10 +8,9 @@ const os = require('os') as typeof import('os')
 const { execFileSync } = require('child_process') as typeof import('child_process')
 const { isInsidePath, removePathWithRetry, uniquePaths, sleepSync } = require('./utils') as typeof import('./utils')
 const { KOISHI_DIR, DATA_DIR, LOCAL_NAPCAT_DIR_FILE, isPackagedLocalWorkspace, toProjectRel, resolveProjectRel, runtimePath } = require('./paths') as typeof import('./paths')
-const { getCommandInfo, getPortableNodeDir } = require('./tools') as typeof import('./tools')
-const { detectNapcatInstallation, inspectNapcatCandidate } = require('./napcat') as typeof import('./napcat')
-const { localTasks } = require('./deploy-state') as typeof import('./deploy-state')
-const { psQuote, getLocalDeployTarget } = require('./deploy-helpers') as typeof import('./deploy-helpers')
+const { getCommandInfo } = require('./tools') as typeof import('./tools')
+const { inspectNapcatCandidate } = require('./napcat') as typeof import('./napcat')
+const { psQuote } = require('./deploy-helpers') as typeof import('./deploy-helpers')
 
 type FsStats = import('fs').Stats
 type FsDirent = import('fs').Dirent

@@ -1312,7 +1312,17 @@ async function run() {
   }
   delete require.cache[workerMainPath]
   workerMain = require(workerMainPath)
-  const gateWorked = await workerMain.runOneQueuedTask({ type: 'agent', workerName: 'worker-main-backoff-gate', gateWaitMs: 1000 })
+  const steps = []
+  const finished = []
+  const heartbeat = {
+    // 记录抢锁失败后的实际阶段变化。
+    setStep(step) { steps.push(step) },
+    // 只统计已清空当前任务的收尾通知。
+    patchProgress(state) {
+      if (state.lastTaskFinishedAt && !state.currentTaskId && !state.currentTaskStartedAt) finished.push(state.lastTaskFinishedAt)
+    },
+  }
+  const gateWorked = await workerMain.runOneQueuedTask({ type: 'agent', workerName: 'worker-main-backoff-gate', gateWaitMs: 1000 }, heartbeat, {})
   const gateTask = taskStore.getResourceTaskById('worker-main-backoff-gatefail-1')
   const afterGateEvents = readEvents()
 
@@ -1327,6 +1337,8 @@ async function run() {
     queueClaimedEvents: afterQueueEvents.filter(event => event.event === 'task_claimed' && event.taskId === 'worker-main-backoff-queue-1').length,
     queueRequeuedEvents: afterQueueEvents.filter(event => event.event === 'task_requeued' && event.taskId === 'worker-main-backoff-queue-1').length,
     gateWorked,
+    steps,
+    finished,
     gateStatus: gateTask && gateTask.status || '',
     gateClaimedEvents: afterGateEvents.filter(event => event.event === 'task_claimed' && event.taskId === 'worker-main-backoff-gatefail-1').length,
     gateRunningEvents: afterGateEvents.filter(event => event.event === 'task_running' && event.taskId === 'worker-main-backoff-gatefail-1').length,
@@ -1378,6 +1390,9 @@ run().catch(error => {
       && summary.gateClaimedEvents === 1
       && summary.gateRunningEvents === 1
       && summary.gateRequeuedEvents === 1,
+    JSON.stringify(summary))
+  check('D.9 gate wait failure clears active task and reports completion once',
+    summary.steps.join(',') === 'waiting_lock,tick' && summary.finished.length === 1,
     JSON.stringify(summary))
 }
 

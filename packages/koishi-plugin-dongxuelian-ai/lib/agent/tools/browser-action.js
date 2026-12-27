@@ -1,4 +1,6 @@
 "use strict";
+// 受控浏览器工具：提供最小浏览器动作，默认关闭且按危险工具策略确认。
+const values_1 = require("../../core/values");
 const fs = require('fs');
 const path = require('path');
 const { DATA_DIR } = require('../../core/constants');
@@ -9,9 +11,6 @@ const { admitTask } = require('../../resource-scheduler/admission');
 const { acquireResourceActivityLease, readResourceActivityLease, buildResourceActivityLeaseBlockReason, } = require('../../resource-scheduler/resource-activity-lease');
 const serverModePolicy = require('../../resource-scheduler/server-mode-policy');
 const { writeProcessCleanupEvent, terminateProcessTree } = require('../../resource-system/system-protection');
-function getBrowserActionErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function ignoreBrowserPromiseFailure(error) {
     void error;
 }
@@ -20,8 +19,9 @@ function formatBrowserArtifactResult(label, file, stat = null) {
     const size = stat && Number.isFinite(Number(stat.size)) ? `${Number(stat.size)} bytes` : '大小未知';
     return `${label}已保存（${name}，${size}）`;
 }
+// 记录浏览器后台操作失败的动作和错误信息。
 function warnBrowserActionBackgroundFailure(action, error) {
-    console.warn(`[dongxuelian-ai] browser_action ${action} failed: ${getBrowserActionErrorMessage(error)}`);
+    console.warn(`[dongxuelian-ai] browser_action ${action} failed: ${(0, values_1.stringifyError)(error)}`);
 }
 function sanitizeBrowserEventUrl(raw) {
     const value = String(raw || '').trim();
@@ -115,20 +115,14 @@ const BROWSER_CLEANUP_HOOK = Symbol.for('dongxuelian.browser-action.cleanupHook'
 const BROWSER_CLEANUP_RESET = Symbol.for('dongxuelian.browser-action.cleanupReset');
 const BROWSER_CLEANUP_INSTALLED = Symbol.for('dongxuelian.browser-action.cleanupInstalled');
 const browserCleanupGlobal = globalThis;
-const IDLE_CLOSE_MS = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_IDLE_MS, 60 * 1000, 10 * 1000, 5 * 60 * 1000);
-const BROWSER_MIN_AVAILABLE_MB = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_MIN_MEM_MB, 500, 256, 8192);
+const IDLE_CLOSE_MS = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_BROWSER_IDLE_MS, 60 * 1000, 10 * 1000, 5 * 60 * 1000);
+const BROWSER_MIN_AVAILABLE_MB = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_BROWSER_MIN_MEM_MB, 500, 256, 8192);
 const SEARCH_NAVIGATION_TIMEOUT_MS = 12000;
 const SEARCH_SELECTOR_TIMEOUT_MS = 3000;
-const MAX_BROWSER_UPLOAD_FILE_BYTES = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_UPLOAD_MAX_MB, 16, 1, 256) * 1024 * 1024;
-const MAX_BROWSER_OUTPUT_FILE_BYTES = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_OUTPUT_MAX_MB, 24, 1, 256) * 1024 * 1024;
+const MAX_BROWSER_UPLOAD_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_BROWSER_UPLOAD_MAX_MB, 16, 1, 256) * 1024 * 1024;
+const MAX_BROWSER_OUTPUT_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_BROWSER_OUTPUT_MAX_MB, 24, 1, 256) * 1024 * 1024;
 const BLOCKED_RESOURCE_TYPES = new Set(['image', 'media', 'font']);
 const BLOCKED_HOST_RE = /(?:doubleclick|googlesyndication|google-analytics|googletagmanager|adservice|adsystem|bat\.bing|clarity\.ms|facebook\.net|scorecardresearch|cnzz|hm\.baidu|pos\.baidu)/i;
-function parseBrowserPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
 // 读取 Puppeteer Browser 当前持有的子进程句柄。
 function getBrowserChildProcess(targetBrowser) {
     try {
@@ -286,6 +280,7 @@ function findBrowser() {
     }
     return null;
 }
+// 检查浏览器目标地址及主机解析结果，保留原始页面锚点。
 async function validateUrl(raw) {
     const value = String(raw || '').trim();
     if (!value)
@@ -302,7 +297,7 @@ async function validateUrl(raw) {
         await resolveAndValidateHostname(parsed);
     }
     catch (error) {
-        if (/拒绝访问/.test(getBrowserActionErrorMessage(error)))
+        if (/拒绝访问/.test((0, values_1.stringifyError)(error)))
             throw error;
     }
     return parsed.toString();
@@ -404,6 +399,7 @@ async function ensurePage() {
     }
     return launchPromise;
 }
+// 合并并发关闭请求，等待在途启动结束后释放浏览器资源。
 async function closeBrowser() {
     if (closePromise)
         return closePromise;
@@ -438,7 +434,7 @@ async function closeBrowser() {
                     ]);
                 }
                 catch (error) {
-                    writeBrowserCleanupEvent('chromium_page_close_failed', { error: getBrowserActionErrorMessage(error) });
+                    writeBrowserCleanupEvent('chromium_page_close_failed', { error: (0, values_1.stringifyError)(error) });
                 }
             }
             if (closingBrowser) {
@@ -450,7 +446,7 @@ async function closeBrowser() {
                     writeBrowserCleanupEvent('chromium_closed', { browserPid: closingBrowserPid });
                 }
                 catch (error) {
-                    writeBrowserCleanupEvent('chromium_close_failed', { error: getBrowserActionErrorMessage(error), browserPid: closingBrowserPid });
+                    writeBrowserCleanupEvent('chromium_close_failed', { error: (0, values_1.stringifyError)(error), browserPid: closingBrowserPid });
                     if (closingBrowserPid) {
                         terminateProcessTree(closingBrowserPid, {
                             reason: 'chromium_close_failed',
@@ -895,12 +891,13 @@ async function configureDownload(params = {}) {
         await clickSelector(params.selector);
     return '下载目录已配置';
 }
+// 分别清理浏览器缓存和 Cookie，报告未成功的步骤。
 async function clearBrowserCache() {
     const p = await ensurePage();
     const client = await p.target().createCDPSession();
     const failures = [];
-    await client.send('Network.clearBrowserCache').catch((error) => failures.push(`cache=${getBrowserActionErrorMessage(error)}`));
-    await client.send('Network.clearBrowserCookies').catch((error) => failures.push(`cookies=${getBrowserActionErrorMessage(error)}`));
+    await client.send('Network.clearBrowserCache').catch((error) => failures.push(`cache=${(0, values_1.stringifyError)(error)}`));
+    await client.send('Network.clearBrowserCookies').catch((error) => failures.push(`cookies=${(0, values_1.stringifyError)(error)}`));
     if (failures.length)
         throw new Error(`浏览器缓存清理不完整：${failures.join('; ')}`);
     networkLog = [];

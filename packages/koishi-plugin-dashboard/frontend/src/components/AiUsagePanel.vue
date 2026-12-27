@@ -118,7 +118,6 @@ watch(capability, () => { void loadUsage() }, { immediate: true })
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .section-head h3 { margin: 2px 0 6px; color: var(--text); }
 .section-head p { color: var(--text3); line-height: 1.6; }
-.step-index { color: var(--accent) !important; font-size: 12px; font-weight: 900; letter-spacing: .16em; }
 .usage-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .refresh-btn { min-height: 38px; padding: 0 14px; background: var(--card); color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border)); border-radius: 8px; font: inherit; font-weight: 800; cursor: pointer; white-space: nowrap; }
 button:disabled { opacity: .45; cursor: not-allowed; }

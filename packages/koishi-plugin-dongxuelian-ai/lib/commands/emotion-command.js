@@ -37,17 +37,6 @@ function cleanEmotionText(value = '', max = 120) {
         .trim();
     return truncateText(text, max);
 }
-function limitPlainText(value = '', max = 500) {
-    const text = String(value || '')
-        .replace(/\r\n/g, '\n')
-        .replace(/\r/g, '\n')
-        .replace(/[\t ]+/g, ' ')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-    if (text.length <= max)
-        return text;
-    return truncateText(text, Math.max(0, max - 3)).trim() + '...';
-}
 function truncateEmotionText(value = '', max = 120) {
     const text = cleanEmotionText(value, max + 20);
     if (text.length <= max)

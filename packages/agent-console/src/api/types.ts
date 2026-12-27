@@ -324,5 +324,4 @@ export interface AgentShellGuardResponse extends ApiEnvelope {
 
 export interface AdminVerifyResponse extends ApiEnvelope {
   token?: string
-  accessToken?: string
 }

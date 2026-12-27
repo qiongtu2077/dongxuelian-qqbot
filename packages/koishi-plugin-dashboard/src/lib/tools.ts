@@ -2,14 +2,8 @@
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { execSync, execFileSync } = require('child_process') as typeof import('child_process')
-const { shellQuote, isInsidePath } = require('./utils') as {
-  shellQuote(value: unknown): string
-  isInsidePath(parent: string, child: string): boolean
-}
-const { KOISHI_DIR, runtimePath } = require('./paths') as {
-  KOISHI_DIR: string
-  runtimePath(...parts: string[]): string
-}
+const { shellQuote, isInsidePath } = require('./utils') as typeof import('./utils')
+const { KOISHI_DIR, runtimePath } = require('./paths') as typeof import('./paths')
 
 type ToolCommand = 'node' | 'npm' | 'npx'
 type ToolPathNames = Record<ToolCommand, string[]>
@@ -190,10 +184,6 @@ server.listen({ port, host: '127.0.0.1', exclusive: true }, () => server.close((
   }
 }
 
-function checkPortAvailable(port: unknown): boolean {
-  return checkPortState(port).available
-}
-
 function resolveKoishiListenPort() {
   const raw = String(process.env.KOISHI_PORT || '').trim()
   if (raw) { const n = Number(raw); if (Number.isFinite(n) && n > 0 && n <= 65535) return n }
@@ -221,6 +211,5 @@ export = {
   isProjectOwnedTool,
   getCommandInfo,
   checkPortState,
-  checkPortAvailable,
   resolveKoishiListenPort,
 }

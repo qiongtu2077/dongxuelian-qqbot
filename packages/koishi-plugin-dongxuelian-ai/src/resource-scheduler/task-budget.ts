@@ -6,11 +6,10 @@
 const { RESOURCE_TASK_KIND } = require('../resource-common/resource-task-kinds') as typeof import('../resource-common/resource-task-kinds')
 
 type KnownResourceTaskKind = typeof RESOURCE_TASK_KIND[keyof typeof RESOURCE_TASK_KIND]
-type ResourceTaskKind = KnownResourceTaskKind | string
 
 interface TaskBudgetInput {
   taskId?: string
-  kind?: ResourceTaskKind
+  kind?: string
   source?: string
   channelKey?: string
   userId?: string
@@ -24,241 +23,72 @@ interface TaskBudgetInput {
   runTimeoutMs?: number
 }
 
-interface TaskBudget extends TaskBudgetInput {
-  taskId: string
-  source: string
-  channelKey: string
-  userId: string
-  exclusive: boolean
-  priority: number
-  minMemMb: number
-  degradable: boolean
-  deferable: boolean
-  fallbacks: string[]
-  queueTimeoutMs: number
-  runTimeoutMs: number
+// --- 任务默认预算 --- //
+
+type TaskBudget = Required<TaskBudgetInput>
+type BudgetOptions = Pick<TaskBudget, 'priority' | 'minMemMb' | 'queueTimeoutMs' | 'runTimeoutMs'>
+  & Partial<Pick<TaskBudget, 'exclusive' | 'degradable' | 'deferable' | 'fallbacks'>>
+
+// 每种任务单独指定优先级、内存和两段时限，每次构建产生独立的降级列表。
+function defaultBudget({
+  priority, minMemMb, queueTimeoutMs, runTimeoutMs,
+  exclusive = true, degradable = false, deferable = true, fallbacks = [],
+}: BudgetOptions) {
+  return { exclusive, priority, minMemMb, degradable, deferable, fallbacks, queueTimeoutMs, runTimeoutMs }
 }
 
+// 对所有已登记的任务做编译期完整性检查，未知任务仍使用归一化时的默认值。
 const DEFAULT_BUDGETS: Record<string, Partial<TaskBudget>> = {
-  [RESOURCE_TASK_KIND.DAILY_REPORT_PREANALYSIS]: {
-    exclusive: true, priority: 99, minMemMb: 400, degradable: false, deferable: true,
-    fallbacks: [], queueTimeoutMs: 90000, runTimeoutMs: 90000,
-  },
-  [RESOURCE_TASK_KIND.DAILY_REPORT]: {
-    exclusive: true,
-    priority: 20,
-    minMemMb: 400,
-    degradable: true,
-    deferable: true,
-    fallbacks: ['daily_report_text'],
-    queueTimeoutMs: 600000,
-    runTimeoutMs: 1800000,
-  },
-  [RESOURCE_TASK_KIND.DAILY_REPORT_RENDER]: {
-    exclusive: true,
-    priority: 20,
-    minMemMb: 600,
-    degradable: true,
-    deferable: true,
-    fallbacks: ['daily_report_text'],
-    queueTimeoutMs: 600000,
-    runTimeoutMs: 600000,
-  },
-  [RESOURCE_TASK_KIND.DAILY_SUMMARY]: {
-    exclusive: false,
-    priority: 70,
-    minMemMb: 300,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.AGENT_TASK]: {
-    exclusive: true,
-    priority: 40,
-    minMemMb: 400,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 600000,
-    runTimeoutMs: 600000,
-  },
-  [RESOURCE_TASK_KIND.DASHBOARD_AGENT]: {
-    exclusive: true,
-    priority: 45,
-    minMemMb: 300,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 600000,
-    runTimeoutMs: 600000,
-  },
-  [RESOURCE_TASK_KIND.AGENT_MEMORY]: {
-    exclusive: true,
-    priority: 95,
-    minMemMb: 300,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 120000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.AGENT_MEMORY_COMPACTION]: {
-    exclusive: true,
-    priority: 96,
-    minMemMb: 300,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 180000,
-    runTimeoutMs: 180000,
-  },
-  [RESOURCE_TASK_KIND.CONVERSATION_SUMMARY]: {
-    exclusive: true,
-    priority: 98,
-    minMemMb: 300,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 120000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.SENSITIVE_CACHE_ANALYSIS]: {
-    exclusive: true,
-    priority: 60,
-    minMemMb: 400,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 120000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.EMOTION_RENDER]: {
-    exclusive: true,
-    priority: 55,
-    minMemMb: 400,
-    degradable: true,
-    deferable: true,
-    fallbacks: ['emotion_text'],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 180000,
-  },
-  [RESOURCE_TASK_KIND.BROWSER_ACTION]: {
-    exclusive: true,
-    priority: 50,
-    minMemMb: 500,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 300000,
-  },
-  [RESOURCE_TASK_KIND.VOICE_TTS_GENERATION]: {
-    exclusive: true,
-    priority: 65,
-    minMemMb: 400,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 5000,
-    runTimeoutMs: 60000,
-  },
-  [RESOURCE_TASK_KIND.DIAGNOSTIC_PROBE]: {
-    exclusive: true,
-    priority: 30,
-    minMemMb: 300,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 5000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.MCP_LOCAL_CHECK]: {
-    exclusive: true,
-    priority: 35,
-    minMemMb: 600,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 5000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.EXTERNAL_VIDEO_DOWNLOAD]: {
-    exclusive: true,
-    priority: 75,
-    minMemMb: 300,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 5000,
-    runTimeoutMs: 900000,
-  },
-  [RESOURCE_TASK_KIND.PET_BRIDGE_CHAT]: {
-    exclusive: true,
-    priority: 70,
-    minMemMb: 600,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 5000,
-    runTimeoutMs: 120000,
-  },
-  [RESOURCE_TASK_KIND.MEDIA_IMAGE_CACHE]: {
-    exclusive: false, priority: 95, minMemMb: 300, degradable: false, deferable: true,
-    fallbacks: [], queueTimeoutMs: 300000, runTimeoutMs: 30000,
-  },
-  [RESOURCE_TASK_KIND.MEDIA_IMAGE_ANALYSIS]: {
-    exclusive: false,
-    priority: 80,
-    minMemMb: 400,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 180000,
-  },
-  [RESOURCE_TASK_KIND.MEDIA_FILE_ANALYSIS]: {
-    exclusive: false,
-    priority: 85,
-    minMemMb: 400,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 180000,
-  },
-  [RESOURCE_TASK_KIND.MEDIA_VOICE_TRANSCRIPTION]: {
-    exclusive: false,
-    priority: 88,
-    minMemMb: 400,
-    degradable: false,
-    deferable: true,
-    fallbacks: [],
-    queueTimeoutMs: 300000,
-    runTimeoutMs: 180000,
-  },
-  [RESOURCE_TASK_KIND.NORMAL_CHAT]: {
-    exclusive: false,
-    priority: 90,
-    minMemMb: 300,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 0,
-    runTimeoutMs: 60000,
-  },
-  [RESOURCE_TASK_KIND.STATUS_QUERY]: {
-    exclusive: false,
-    priority: 1,
-    minMemMb: 0,
-    degradable: false,
-    deferable: false,
-    fallbacks: [],
-    queueTimeoutMs: 0,
-    runTimeoutMs: 10000,
-  },
-}
+  // 日报与预分析
+  [RESOURCE_TASK_KIND.DAILY_REPORT_PREANALYSIS]: defaultBudget({ priority: 99, minMemMb: 400, queueTimeoutMs: 90000, runTimeoutMs: 90000 }),
+  [RESOURCE_TASK_KIND.DAILY_REPORT]: defaultBudget({
+    priority: 20, minMemMb: 400, queueTimeoutMs: 600000, runTimeoutMs: 1800000,
+    degradable: true, fallbacks: ['daily_report_text'],
+  }),
+  [RESOURCE_TASK_KIND.DAILY_REPORT_RENDER]: defaultBudget({
+    priority: 20, minMemMb: 600, queueTimeoutMs: 600000, runTimeoutMs: 600000,
+    degradable: true, fallbacks: ['daily_report_text'],
+  }),
+  [RESOURCE_TASK_KIND.DAILY_SUMMARY]: defaultBudget({ priority: 70, minMemMb: 300, queueTimeoutMs: 300000, runTimeoutMs: 120000, exclusive: false }),
+
+  // Agent 与后台分析
+  [RESOURCE_TASK_KIND.AGENT_TASK]: defaultBudget({ priority: 40, minMemMb: 400, queueTimeoutMs: 600000, runTimeoutMs: 600000 }),
+  [RESOURCE_TASK_KIND.DASHBOARD_AGENT]: defaultBudget({ priority: 45, minMemMb: 300, queueTimeoutMs: 600000, runTimeoutMs: 600000 }),
+  [RESOURCE_TASK_KIND.AGENT_MEMORY]: defaultBudget({ priority: 95, minMemMb: 300, queueTimeoutMs: 120000, runTimeoutMs: 120000 }),
+  [RESOURCE_TASK_KIND.AGENT_MEMORY_COMPACTION]: defaultBudget({ priority: 96, minMemMb: 300, queueTimeoutMs: 180000, runTimeoutMs: 180000 }),
+  [RESOURCE_TASK_KIND.CONVERSATION_SUMMARY]: defaultBudget({ priority: 98, minMemMb: 300, queueTimeoutMs: 120000, runTimeoutMs: 120000 }),
+  [RESOURCE_TASK_KIND.SENSITIVE_CACHE_ANALYSIS]: defaultBudget({ priority: 60, minMemMb: 400, queueTimeoutMs: 120000, runTimeoutMs: 120000 }),
+  [RESOURCE_TASK_KIND.EMOTION_RENDER]: defaultBudget({
+    priority: 55, minMemMb: 400, queueTimeoutMs: 300000, runTimeoutMs: 180000,
+    degradable: true, fallbacks: ['emotion_text'],
+  }),
+  [RESOURCE_TASK_KIND.BROWSER_ACTION]: defaultBudget({ priority: 50, minMemMb: 500, queueTimeoutMs: 300000, runTimeoutMs: 300000 }),
+
+  // 直接执行的任务
+  [RESOURCE_TASK_KIND.VOICE_TTS_GENERATION]: defaultBudget({ priority: 65, minMemMb: 400, queueTimeoutMs: 5000, runTimeoutMs: 60000, deferable: false }),
+  [RESOURCE_TASK_KIND.DIAGNOSTIC_PROBE]: defaultBudget({ priority: 30, minMemMb: 300, queueTimeoutMs: 5000, runTimeoutMs: 120000, deferable: false }),
+  [RESOURCE_TASK_KIND.MCP_LOCAL_CHECK]: defaultBudget({ priority: 35, minMemMb: 600, queueTimeoutMs: 5000, runTimeoutMs: 120000, deferable: false }),
+  [RESOURCE_TASK_KIND.EXTERNAL_VIDEO_DOWNLOAD]: defaultBudget({ priority: 75, minMemMb: 300, queueTimeoutMs: 5000, runTimeoutMs: 900000, deferable: false }),
+  [RESOURCE_TASK_KIND.PET_BRIDGE_CHAT]: defaultBudget({ priority: 70, minMemMb: 600, queueTimeoutMs: 5000, runTimeoutMs: 120000, deferable: false }),
+
+  // 媒体队列
+  [RESOURCE_TASK_KIND.MEDIA_IMAGE_CACHE]: defaultBudget({ priority: 95, minMemMb: 300, queueTimeoutMs: 300000, runTimeoutMs: 30000, exclusive: false }),
+  [RESOURCE_TASK_KIND.MEDIA_IMAGE_ANALYSIS]: defaultBudget({ priority: 80, minMemMb: 400, queueTimeoutMs: 300000, runTimeoutMs: 180000, exclusive: false }),
+  [RESOURCE_TASK_KIND.MEDIA_FILE_ANALYSIS]: defaultBudget({ priority: 85, minMemMb: 400, queueTimeoutMs: 300000, runTimeoutMs: 180000, exclusive: false }),
+  [RESOURCE_TASK_KIND.MEDIA_VOICE_TRANSCRIPTION]: defaultBudget({ priority: 88, minMemMb: 400, queueTimeoutMs: 300000, runTimeoutMs: 180000, exclusive: false }),
+
+  // 聊天和状态查询
+  [RESOURCE_TASK_KIND.NORMAL_CHAT]: defaultBudget({
+    priority: 90, minMemMb: 300, queueTimeoutMs: 0, runTimeoutMs: 60000,
+    exclusive: false, deferable: false,
+  }),
+  [RESOURCE_TASK_KIND.STATUS_QUERY]: defaultBudget({
+    priority: 1, minMemMb: 0, queueTimeoutMs: 0, runTimeoutMs: 10000,
+    exclusive: false, deferable: false,
+  }),
+} satisfies Record<KnownResourceTaskKind, ReturnType<typeof defaultBudget>>
+
+// --- 调用方覆盖与归一化 --- //
 
 // 解析有限数字，缺省或非法时返回 fallback。
 function finiteNumber(value: unknown, fallback: number): number {

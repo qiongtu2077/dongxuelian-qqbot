@@ -1,45 +1,3 @@
-.gate-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: transparent;
-}
-
-.gate-panel {
-  width: 420px;
-  max-width: 100%;
-  padding: 36px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--card) 50%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 18px 54px rgba(0,0,0,0.28);
-  animation: cardIn .35s ease both;
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
-}
-
-
-.gate-panel::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--accent), var(--accent2), var(--info));
-}
-
-.gate-kicker {
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 800;
-  margin-bottom: 10px;
-}
-
 .gate-title {
   font-size: 26px;
   margin: 0 0 8px;
@@ -62,7 +20,6 @@
   margin-top: 14px;
 }
 
-.local-alert-backdrop { z-index: 52 }
 .local-alert-text {
   margin: 0;
   color: var(--text2);
@@ -147,17 +104,6 @@
 
 .eye-slash {
   stroke: var(--danger);
-}
-
-.secret-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.secret-line code {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .modal-backdrop {
@@ -716,8 +662,6 @@
 .danger-zone strong { display: block; color: var(--danger); margin-bottom: 4px }
 .danger-zone span { display: block; color: var(--text3); font-size: 12px; line-height: 1.45 }
 
-.uninstall-backdrop { z-index: 45 }
-
 .uninstall-modal {
   width: min(920px, 100%);
   max-height: min(86vh, 780px);
@@ -1119,16 +1063,6 @@ label.uninstall-row { cursor: pointer }
 
 .gallery-card.selected .gallery-select-mark { background: var(--danger) }
 
-.gallery-preview-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: grid;
-  place-items: stretch;
-  padding: 16px;
-  background: rgba(0,0,0,.68);
-}
-
 .gallery-preview-shell {
   --gallery-preview-controls: 54px;
   --gallery-preview-gap: 14px;
@@ -1241,7 +1175,6 @@ label.uninstall-row { cursor: pointer }
 
 
 @media (max-width: 760px) {
-  .gallery-preview-backdrop { padding: 10px }
   .gallery-preview-shell {
     --gallery-preview-controls: 48px;
     --gallery-preview-gap: 10px;
@@ -1283,11 +1216,6 @@ label.uninstall-row { cursor: pointer }
     margin-left: 56px;
     padding: 28px 18px;
   }
-  .app.sidebar-collapsed {
-    width: 100%;
-    margin-left: 0;
-    padding: 78px 18px 28px;
-  }
   .app-head { align-items: flex-start; flex-direction: column; gap: 8px }
   .local-wizard-head { flex-direction: column; align-items: stretch }
   .local-wizard-head .btn { width: 100% }
@@ -1314,16 +1242,8 @@ label.uninstall-row { cursor: pointer }
     margin-left: 56px;
     padding: 24px 14px;
   }
-  .app.sidebar-collapsed {
-    width: 100%;
-    margin-left: 0;
-    padding: 76px 14px 24px;
-  }
   .app-head { align-items: flex-start; flex-direction: column; gap: 8px }
-  .gate-panel { padding: 28px 22px }
   .gate-actions { flex-direction: column }
-  .secret-line { flex-wrap: wrap }
-  .secret-line code { flex-basis: 100% }
   .deploy-hero { flex-direction: column; align-items: stretch }
   .segmented { width: 100%; display: grid; grid-template-columns: 1fr }
   .station-map {
@@ -1359,7 +1279,6 @@ label.uninstall-row { cursor: pointer }
   .preview-row small { grid-column: 1 }
 
   .login-page { flex-direction: column }
-  .login-spacer { display: none }
   .login-sidebar {
     width: 100%;
     max-width: 100%;
@@ -1468,17 +1387,4 @@ label.uninstall-row { cursor: pointer }
   0% { transform: scale(0.9); opacity: 0.7; } 
   50% { transform: scale(1.2); opacity: 1; box-shadow: 0 0 12px var(--success); } 
   100% { transform: scale(0.9); opacity: 0.7; } 
-}
-
-/* 5. 丝滑的 Tab 切换动画 (给 App.vue 使用) */
-.tab-fade-enter-active, .tab-fade-leave-active { 
-  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); 
-}
-.tab-fade-enter-from { 
-  opacity: 0; 
-  transform: translateY(8px); 
-}
-.tab-fade-leave-to { 
-  opacity: 0; 
-  transform: translateY(-8px); 
 }

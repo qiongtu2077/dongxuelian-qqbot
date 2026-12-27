@@ -6,18 +6,13 @@
  * 3. Promise 路径是否所有 reject 都有 catch？
  * 4. 修改的 Map/缓存是否有大小限制和过期机制？
  */
+const values_1 = require("./values");
 const { AT_ID_PATTERN_XML, AT_ID_PATTERN_CQ, RESERVED_PREFIXES, JAILBREAK_INPUT_RE, JAILBREAK_FALLBACK_REPLIES, OVERUSED_REPLY_PATTERNS, BANNED_ACTION_OUTPUT_RE, EVALUATION_REQUEST_RE, RARE_PROVOCATION_RE, WIDE_RARE_PROVOKE_RE, HOSTILE_INPUT_RE, HOSTILE_SINGLE_TOKENS, PROVIDERS, MAX_OUTPUT_CHARS_FRIENDLY, } = require('./constants');
 const { isAdminUserId } = require('./runtime-config');
 const dns = require('dns');
 const net = require('net');
-const MAX_TEXT_FILE_BYTES = parseUtilsPositiveInt(process.env.DONGXUELIAN_UTIL_TEXT_MAX_BYTES, 256 * 1024, 4 * 1024, 4 * 1024 * 1024);
-const MAX_JSON_FILE_BYTES = parseUtilsPositiveInt(process.env.DONGXUELIAN_UTIL_JSON_MAX_BYTES, 512 * 1024, 4 * 1024, 8 * 1024 * 1024);
-function parseUtilsPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
+const MAX_TEXT_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_UTIL_TEXT_MAX_BYTES, 256 * 1024, 4 * 1024, 4 * 1024 * 1024);
+const MAX_JSON_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_UTIL_JSON_MAX_BYTES, 512 * 1024, 4 * 1024, 8 * 1024 * 1024);
 // --- 消息文本清洗 --- //
 // 将文本压成单行，供命令匹配、检索和指纹比较使用。
 function normalizeText(text = '') {

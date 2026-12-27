@@ -31,7 +31,6 @@ async function runRepositoryContract(context) {
   const syntaxRunner = require(path.join(ROOT, 'scripts', 'check-syntax.js'))
   const syntaxTargets = syntaxRunner.buildCheckTargets()
   const syntaxFileSet = new Set(syntaxTargets.fileChecks)
-  const syntaxModuleSet = new Set(syntaxTargets.moduleInputChecks)
   check('syntax runner check dirs exist', Array.isArray(syntaxTargets.missingDirs) && syntaxTargets.missingDirs.length === 0, JSON.stringify(syntaxTargets.missingDirs || []))
   check('syntax runner covers AI index syntax', syntaxFileSet.has('packages/koishi-plugin-dongxuelian-ai/lib/index.js'))
   check('syntax runner covers chat prompt builder syntax', syntaxFileSet.has('packages/koishi-plugin-dongxuelian-ai/lib/chat/chat-prompt-builder.js'))
@@ -50,7 +49,8 @@ async function runRepositoryContract(context) {
   check('syntax runner covers local deployer runtime syntax', syntaxFileSet.has('local-deployer/lib/runtime.cjs'))
   check('syntax runner covers resource cleanup script syntax', syntaxFileSet.has('scripts/resource-cleanup.js'))
   check('syntax runner covers AI sync verifier syntax', syntaxFileSet.has('scripts/verify-ai-plugin-sync.js'))
-  check('syntax runner no longer module-checks frontend TS source', syntaxModuleSet.size === 0)
+  check('syntax runner checks only JavaScript and leaves frontend TS to vue-tsc',
+    !('moduleInputChecks' in syntaxTargets) && syntaxTargets.fileChecks.every(file => /\.(?:cjs|js)$/.test(file)))
   check('syntax runner avoids checked-in dist bundles', !syntaxTargets.fileChecks.some(file => file.includes('/dist/')))
   check('syntax runner keeps npm check command short for Windows', rootPkg.scripts.check.length < 120)
   const aiPackageManifest = readJson(path.join(AI_ROOT, 'package.json'))

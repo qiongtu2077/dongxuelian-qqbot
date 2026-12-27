@@ -4,6 +4,7 @@
  * 边界: 不执行技能、不修改技能文件、不读取人格/core/mode。
  * 状态: 无。
  */
+import { parseBoundedInteger } from '../core/values'
 const fs = require('fs')
 const path = require('path')
 const { SKILLS_DIR, SKILLS_LORE_DIR } = require('../core/constants') as typeof import('../core/constants')
@@ -73,15 +74,9 @@ const TEXT_FILE_RE = /\.(?:md|txt|json|js|ts|tsx|jsx|vue|css|html|yaml|yml|csv)$
 const MAX_REFERENCE_FILES = 40
 const DEFAULT_READ_CHARS = 12000
 const MAX_READ_CHARS = 24000
-const MAX_SKILL_INDEX_FILE_BYTES = parseAgentSkillPositiveInt(process.env.DONGXUELIAN_AGENT_SKILL_INDEX_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
-const MAX_SKILL_REFERENCE_BYTES = parseAgentSkillPositiveInt(process.env.DONGXUELIAN_AGENT_SKILL_REFERENCE_MAX_BYTES, 512 * 1024, 16 * 1024, 2 * 1024 * 1024)
+const MAX_SKILL_INDEX_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_AGENT_SKILL_INDEX_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
+const MAX_SKILL_REFERENCE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_AGENT_SKILL_REFERENCE_MAX_BYTES, 512 * 1024, 16 * 1024, 2 * 1024 * 1024)
 const SKIP_REFERENCE_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'tmp', '.cache'])
-
-function parseAgentSkillPositiveInt(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
 
 function parseFrontmatter(text: unknown): SkillFrontmatter {
   const match = String(text || '').match(/^---\r?\n([\s\S]*?)\r?\n---/)

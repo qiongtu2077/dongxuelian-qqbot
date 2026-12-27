@@ -175,21 +175,28 @@ function testUsageRangeModel(model) {
 }
 
 // Verifies worker status classification against a deterministic resource snapshot.
-function testResourceModel(resource) {
-  const now = Date.parse('2026-08-30T08:00:00.000Z')
+function testResourceModel(resource, readability) {
+  // 同时覆盖真实的后端积压判断与前端展示，避免网页维护第二套超时规则。
   const worker = {
     alive: true,
     kind: 'agent',
     heartbeatLagMs: 100,
     lastClaimAttemptAt: '2026-08-30T07:40:00.000Z',
   }
-  const state = {
+  const { workers } = readability.buildResourceReadability({
+    workers: [worker],
     media: {},
-    status: {},
+    snapshot: { botMode: 'normal', resourceState: 'green', backgroundAllowed: true },
     tasks: [{ id: 'p1', kind: 'agent_task', status: 'pending' }],
-  }
-  assert.strictEqual(resource.workerBacklogCount(worker, state), 1)
-  assert.strictEqual(resource.workerProgressStatus(worker, state, now).label, '疑似僵尸')
+    resolveTaskTimeoutMs: () => 10000,
+    now: Date.parse('2026-08-30T08:00:00.000Z'),
+  })
+  assert.strictEqual(workers[0].backlogTotal, 1)
+  assert.strictEqual(workers[0].workerHealthCode, 'stalled')
+  const display = resource.workerDisplay(workers[0])
+  assert.strictEqual(display.label, '任务积压，处理器长时间未推进')
+  assert.strictEqual(display.level, 'danger')
+  assert.strictEqual(display.backlogText, '待处理任务：1')
   assert.strictEqual(resource.memoryUsedValue({ memTotalMb: 4096, memAvailableMb: 1024 }), 3072)
 
   const modes = {
@@ -422,8 +429,9 @@ function main() {
     testAiModelApiModel(loadService('ai-model-api-model'))
     testCapabilityDetectionDisplay(loadService('ai-capability-display'))
     testUsageRangeModel(loadService('usage-range-model'))
-    testResourceModel(loadService('resource-model'))
-    testResourceReadability(loadBackendModule('resource-readability'))
+    const readability = loadBackendModule('resource-readability')
+    testResourceModel(loadService('resource-model'), readability)
+    testResourceReadability(readability)
     testResourceDiagnostics(loadBackendModule('resource-diagnostics'))
     testPersonaModel(loadService('persona-model'))
     console.log('Dashboard frontend model tests passed')

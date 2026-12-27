@@ -4,6 +4,7 @@
  * 边界: 不调 AI API，不访问对话历史，不修改 messages 数组。
  * 状态: skillsCache (Array), skillsContentCache (Object), fingerprint refresh promise。
  */
+import { parseBoundedInteger, stringifyError } from '../../core/values'
 const fs = require('fs/promises') as typeof import('fs/promises')
 const path = require('path') as typeof import('path')
 const {
@@ -18,7 +19,7 @@ let skillsCache: string[] = []
 let skillsContentCache: Record<string, unknown> = {}
 let skillsContentCacheFingerprint = ''
 let skillsContentCacheRefreshPromise: Promise<void> | null = null
-const MAX_SKILL_FILE_BYTES = parseSkillPositiveInt(process.env.DONGXUELIAN_CHAT_SKILL_FILE_MAX_BYTES || process.env.DONGXUELIAN_SKILL_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
+const MAX_SKILL_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_CHAT_SKILL_FILE_MAX_BYTES || process.env.DONGXUELIAN_SKILL_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
 
 interface SkillDirent {
   name: string
@@ -37,18 +38,9 @@ interface ParsedPersonaFrontmatter {
   body: string
 }
 
-function getSkillErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
+// 标明加载失败的技能缓存范围。
 function warnSkillCacheLoadFailed(scope: string, error: unknown): void {
-  console.warn(`[dongxuelian-ai] ${scope} skill cache load failed: ${getSkillErrorMessage(error)}`)
-}
-
-function parseSkillPositiveInt(value: string | number | undefined, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
+  console.warn(`[dongxuelian-ai] ${scope} skill cache load failed: ${stringifyError(error)}`)
 }
 
 async function readSkillTextIfSmall(file: string): Promise<string> {
@@ -103,6 +95,7 @@ function shouldInjectTerraLore(userText: string = ''): boolean {
   return false
 }
 
+// 从技能目录加载可用文档并更新运行时索引。
 async function loadSkills(): Promise<string[]> {
   ensureRuntimeSkillSeeds()
   const skills: string[] = []
@@ -126,7 +119,7 @@ async function loadSkills(): Promise<string[]> {
         const content = await readSkillTextIfSmall(fullPath)
         if (content) skills.push(content)
       } catch (e) {
-        if (isDebugLogEnabled('skills')) console.warn(`[dongxuelian-ai] skill load failed: ${path.basename(fullPath)} ${getSkillErrorMessage(e)}`)
+        if (isDebugLogEnabled('skills')) console.warn(`[dongxuelian-ai] skill load failed: ${path.basename(fullPath)} ${stringifyError(e)}`)
       }
     }
   }
@@ -227,7 +220,7 @@ function getSkillsCount(): number {
 }
 
 export = {
-  parseSkillPositiveInt,
+  parseSkillPositiveInt: parseBoundedInteger,
   readSkillTextIfSmall,
   stripSkillFrontmatter,
   getSkillDirectoryFingerprint,

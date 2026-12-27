@@ -57,14 +57,6 @@ function buildAdmissionInput(taskId, input, options = {}) {
         runTimeoutMs: input.timeoutMs,
     };
 }
-// 只提交 S2 pending 任务，适合入口已完成 S1 判断的调用方。
-function submitWorkerTask(input) {
-    const existing = getExistingExplicitTask(input);
-    if (existing)
-        return existing;
-    const taskId = input.id || createTaskId(input.kind, input.channelKey || '');
-    return submitResourceTask({ ...input, id: taskId });
-}
 // 提交任务前顺便问 S1；非 run/queue 时仍落盘为 deferred/failed，方便 Dashboard 追踪。
 function submitWorkerTaskWithAdmission(input, options = {}) {
     const existing = getExistingExplicitTask(input);
@@ -88,7 +80,6 @@ function submitWorkerTaskWithAdmission(input, options = {}) {
     return { task, admission, directive, accepted: true };
 }
 module.exports = {
-    submitWorkerTask,
     submitWorkerTaskWithAdmission,
     buildAdmissionInput,
 };

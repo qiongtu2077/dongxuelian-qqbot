@@ -1,4 +1,7 @@
 "use strict";
+/**
+ * MODULE: Agent token/调用统计查询工具。
+ */
 const { getStats } = require('../stats');
 async function executeGetTokenUsage() {
     const stats = getStats();

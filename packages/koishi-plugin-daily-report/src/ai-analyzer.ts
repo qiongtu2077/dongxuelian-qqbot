@@ -61,73 +61,15 @@ interface ReportData {
   periodBackfilled?: boolean
 }
 
-interface TokenUsage {
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-}
-
-interface Topic {
-  id: number
-  title: string
-  summary: string
-  participants: string[]
-}
-
-interface GoldenQuote {
-  content: string
-  sender: string
-  reason: string
-  userId: string
-}
-
-interface UserTitle {
-  name: string
-  userId: string
-  title: string
-  reason: string
-  mbti: string
-}
-
-interface QualityDimension {
-  name: string
-  percentage: number
-  comment: string
-  color: string
-}
-
-interface QualityReview {
-  title: string
-  subtitle: string
-  dimensions: QualityDimension[]
-  summary: string
-}
-
-interface AnalysisResult {
-  topics: Topic[]
-  userTitles: UserTitle[]
-  goldenQuotes: GoldenQuote[]
-  qualityReview: QualityReview | null
-  tokenUsage: TokenUsage
-  meta?: AnalysisMeta
-}
-
+// 旧版分析器和完整日报使用同一份话题、金句、画像和点评结构。
+type AnalysisResult = ReturnType<typeof import('./models').createDefaultAnalysisResult>
 type AnalysisMeta = ReturnType<typeof createReportAnalysisDiagnostics>
-
-interface BasicAnalysis {
-  topics: Topic[]
-  goldenQuotes: GoldenQuote[]
-}
-
-interface FullAnalysis extends BasicAnalysis {
-  userTitles: UserTitle[]
-  qualityReview: QualityReview
-}
-
-interface FullSectionAnalysis {
-  userTitles: UserTitle[]
-  qualityReview: QualityReview
-}
+type GoldenQuote = AnalysisResult['goldenQuotes'][number]
+type UserTitle = AnalysisResult['userTitles'][number]
+type QualityReview = NonNullable<AnalysisResult['qualityReview']>
+type BasicAnalysis = Pick<AnalysisResult, 'topics' | 'goldenQuotes'>
+type FullSectionAnalysis = { userTitles: UserTitle[]; qualityReview: QualityReview }
+type FullAnalysis = BasicAnalysis & FullSectionAnalysis
 
 interface MessageMaps {
   nameToUserId: Map<string, string>
@@ -150,10 +92,6 @@ function parsePositiveFloat(value: string | undefined, fallback: number, min: nu
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === 'object' ? value as JsonRecord : {}
-}
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
 }
 
 function getReportMessages(data: ReportData | null | undefined): ReportMessage[] {
@@ -236,169 +174,6 @@ function buildMessageMaps(messages: unknown): MessageMaps {
 // Detects placeholders that should not be rendered as real quote speakers.
 function isGenericSpeaker(name: string): boolean {
   return !name || /^(?:群友|某人|用户|匿名|unknown|unknown user)$/i.test(name)
-}
-
-// Extracts a balanced JSON object or array from AI text, including fenced blocks.
-function extractJsonCandidate(text: unknown): string {
-  const source = normalizeString(text)
-  if (!source) return ''
-  const fencedMatch = source.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const candidateSource = fencedMatch ? fencedMatch[1].trim() : source
-  const start = candidateSource.search(/[{[]/)
-  if (start < 0) return ''
-  const open = candidateSource[start]
-  const close = open === '{' ? '}' : ']'
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (let i = start; i < candidateSource.length; i++) {
-    const ch = candidateSource[i]
-    if (escaped) {
-      escaped = false
-      continue
-    }
-    if (ch === '\\') {
-      escaped = true
-      continue
-    }
-    if (ch === '"') {
-      inString = !inString
-      continue
-    }
-    if (inString) continue
-    if (ch === open) {
-      depth++
-      continue
-    }
-    if (ch === close) {
-      depth--
-      if (depth === 0) return candidateSource.slice(start, i + 1)
-    }
-  }
-  return ''
-}
-
-// Parses JSON from direct text or an extracted JSON candidate.
-function safeParseJSON(text: unknown): unknown {
-  if (text && typeof text === 'object') return text
-  const source = normalizeString(text)
-  if (!source) return null
-  try {
-    return JSON.parse(source)
-  } catch {
-    /* non-critical: direct parse failed, try extracted JSON candidate */
-  }
-  const candidate = extractJsonCandidate(source)
-  if (!candidate) return null
-  try {
-    return JSON.parse(candidate)
-  } catch {
-    /* non-critical: malformed AI JSON falls back to deterministic data */
-  }
-  return null
-}
-
-// Normalizes an AI-provided array of labels or participant names.
-function normalizeStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  const result: string[] = []
-  for (const item of value) {
-    const text = normalizeString(item)
-    if (text) result.push(text)
-  }
-  return result
-}
-
-// Normalizes topic objects into the renderer's expected model shape.
-function normalizeTopics(topics: unknown): Topic[] {
-  if (!Array.isArray(topics)) return []
-  const result: Topic[] = []
-  for (let i = 0; i < topics.length; i++) {
-    const item = asRecord(topics[i])
-    if (!Object.keys(item).length) continue
-    result.push(createTopic(
-      Number.isFinite(Number(item.id)) ? Number(item.id) : i + 1,
-      normalizeString(item.title, `话题${i + 1}`),
-      normalizeString(item.summary, '本段群聊内容还可以继续细化。'),
-      normalizeStringArray(item.participants),
-    ))
-  }
-  return result
-}
-
-// Normalizes quote objects and keeps only quotes with resolvable speakers.
-function normalizeGoldenQuotes(quotes: unknown, messages: unknown): GoldenQuote[] {
-  if (!Array.isArray(quotes) || !quotes.length) return []
-  const { nameToUserId, userIdToName } = buildMessageMaps(messages)
-  const result: GoldenQuote[] = []
-  for (const raw of quotes) {
-    const item = asRecord(raw)
-    if (!Object.keys(item).length) continue
-    const content = cleanMessageContent(item.content || item.quote || '')
-    if (!content) continue
-    let sender = normalizeString(item.sender || item.name || item.user)
-    let userId = normalizeString(item.userId || item.uid)
-    if (!userId && sender && nameToUserId.has(sender)) userId = nameToUserId.get(sender) || ''
-    if (userId && userIdToName.has(userId)) sender = userIdToName.get(userId) || sender
-    if (!sender || isGenericSpeaker(sender)) continue
-    result.push(createGoldenQuote(
-      truncateText(content, 90),
-      sender,
-      normalizeString(item.reason, '这句很有代表性，适合当作今日金句。'),
-      userId,
-    ))
-  }
-  return result
-}
-
-// Normalizes member portrait objects into the renderer's expected model shape.
-function normalizeUserTitles(userTitles: unknown, messages: unknown): UserTitle[] {
-  if (!Array.isArray(userTitles) || !userTitles.length) return []
-  const { nameToUserId, userIdToName } = buildMessageMaps(messages)
-  const result: UserTitle[] = []
-  for (const raw of userTitles) {
-    const item = asRecord(raw)
-    if (!Object.keys(item).length) continue
-    const rawName = normalizeString(item.name || item.sender || item.user)
-    const userId = normalizeString(item.userId || item.uid)
-    const resolvedName = (userId && userIdToName.get(userId)) || rawName
-    const resolvedUserId = userId || (rawName && nameToUserId.get(rawName)) || ''
-    if (!resolvedName && !resolvedUserId) continue
-    result.push(createUserTitle(
-      resolvedName || '群友',
-      resolvedUserId,
-      normalizeString(item.title, '活跃群友'),
-      normalizeString(item.reason, '今天的发言记录还能继续细化。'),
-      normalizeString(item.mbti),
-    ))
-  }
-  return result
-}
-
-// Normalizes the quality review block and rejects unusable dimension payloads.
-function normalizeQualityReview(review: unknown): QualityReview | null {
-  const record = asRecord(review)
-  if (!Object.keys(record).length) return null
-  const dimensions = Array.isArray(record.dimensions)
-    ? record.dimensions.map((raw, index): QualityDimension | null => {
-      const item = asRecord(raw)
-      if (!Object.keys(item).length) return null
-      const percentage = Number(item.percentage)
-      return {
-        name: normalizeString(item.name, `维度${index + 1}`),
-        percentage: Number.isFinite(percentage) ? Math.max(0, Math.min(100, percentage)) : 0,
-        comment: normalizeString(item.comment, '暂无点评'),
-        color: normalizeString(item.color, ['#39C5BB', '#A7E7E3', '#FCD34D', '#F472B6'][index % 4]),
-      }
-    }).filter((item): item is QualityDimension => Boolean(item))
-    : []
-  if (!dimensions.length) return null
-  return {
-    title: normalizeString(record.title, '今日群聊热度在线'),
-    subtitle: normalizeString(record.subtitle, '群聊内容可继续细化。'),
-    dimensions,
-    summary: normalizeString(record.summary, '整体来看，今天的群聊有稳定的活跃节奏。'),
-  }
 }
 
 // --- Fallback builders --- #
@@ -701,7 +476,7 @@ async function analyzeWithAI(data: ReportData, full = false, options: AnalysisOp
       recoveryStepIndex: execution => execution ? Math.min(execution.stepIndex + 1, route.steps.length - 1) : undefined,
       topicRange: { min: full ? 5 : 1, max: full ? 10 : 5 }, request: (system, input, tokens, extra) => callAI(config, route, system, input, tokens, extra) }
     const summary = await measureAnalysisStage('summary_and_merge', meta, runtime, () => summarizeCompleteInput(messages, meta, runtime))
-    const result = createDefaultAnalysisResult() as AnalysisResult
+    const result = createDefaultAnalysisResult()
     if (full) {
       const outcomes = await Promise.allSettled([
         measureAnalysisStage('basic', meta, runtime, () => analyzeBasic(summary, messages, true, meta, runtime)),

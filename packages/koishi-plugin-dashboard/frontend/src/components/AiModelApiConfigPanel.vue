@@ -90,7 +90,6 @@ import type {
 defineOptions({ name: 'AiModelApiConfigPanel' })
 
 const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
-const capabilityLabels: Record<AiCapability, string> = { text: '文字', vision: '识图', 'voice-asr': '语音识别', 'voice-tts': '语音合成' }
 const currentCapability = ref<AiCapability>('text')
 const loading = ref(false)
 const loaded = ref(false)
@@ -104,7 +103,6 @@ const savingPriority = ref(false)
 const priorityMessage = ref('')
 const priorityMessageType = ref<'success' | 'error'>('success')
 
-const capabilityLabel = computed(() => capabilityLabels[currentCapability.value])
 const currentPriority = computed(() => priorities.value?.[currentCapability.value] || [])
 const availableModels = computed(() => config.value ? listAvailableCapabilityModels(config.value, currentCapability.value) : [])
 const unusedModels = computed(() => {
@@ -229,37 +227,14 @@ onMounted(loadSharedConfig)
 .page-head, .section-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
 .page-head { padding: 24px; }
 .page-head h2, .section-head h3 { margin: 2px 0 6px; color: var(--text); }
-.page-head p, .section-head p, .empty-copy { color: var(--text3); line-height: 1.6; }
-.eyebrow, .step-index { color: var(--accent) !important; font-size: 12px; font-weight: 900; letter-spacing: .16em; }
-.capability-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px; gap: 6px; }
-.capability-tabs button, .voice-tabs button { min-height: 42px; border: 1px solid transparent; border-radius: 8px; color: var(--text2); background: transparent; font: inherit; font-weight: 800; cursor: pointer; }
-.capability-tabs button.active, .voice-tabs button.active { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 17%, var(--card)); }
-.voice-tabs { display: flex; gap: 8px; padding-left: 6px; }
-.voice-tabs button { min-width: 120px; padding: 0 16px; border-color: var(--border); background: var(--card); }
+.page-head p, .section-head p { color: var(--text3); line-height: 1.6; }
 .section-card { padding: 24px; }
 .section-head { margin-bottom: 20px; }
-.capability-badge, .status-dot { display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 850; white-space: nowrap; }
-.capability-badge { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.provider-layout { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 1.2fr); gap: 16px; align-items: end; }
-.custom-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-.discover-btn { margin-top: 14px; }
 .field { display: grid; gap: 7px; min-width: 0; color: var(--text2); font-size: 13px; font-weight: 760; }
-.field input, .field select { width: 100%; min-width: 0; min-height: 42px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--input); font: inherit; }
-.field small { color: var(--text3); font-weight: 600; line-height: 1.5; }
-.key-field { margin-top: 16px; }
-.provider-summary { min-height: 42px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--hoverLight); }
-.provider-summary > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.provider-summary a { color: var(--accent); font-size: 13px; }
-.status-dot.ready { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
-.status-dot.manual { color: var(--accent); background: var(--accentDim); }
-.blocked-reason, .field-error, .field-success, .notice, .token-unavailable { margin-top: 12px; padding: 11px 13px; border-radius: 8px; line-height: 1.5; }
-.blocked-reason { color: var(--text2); background: var(--hoverLight); border: 1px solid var(--border); }
-.field-error, .notice.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--border)); }
-.field-success, .notice.success { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); border: 1px solid color-mix(in srgb, var(--success) 35%, var(--border)); }
-.model-pool { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
-.model-pool h4 { margin-bottom: 10px; color: var(--text); }
-.model-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.model-chips span { max-width: 100%; overflow-wrap: anywhere; padding: 6px 9px; border-radius: 7px; color: var(--text2); background: var(--hover); font-size: 12px; font-weight: 750; }
+.field select { width: 100%; min-width: 0; min-height: 42px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--input); font: inherit; }
+.notice { margin-top: 12px; padding: 11px 13px; border-radius: 8px; line-height: 1.5; }
+.notice.error { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--border)); }
+.notice.success { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); border: 1px solid color-mix(in srgb, var(--success) 35%, var(--border)); }
 .primary-btn, .secondary-btn, .row-actions button { min-height: 38px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border)); border-radius: 8px; padding: 0 14px; color: var(--text); background: color-mix(in srgb, var(--accent) 16%, var(--card)); font: inherit; font-weight: 800; cursor: pointer; }
 .secondary-btn { background: var(--card); }
 button:disabled { opacity: .45; cursor: not-allowed; }
@@ -273,18 +248,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .row-actions { display: flex; gap: 6px; }
 .row-actions button { min-width: 38px; padding: 0 10px; }
 .row-actions .danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 38%, var(--border)); background: color-mix(in srgb, var(--danger) 9%, var(--card)); }
-.empty-priority, .token-unavailable, .loading-state { padding: 24px; text-align: center; color: var(--text3); border: 1px dashed var(--border); border-radius: 8px; }
-.token-unavailable { color: var(--danger); }
+.empty-priority, .loading-state { padding: 24px; text-align: center; color: var(--text3); border: 1px dashed var(--border); border-radius: 8px; }
 .add-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-top: 16px; }
 
 @media (max-width: 760px) {
   .page-head, .section-head { flex-direction: column; }
   .page-head, .section-card { padding: 18px; }
-  .provider-layout, .custom-fields, .add-model-row { grid-template-columns: 1fr; }
+  .add-model-row { grid-template-columns: 1fr; }
   .priority-list li { grid-template-columns: 32px minmax(0, 1fr); }
   .row-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .provider-summary { align-items: flex-start; }
-  .voice-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-left: 0; }
-  .voice-tabs button { min-width: 0; }
 }
 </style>

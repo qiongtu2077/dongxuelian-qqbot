@@ -11,14 +11,14 @@ const fs = require("fs");
 const path = require("path");
 const crypto_1 = require("crypto");
 const string_decoder_1 = require("string_decoder");
-const constants = require("../core/constants");
+const status = require("./precompute-status");
+const coverage = require("./daily-coverage");
 const files = require("../resource-common/files");
 const report_period_1 = require("./report-period");
 const taskStore = require("../resource-workers/task-store");
-const { DATA_DIR } = constants;
 const { appendJsonlEvent, sanitizeId, writeJsonAtomic } = files;
 const { listActiveDailyReportTasks } = taskStore;
-exports.REPORT_INDEX_ROOT = path.join(DATA_DIR, 'daily-precompute', 'index');
+exports.REPORT_INDEX_ROOT = status.INDEX_ROOT;
 // 读取有界工程参数，非法数值保持明确默认值。
 function readByteLimit(name, defaultValue, max) {
     const value = Number(process.env[name] ?? defaultValue);
@@ -33,7 +33,7 @@ const MAX_LINE_BYTES = 2 * MAX_BODY_BYTES + 64 * 1024;
 function getReportIndexFile(date, channelKey) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !channelKey)
         throw new Error('日报索引日期或群号无效');
-    return path.join(exports.REPORT_INDEX_ROOT, date, `${sanitizeId(channelKey)}.jsonl`);
+    return status.getPrecomputeIndexFile(date, channelKey);
 }
 // 文件不存在时大小为零，其他磁盘错误必须向上报告。
 function fileSize(file) {
@@ -368,14 +368,11 @@ function compactReportRecordGroup(file, protectedPeriods, now) {
 }
 // 原始范围改变后丢弃同自然日同群的派生统计，仍有来源时按现有统计职责重新计数。
 function resetDerivedPrecomputeFiles(file) {
-    // 延迟加载避免 precompute-index 的追加入口与原始记录模块形成初始化环。
-    const status = require('./precompute-status');
-    const index = require('./precompute-index');
     const date = path.basename(path.dirname(file));
     const channelKey = path.basename(file, '.jsonl');
     const targets = [
-        path.join(status.SLOTS_ROOT, date, channelKey),
-        index.getPrecomputeCoverageFile(date, channelKey),
+        status.getPrecomputeSlotDir(date, channelKey),
+        status.getPrecomputeCoverageFile(date, channelKey),
         status.getDailyFinalInputFile(date, channelKey),
     ];
     for (const target of targets) {
@@ -385,7 +382,7 @@ function resetDerivedPrecomputeFiles(file) {
         fs.rmSync(target, { recursive: true, force: true });
     }
     if (fileSize(file) > 0)
-        index.updatePrecomputeCoverage(date, channelKey);
+        coverage.updatePrecomputeCoverage(date, channelKey);
 }
 // 有界轮转维护过期来源；每组前重新读取全部活动窗口，组间让出主进程事件循环。
 async function cleanupReportRecords(options = {}) {

@@ -12,7 +12,7 @@ declare function summarizeIncident(cluster: Cluster, now: number): {
     key: string;
     firstAt: number;
     lastAt: number;
-    category: "protocol" | "message" | "config" | "model" | "media" | "resource" | "service";
+    category: "message" | "protocol" | "config" | "model" | "media" | "resource" | "service";
     categoryLabel: string;
     code: string;
     objectLabel: string;
@@ -61,7 +61,7 @@ export declare function readIncidentEvidence(): Promise<{
         key: string;
         firstAt: number;
         lastAt: number;
-        category: "protocol" | "message" | "config" | "model" | "media" | "resource" | "service";
+        category: "message" | "protocol" | "config" | "model" | "media" | "resource" | "service";
         categoryLabel: string;
         code: string;
         objectLabel: string;
@@ -93,7 +93,7 @@ export declare function incidentHeader(incident: Incident, known: boolean): {
     id: string;
     firstAt: number;
     lastAt: number;
-    category: "protocol" | "message" | "config" | "model" | "media" | "resource" | "service";
+    category: "message" | "protocol" | "config" | "model" | "media" | "resource" | "service";
     categoryLabel: string;
     code: string;
     objectLabel: string;
@@ -120,7 +120,7 @@ export declare function incidentStats(incidents: Incident[], from: number, to: n
         key: string;
         firstAt: number;
         lastAt: number;
-        category: "protocol" | "message" | "config" | "model" | "media" | "resource" | "service";
+        category: "message" | "protocol" | "config" | "model" | "media" | "resource" | "service";
         categoryLabel: string;
         code: string;
         objectLabel: string;

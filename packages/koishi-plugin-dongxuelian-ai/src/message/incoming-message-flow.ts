@@ -4,6 +4,7 @@
  * 边界: 不发送消息、不注册 middleware、不调用 chat/Agent；只做当前消息的入站材料处理。
  * 状态: 无模块级状态。
  */
+import { stringifyError } from '../core/values'
 const { getConversationKey } = require('../conversation') as typeof import('../conversation')
 const {
   extractImageRefFromContent,
@@ -91,14 +92,9 @@ function getIncomingUserId(session: IncomingSession): string {
   return session.userId || session.author?.id || session.username || ''
 }
 
-// 将入站处理异常转换为可记录的错误文本。
-function getIncomingMessageFlowErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 // 使用插件日志记录语音落库失败，缺少上下文时保留控制台诊断。
 function warnIncomingAudioFailure(ctx: IncomingContext | null | undefined, error: unknown): void {
-  const message = `[incoming-message-flow] voice ingest failed: ${getIncomingMessageFlowErrorMessage(error)}`
+  const message = `[incoming-message-flow] voice ingest failed: ${stringifyError(error)}`
   const logger = ctx && typeof ctx.logger === 'function' ? ctx.logger('dongxuelian-ai') : null
   if (logger && typeof logger.warn === 'function') {
     logger.warn(message)

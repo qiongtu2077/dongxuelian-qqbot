@@ -6,7 +6,7 @@
  */
 const { PROVIDERS, DATA_DIR, CUSTOM_PROVIDERS_FILE, KEY_FILE, DEEPSEEK_KEY_FILE, DASHSCOPE_KEY_FILE, GLM_KEY_FILE, MIMORIUM_KEY_FILE, } = require('./constants');
 const fs = require('fs');
-const fsp = require('fs/promises');
+const { readJsonFile, readJsonFileSync, readTextFile } = require('./utils');
 const path = require('path');
 const BUILTIN_PROVIDER_KEY_FILES = {
     default: KEY_FILE,
@@ -18,6 +18,8 @@ const BUILTIN_PROVIDER_KEY_FILES = {
 };
 const MAX_PROVIDER_CONFIG_BYTES = 256 * 1024;
 const MAX_PROVIDER_KEY_BYTES = 64 * 1024;
+// --- 供应商与模型目录 --- //
+// 旧模型名和带能力信息的模型记录都转为统一的目录项。
 function normalizeProviderModel(model) {
     if (typeof model === 'string') {
         const id = String(model).trim();
@@ -33,9 +35,10 @@ function normalizeProviderModel(model) {
     return {
         id,
         name: name || id,
-        vision: !!candidate.vision || Array.isArray(candidate.capabilities) && (candidate.capabilities || []).includes('vision'),
+        vision: !!candidate.vision || (Array.isArray(candidate.capabilities) && candidate.capabilities.includes('vision')),
     };
 }
+// 校验必要字段并保留模型和 Key 文件的已有格式。
 function normalizeCustomProvider(provider) {
     if (!provider || typeof provider !== 'object')
         return null;
@@ -46,7 +49,7 @@ function normalizeCustomProvider(provider) {
     if (!id || !name || !baseURL)
         return null;
     const models = Array.isArray(candidate.models)
-        ? candidate.models.map(normalizeProviderModel).filter(Boolean)
+        ? candidate.models.map(normalizeProviderModel).filter(model => model !== null)
         : [];
     const keyFile = String(candidate.keyFile || '').trim();
     return {
@@ -57,44 +60,41 @@ function normalizeCustomProvider(provider) {
         models,
     };
 }
+// 保留有效供应商的原始顺序，避免同步和异步调用对同一份配置产生不同理解。
+function normalizeCustomProviders(data) {
+    return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(provider => provider !== null) : [];
+}
+// 异步读取配置，沿用供应商文件独立的体积上限。
 async function readCustomProviders() {
-    const data = await readJsonFileDirect(CUSTOM_PROVIDERS_FILE, []);
-    return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(Boolean) : [];
+    return normalizeCustomProviders(await readJsonFile(CUSTOM_PROVIDERS_FILE, [], { maxBytes: MAX_PROVIDER_CONFIG_BYTES }));
 }
+// 管理端配置事务在提交前需要同步回读。
 function readCustomProvidersSync() {
-    const data = readJsonFileDirectSync(CUSTOM_PROVIDERS_FILE, []);
-    return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(Boolean) : [];
+    return normalizeCustomProviders(readJsonFileSync(CUSTOM_PROVIDERS_FILE, [], { maxBytes: MAX_PROVIDER_CONFIG_BYTES }));
 }
+// 内置目录先生成，随后按文件顺序叠加自定义供应商，同名时后者优先。
+function mergeCustomProviders(merged, customProviders) {
+    for (const provider of customProviders) {
+        merged[provider.id] = {
+            id: provider.id,
+            name: provider.name,
+            baseURL: provider.baseURL,
+            models: provider.models,
+            keyFile: provider.keyFile,
+            custom: true,
+        };
+    }
+    return merged;
+}
+// 构造异步调用所用的目录快照。
 async function getMergedProviderMap() {
-    const merged = buildBuiltinProviderMap();
-    const customProviders = await readCustomProviders();
-    for (const provider of customProviders) {
-        merged[provider.id] = {
-            id: provider.id,
-            name: provider.name,
-            baseURL: provider.baseURL,
-            models: provider.models,
-            keyFile: provider.keyFile,
-            custom: true,
-        };
-    }
-    return merged;
+    return mergeCustomProviders(buildBuiltinProviderMap(), await readCustomProviders());
 }
+// 构造同步调用所用的目录快照。
 function getMergedProviderMapSync() {
-    const merged = buildBuiltinProviderMap();
-    const customProviders = readCustomProvidersSync();
-    for (const provider of customProviders) {
-        merged[provider.id] = {
-            id: provider.id,
-            name: provider.name,
-            baseURL: provider.baseURL,
-            models: provider.models,
-            keyFile: provider.keyFile,
-            custom: true,
-        };
-    }
-    return merged;
+    return mergeCustomProviders(buildBuiltinProviderMap(), readCustomProvidersSync());
 }
+// 复制内置供应商的公开元信息，不修改常量对象。
 function buildBuiltinProviderMap() {
     const merged = {};
     for (const [id, provider] of Object.entries(PROVIDERS)) {
@@ -113,72 +113,46 @@ function buildBuiltinProviderMap() {
     }
     return merged;
 }
+// --- 供应商与 Key 查询 --- //
+// 没有专用 Key 文件的内置供应商继续使用默认文件。
 function getBuiltinProviderKeyFile(providerId) {
     return BUILTIN_PROVIDER_KEY_FILES[providerId] || BUILTIN_PROVIDER_KEY_FILES.default;
 }
+// 相对文件名按共享数据目录解析。
 function resolveProviderKeyFile(file) {
     const value = String(file || '').trim();
     if (!value)
         return '';
     return path.isAbsolute(value) ? value : path.join(DATA_DIR, value);
 }
+// 根据规范化的标识异步查询供应商。
 async function resolveProviderDefinition(providerId) {
     const merged = await getMergedProviderMap();
     return merged[String(providerId || '').trim()] || null;
 }
+// 同步查询配置事务刚写入的供应商。
 function resolveProviderDefinitionSync(providerId) {
     const merged = getMergedProviderMapSync();
     return merged[String(providerId || '').trim()] || null;
 }
+// Key 文件优先；仅在允许时使用后备值，清除请求头中不允许的换行。
+function selectProviderKey(value, fallbackKey, options) {
+    const fallback = options.allowFallback === false ? '' : String(fallbackKey || '');
+    return (value || fallback).replace(/[\r\n]+/g, '');
+}
+// 异步读取供应商的 Key，文件上限独立于普通文本配置。
 async function resolveProviderApiKey(providerId, fallbackKey, options = {}) {
     const provider = await resolveProviderDefinition(providerId);
-    const fallback = options.allowFallback === false ? '' : String(fallbackKey || '');
-    if (!provider || !provider.keyFile)
-        return fallback.replace(/[\r\n]+/g, '');
-    const keyFile = resolveProviderKeyFile(provider.keyFile);
-    return ((await readTextFileDirect(keyFile).catch(() => '')) || fallback).replace(/[\r\n]+/g, '');
+    const key = provider?.keyFile ? await readTextFile(resolveProviderKeyFile(provider.keyFile), { maxBytes: MAX_PROVIDER_KEY_BYTES }) : '';
+    return selectProviderKey(key, fallbackKey, options);
 }
+// 同步调用与异步调用遵循相同的后备值策略。
 function resolveProviderApiKeySync(providerId, fallbackKey, options = {}) {
     const provider = resolveProviderDefinitionSync(providerId);
-    const fallback = options.allowFallback === false ? '' : String(fallbackKey || '');
-    if (!provider || !provider.keyFile)
-        return fallback.replace(/[\r\n]+/g, '');
-    const keyFile = resolveProviderKeyFile(provider.keyFile);
-    return ((readTextFileDirectSync(keyFile)) || fallback).replace(/[\r\n]+/g, '');
+    const key = provider?.keyFile ? readTextFileDirectSync(resolveProviderKeyFile(provider.keyFile)) : '';
+    return selectProviderKey(key, fallbackKey, options);
 }
-async function readJsonFileDirect(file, fallback) {
-    try {
-        const stat = await fsp.stat(file);
-        if (!stat.isFile() || stat.size > MAX_PROVIDER_CONFIG_BYTES)
-            return fallback;
-        return JSON.parse(await fsp.readFile(file, 'utf8'));
-    }
-    catch {
-        return fallback;
-    }
-}
-function readJsonFileDirectSync(file, fallback) {
-    try {
-        const stat = fs.statSync(file);
-        if (!stat.isFile() || stat.size > MAX_PROVIDER_CONFIG_BYTES)
-            return fallback;
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
-    }
-    catch {
-        return fallback;
-    }
-}
-async function readTextFileDirect(file) {
-    try {
-        const stat = await fsp.stat(file);
-        if (!stat.isFile() || stat.size > MAX_PROVIDER_KEY_BYTES)
-            return '';
-        return String(await fsp.readFile(file, 'utf8')).trim();
-    }
-    catch {
-        return '';
-    }
-}
+// 仅读取上限内的普通文件，不可读时由调用方决定是否使用后备值。
 function readTextFileDirectSync(file) {
     try {
         const stat = fs.statSync(file);

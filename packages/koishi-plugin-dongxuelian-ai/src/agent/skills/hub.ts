@@ -5,8 +5,6 @@
  * 状态: 无。
  */
 const path = require('path')
-const fs = require('fs')
-const fsp = require('fs/promises')
 const { DATA_DIR } = require('../../core/constants') as typeof import('../../core/constants')
 const { ensureDir, removeDir } = require('./store') as typeof import('./store')
 

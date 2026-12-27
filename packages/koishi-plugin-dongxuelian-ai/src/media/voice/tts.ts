@@ -100,13 +100,6 @@ interface TtsSessionLike {
   send(content: unknown): unknown | Promise<unknown>
 }
 
-interface FetchResponseLike {
-  ok: boolean
-  status: number
-  text?: () => Promise<string>
-  json(): Promise<unknown>
-}
-
 // 从 voice-tts 能力链读取小米 Key，仅保留给既有诊断与测试入口。
 async function getMimoriumKey(): Promise<string> {
   const step = resolveCapabilityRuntimeSteps('voice-tts').find(item => item.provider === 'mimorium')

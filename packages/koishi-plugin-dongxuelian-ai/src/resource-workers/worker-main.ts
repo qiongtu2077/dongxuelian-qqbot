@@ -3,6 +3,7 @@
  * 职责: 提供独立 worker 循环、S1 准入、S0 独占锁和任务状态迁移。
  * 边界: 不注册 Koishi middleware，不直接处理用户消息入口。
  */
+import { clampNumber } from '../core/values'
 const { admitTask } = require('../resource-scheduler/admission') as typeof import('../resource-scheduler/admission')
 const {
   RESOURCE_TASK_KIND,
@@ -25,7 +26,6 @@ const {
   failTask,
   deferTask,
   requeueTask,
-  updateTaskStep,
   writeWorkerHeartbeat,
   getResourceTaskByIdForKind,
 } = require('./task-store') as typeof import('./task-store')
@@ -81,19 +81,13 @@ interface WorkerProgressState {
   idleSinceAt: string
 }
 
-function resolveBoundedNumber(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
-
-const DEFAULT_WORKER_MAX_CONSECUTIVE_FAILURES = resolveBoundedNumber(
+const DEFAULT_WORKER_MAX_CONSECUTIVE_FAILURES = clampNumber(
   process.env.RESOURCE_WORKER_MAX_CONSECUTIVE_FAILURES,
   5,
   1,
   20,
 )
-const DEFAULT_WORKER_IDLE_EXIT_MS = resolveBoundedNumber(
+const DEFAULT_WORKER_IDLE_EXIT_MS = clampNumber(
   process.env.RESOURCE_WORKER_IDLE_EXIT_MS,
   20000,
   10000,
@@ -320,7 +314,29 @@ function applyAdmissionDecisionToTask(task: ResourceTaskLike, admission: Admissi
   }
 }
 
-// 执行不需要 S0 独占锁的低风险任务，同时保留 S2 状态迁移和结果落盘。
+// --- 任务执行与收尾 --- //
+
+// 结束本轮领取，清空任务标识后再让心跳回到空闲阶段。
+function finishWorkerTask(heartbeat?: WorkerHeartbeatHandle | null, progress?: WorkerProgressState): void {
+  if (progress) {
+    updateWorkerProgress(progress, {
+      currentTaskId: '',
+      currentTaskStartedAt: '',
+      lastTaskFinishedAt: new Date().toISOString(),
+    })
+    heartbeat?.patchProgress(progress)
+  }
+  heartbeat?.setStep('tick')
+}
+
+// 仅执行已经进入 running 状态的任务，两个入口使用相同的超时和落盘规则。
+async function executeRunningTask(task: ResourceTaskLike): Promise<void> {
+  const result = await runTaskWithTimeout(task)
+  if (result?.defer) deferTask(task, String(result.reason || 'worker deferred'))
+  else completeTask(task, result || { mode: 'worker', reason: 'completed' })
+}
+
+// 执行不需要独占锁的任务，领取失败时不得进入业务处理器。
 async function runTaskWithoutGate(task: ResourceTaskLike, workerName: string, heartbeat?: WorkerHeartbeatHandle | null, progress?: WorkerProgressState): Promise<boolean> {
   const startedAt = new Date().toISOString()
   if (progress) {
@@ -338,41 +354,16 @@ async function runTaskWithoutGate(task: ResourceTaskLike, workerName: string, he
   const runningTask = markTaskRunning(task, workerName, 'running')
   if (runningTask.status !== 'running') {
     failIsolatedClaimingTask(runningTask, new Error('task did not enter running'), { reason: 'task_did_not_enter_running' })
-    if (progress) {
-      updateWorkerProgress(progress, {
-        currentTaskId: '',
-        currentTaskStartedAt: '',
-        lastTaskFinishedAt: new Date().toISOString(),
-      })
-    }
-    if (heartbeat) {
-      if (progress) heartbeat.patchProgress(progress)
-      heartbeat.setStep('tick')
-    }
+    finishWorkerTask(heartbeat, progress)
     return true
   }
   try {
-    const result = await runTaskWithTimeout(runningTask)
-    if (result && result.defer) {
-      deferTask(runningTask, String(result.reason || 'worker deferred'))
-    } else {
-      completeTask(runningTask, result || { mode: 'worker', reason: 'completed' })
-    }
+    await executeRunningTask(runningTask)
   } catch (error) {
     failTask(runningTask, error, { reason: error instanceof Error ? error.message : String(error || '') })
     if (isTaskTimeoutError(error)) handleTaskTimeoutExit(workerName, runningTask, error)
   } finally {
-    if (progress) {
-      updateWorkerProgress(progress, {
-        currentTaskId: '',
-        currentTaskStartedAt: '',
-        lastTaskFinishedAt: new Date().toISOString(),
-      })
-    }
-    if (heartbeat) {
-      if (progress) heartbeat.patchProgress(progress)
-      heartbeat.setStep('tick')
-    }
+    finishWorkerTask(heartbeat, progress)
   }
   return true
 }
@@ -411,37 +402,33 @@ async function runOneQueuedTask(options: WorkerMainOptions = {}, heartbeat?: Wor
     failTask(task, new Error(String(admission.reason || admission.decision)), { reason: admission.reason || admission.decision })
     return true
   }
-  if (admission.decision === 'defer') {
-    deferTask(task, String(admission.reason || admission.decision))
-    if (progress) updateWorkerProgress(progress, { lastTaskFinishedAt: new Date().toISOString() })
-    if (heartbeat && progress) heartbeat.patchProgress(progress)
-    return false
-  }
-  if (admission.decision === 'queue') {
-    requeueTask(task, String(admission.reason || admission.decision))
-    if (progress) updateWorkerProgress(progress, { lastTaskFinishedAt: new Date().toISOString() })
-    if (heartbeat && progress) heartbeat.patchProgress(progress)
+  if (admission.decision === 'defer' || admission.decision === 'queue') {
+    const reason = String(admission.reason || admission.decision)
+    if (admission.decision === 'defer') deferTask(task, reason)
+    else requeueTask(task, reason)
+    // 仅推迟执行时不计入有效工作，保留空闲退避。
+    if (progress) {
+      updateWorkerProgress(progress, { lastTaskFinishedAt: new Date().toISOString() })
+      heartbeat?.patchProgress(progress)
+    }
     return false
   }
   const admittedTask = applyAdmissionDecisionToTask(task, admission)
   if (!exclusive) return runTaskWithoutGate(admittedTask, workerName, heartbeat, progress)
+  return runExclusiveTask(admittedTask, workerName, options, heartbeat, progress)
+}
 
-  // 日报与预分析领取后先等资源锁，首次实际执行才确定各自固定时限的起点。
-  const dailyReport = isFixedReportExecutionKind(admittedTask.kind)
-  let runningTask = dailyReport ? admittedTask : markTaskRunning(admittedTask, workerName, 'waiting_lock')
+// 独占任务先等待资源锁，所有取得的锁均在最后释放。
+async function runExclusiveTask(
+  task: ResourceTaskLike, workerName: string, options: WorkerMainOptions,
+  heartbeat?: WorkerHeartbeatHandle | null, progress?: WorkerProgressState,
+): Promise<boolean> {
+  // 日报和预分析在取得锁后才开始计算执行时限。
+  const dailyReport = isFixedReportExecutionKind(task.kind)
+  let runningTask = dailyReport ? task : markTaskRunning(task, workerName, 'waiting_lock')
   if (runningTask.status !== (dailyReport ? 'claiming' : 'running')) {
     failIsolatedClaimingTask(runningTask, new Error('task did not enter running'), { reason: 'task_did_not_enter_running' })
-    if (progress) {
-      updateWorkerProgress(progress, {
-        lastTaskFinishedAt: new Date().toISOString(),
-        currentTaskId: '',
-        currentTaskStartedAt: '',
-      })
-    }
-    if (heartbeat) {
-      if (progress) heartbeat.patchProgress(progress)
-      heartbeat.setStep('tick')
-    }
+    finishWorkerTask(heartbeat, progress)
     return true
   }
   let gateHandle: { updateStep(step: string, memAvailableMb?: number | null): void; release(reason?: string): void } | null = null
@@ -478,44 +465,20 @@ async function runOneQueuedTask(options: WorkerMainOptions = {}, heartbeat?: Wor
       if (progress) heartbeat.patchProgress(progress)
       heartbeat.setStep('running', { taskId: task.id, taskKind: task.kind })
     }
-    const result = await runTaskWithTimeout(runningTask)
-    if (result && result.defer) {
-      deferTask(runningTask, String(result.reason || 'worker deferred'))
-    } else {
-      completeTask(runningTask, result || { mode: 'worker', reason: 'completed' })
-    }
+    await executeRunningTask(runningTask)
     return true
   } catch (error) {
     if (!gateHandle) {
+      // 等锁失败只重新排队，进度由 finally 统一结算。
       requeueTask(runningTask, error instanceof Error ? error.message : String(error || 'lock_wait_failed'))
-      if (progress) {
-        updateWorkerProgress(progress, {
-          lastTaskFinishedAt: new Date().toISOString(),
-          currentTaskId: '',
-          currentTaskStartedAt: '',
-        })
-      }
-      if (heartbeat && progress) heartbeat.patchProgress(progress)
       return false
     }
-    else {
-      failTask(runningTask, error, { reason: error instanceof Error ? error.message : String(error || '') })
-      if (isTaskTimeoutError(error)) handleTaskTimeoutExit(workerName, runningTask, error)
-    }
+    failTask(runningTask, error, { reason: error instanceof Error ? error.message : String(error || '') })
+    if (isTaskTimeoutError(error)) handleTaskTimeoutExit(workerName, runningTask, error)
     return true
   } finally {
     if (gateHandle) gateHandle.release('worker-finally')
-    if (progress) {
-      updateWorkerProgress(progress, {
-        currentTaskId: '',
-        currentTaskStartedAt: '',
-        lastTaskFinishedAt: new Date().toISOString(),
-      })
-    }
-    if (heartbeat) {
-      if (progress) heartbeat.patchProgress(progress)
-      heartbeat.setStep('tick')
-    }
+    finishWorkerTask(heartbeat, progress)
   }
 }
 
@@ -595,7 +558,7 @@ function shouldExitManagedWorker(options: WorkerMainOptions, idleSinceAt: string
   if (!String(options.ownerGeneration || '') || !String(options.startToken || '')) return false
   const idleSince = Date.parse(String(idleSinceAt || ''))
   if (!Number.isFinite(idleSince)) return false
-  const idleExitMs = resolveBoundedNumber(options.idleExitMs, DEFAULT_WORKER_IDLE_EXIT_MS, 10000, 5 * 60 * 1000)
+  const idleExitMs = clampNumber(options.idleExitMs, DEFAULT_WORKER_IDLE_EXIT_MS, 10000, 5 * 60 * 1000)
   if (now - idleSince < idleExitMs) return false
   const workerName = getWorkerName(String(options.type || 'daily'), options.workerName || '')
   const directive = readWorkerBackgroundDirective(String(options.type || 'daily'), workerName)

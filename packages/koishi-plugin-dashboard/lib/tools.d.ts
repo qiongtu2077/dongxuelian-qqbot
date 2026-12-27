@@ -44,7 +44,6 @@ declare function isLoopbackProxyHost(hostname: unknown): boolean;
 declare function isProjectOwnedTool(toolPath: string): boolean;
 declare function getCommandInfo(command: ToolCommand, minMajor?: number): CommandInfo;
 declare function checkPortState(port: unknown): PortState;
-declare function checkPortAvailable(port: unknown): boolean;
 declare function resolveKoishiListenPort(): number;
 declare const _default: {
     getCommandVersion: typeof getCommandVersion;
@@ -62,7 +61,6 @@ declare const _default: {
     isProjectOwnedTool: typeof isProjectOwnedTool;
     getCommandInfo: typeof getCommandInfo;
     checkPortState: typeof checkPortState;
-    checkPortAvailable: typeof checkPortAvailable;
     resolveKoishiListenPort: typeof resolveKoishiListenPort;
 };
 export = _default;

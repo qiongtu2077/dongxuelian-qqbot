@@ -6,22 +6,9 @@ import type { IncomingMessage, ServerResponse } from 'http'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const crypto = require('crypto') as typeof import('crypto')
-const { json, log, collectBody, isInsidePath, parsePositiveInt, getErrorMessage } = require('../utils') as {
-  json(res: ServerResponse, data: unknown, status?: number): void
-  log(message: unknown): void
-  collectBody(req: IncomingMessage, res: ServerResponse, callback: (body: string) => void | Promise<void>, options?: { maxBytes?: number }): void
-  isInsidePath(parent: string, child: string): boolean
-  parsePositiveInt(value: unknown, fallback: number, min: number, max: number): number
-  getErrorMessage(error: unknown): string
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: IncomingMessage, res: ServerResponse): boolean }
-const { GALLERY_DIR, GALLERY_METADATA_FILE, GALLERY_MAX_BYTES, GALLERY_MIME_EXT, GALLERY_FOIL_STYLES } = require('../paths') as {
-  GALLERY_DIR: string
-  GALLERY_METADATA_FILE: string
-  GALLERY_MAX_BYTES: number
-  GALLERY_MIME_EXT: Partial<Record<string, string>>
-  GALLERY_FOIL_STYLES: Set<string>
-}
+const { json, log, collectBody, isInsidePath, parsePositiveInt, getErrorMessage } = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
+const { GALLERY_DIR, GALLERY_METADATA_FILE, GALLERY_MAX_BYTES, GALLERY_MIME_EXT, GALLERY_FOIL_STYLES } = require('../paths') as typeof import('../paths')
 
 interface GalleryUploadInput {
   type?: string

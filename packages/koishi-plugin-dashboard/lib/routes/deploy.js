@@ -5,13 +5,12 @@ const os = require('os');
 const crypto = require('crypto');
 const { exec, execSync } = require('child_process');
 const { json, collectBody, log, shellQuote, commandQuote, isInsidePath, copyRecursiveSync, getOptionalErrorMessage: getLegacyErrorMessage, } = require('../utils');
-const { KOISHI_DIR, DATA_DIR, PLUGIN_ROOT, FE_DIR, DIST_DIR, LOCAL_DEPLOY_MANIFEST_FILE, LOCAL_NAPCAT_DIR_FILE, PORT, toProjectRel } = require('../paths');
+const { KOISHI_DIR, DATA_DIR, PLUGIN_ROOT, LOCAL_DEPLOY_MANIFEST_FILE, LOCAL_NAPCAT_DIR_FILE, PORT, toProjectRel } = require('../paths');
 const { requireAdmin, requireStrictAdmin } = require('../auth');
 const { getCommandInfo, getLocalToolCommand, checkPortState } = require('../tools');
-const { detectNapcatInstallation, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort } = require('../napcat');
+const { detectNapcatInstallation, getNapcatStartEntry, resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort } = require('../napcat');
 const { buildFrontendDist } = require('../frontend');
-const { localTasks, getTaskPublicStatus, spawnLocalTask, getRebuildStatus, setRebuildStatus } = require('../deploy-state');
-const { readLastLogLines } = require('../logging');
+const { spawnLocalTask, getRebuildStatus, setRebuildStatus } = require('../deploy-state');
 const dh = require('../deploy-helpers');
 const remoteRelease = require('../remote-release');
 const cookieFile = require('koishi-plugin-local-video-sender/lib/cookie-file');
@@ -635,6 +634,7 @@ function handlePostNpmRepairAndInstall(req, res) {
     }
 }
 function handleGetNpmInstallStatus(req, res) { return json(res, { ok: true, status: dh.getLocalNpmInstallStatus() }); }
+// 检查本地部署条件，定位 NapCat 启动入口并提交启动任务。
 function handlePostNapcatStart(req, res) {
     if (!requireAdmin(req, res))
         return;
@@ -644,7 +644,7 @@ function handlePostNapcatStart(req, res) {
         const current = dh.getLocalNapcatDeployStatus();
         if (current.running)
             return json(res, { ok: true, message: 'NapCat 看起来已经在运行', status: current });
-        const { detected, entry } = dh.getNapcatStartEntry();
+        const { detected, entry } = getNapcatStartEntry();
         if (!detected.found || !entry)
             return json(res, { ok: false, message: detected.reason || '未找到可启动的 NapCat，请先安装官方 Windows 包', napcat: detected }, 400);
         const ext = path.extname(entry).toLowerCase();

@@ -73,10 +73,8 @@ loadPersonalSkill, // 加载人格技能文件内容
 const { getGroupPersonaName, isPersonaSwitchRisky, } = require('./behavior/random-persona-risk'); // 随机回复人格切换风险判断
 const { channelSharedCache, // 频道共享消息缓存（群聊上下文窗口）
 channelTodayCache, // 频道今日统计缓存
-getConversationKey, // 用户会话唯一标识生成
 getChannelKey, // 频道唯一标识生成
 saveSharedChannelTurn, // 保存群聊共享消息轮次
-findChannelMessageById, collectReplyChain, // 消息查找 + 引用链收集
 getQuoteInfo, getQuotedMessageNote, getSharedContextNote, // 引用/共享上下文注入文本
 getRecentUserMessages, // 取最近用户消息，用于搜索追问补全
 getRecentUserMessageRecords, // 带时间戳的用户消息记录
@@ -89,15 +87,12 @@ normalizeMessageText, // 正文保留换行的空白清洗
 sanitizeUserName, // 昵称安全清洗
 extractAtIds, // 提取消息中所有 @id
 isDirectAtBot, getBotMentionCount, hasOtherMentions, // @bot 检测
-pickJailbreakFallbackReply, // 越狱兜底回复
-readJsonFile, // 文件 IO 工具
 shouldTriggerRandom, calculateWillFactor, // 随机触发判断 + 意愿因子计算
  } = require('./core/utils');
 const { logDebug } = require('./core/logging-config'); // 调试日志输出
 const { shouldTriggerRareVoiceWithDiagnostics, logRareVoiceEvent } = require('./diagnostics/rare-voice-diagnostics'); // 罕见语音抽签与诊断
 const { buildPrivateSearchContext } = require('./routing/search-context');
-const agentEngine = require('./agent/engine'); // Agent 执行引擎
-const { enqueueAgentTask, configureAgentQueue } = require('./agent/queue'); // Agent 任务队列
+const { configureAgentQueue } = require('./agent/queue'); // Agent 任务队列
 const { handleChatResult, retellAgentResult, } = require('./chat/chat-result-flow'); // chat heavy tool 与 Agent 结果转述桥接
 const { handleAgentAutoRoute, } = require('./routing/agent-auto-route-flow');
 const { sendChatReplyFlow, } = require('./chat/chat-send-flow'); // chat 回复发送流水
@@ -108,17 +103,9 @@ const { GithubPreviewRuntime } = require('./github-preview/runtime');
 const { isGithubPreviewCommand } = require('./github-preview/input');
 const { decideEntryDirective, } = require('./resource-scheduler/resource-directive');
 const { buildStatusCommandReply } = require('./bot-mode/status-reply');
-const configureAgentQueueForFlows = (queueConfig) => {
-    configureAgentQueue(queueConfig);
-};
+// 将命令处理器的可选参数转换为聊天调用参数。
 const callOpenAIForHandler = (messages, stream, options) => {
     return callOpenAI(messages, !!stream, options || {});
-};
-const enqueueAgentTaskForChatResult = async (input) => {
-    return await enqueueAgentTask(input);
-};
-const enqueueAgentTaskForAutoRoute = (input) => {
-    return enqueueAgentTask(input);
 };
 function getIndexErrorMessage(error) {
     return error instanceof Error ? error.message : String(error?.message || '');
@@ -200,7 +187,7 @@ function apply(ctx) {
     registerCapabilityFailureContext(ctx);
     ctx.on('dispose', resetCapabilityFailureNotifier);
     ctx.on('dispose', flushTokenUsage);
-    registerPluginLifecycle(ctx, { agentEngine, configureAgentQueue, chat, retellAgentResult });
+    registerPluginLifecycle(ctx, { configureAgentQueue, chat, retellAgentResult });
     ctx.on('dispose', installMessageTraces(reason => ctx.logger('message-trace').warn(reason)));
     ctx.middleware(traceMiddleware(async (session, next) => {
         const content = session.content || '';
@@ -579,11 +566,7 @@ function apply(ctx) {
                                 isAdmin: hasAdminPermission(liveSession),
                                 userText: p.combinedText,
                                 randomTriggered: true,
-                                resolveBot,
                                 chat: chat,
-                                agentEngine,
-                                enqueueAgentTask: enqueueAgentTaskForChatResult,
-                                configureAgentQueue: configureAgentQueueForFlows,
                             });
                             if (reply) {
                                 reply = reply.replace(/【语音风格[：:][^】]+】/g, '').trim() || reply;
@@ -819,15 +802,9 @@ function apply(ctx) {
                     userName,
                     userText,
                     forwardSummaryText,
-                    randomTriggered,
                     recentUserMessages,
-                    searchContext: searchContext,
-                    resolveBot,
-                    chat,
-                    agentEngine,
-                    enqueueAgentTask: enqueueAgentTaskForAutoRoute,
-                    configureAgentQueue: configureAgentQueueForFlows,
-                    retellAgentResult: retellAgentResult,
+                    searchContext,
+                    configureAgentQueue,
                 });
                 if (autoRouteResult.handled) {
                     return safeSendReplyWithFreshness(ctx, liveSession, autoRouteResult.reply || '', randomTriggered, resolveBot, randomSendOptions);
@@ -843,12 +820,8 @@ function apply(ctx) {
                     isAdmin: hasAdminPermission(liveSession),
                     userText,
                     randomTriggered,
-                    resolveBot,
                     searchContext,
                     chat: chat,
-                    agentEngine,
-                    enqueueAgentTask: enqueueAgentTaskForChatResult,
-                    configureAgentQueue: configureAgentQueueForFlows,
                 });
                 if (!reply) {
                     traceEvent('reply.empty', { reason: 'empty_response' });

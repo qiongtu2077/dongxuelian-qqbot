@@ -330,7 +330,13 @@ function runActivation(app, releaseId, fakeBin, failures = {}) {
   ].join('; ')
   const baselineHash = failures.baselineHash || app.baselineHash
   const command = `${envPrefix}; exec ${shellQuote(toBashPath(activation))} ${shellQuote(toBashPath(app.appDir))} ${shellQuote(releaseId)} ${shellQuote(toBashPath(app.resultFile))} ${shellQuote(baselineHash)}`
-  return runBash(command)
+  // 首次迁移经 WSL 跨文件系统备份 packages 和 node_modules 两份实目录。
+  // 只为这个测试夹具预留复制时间，生产发布和其他切换场景的时限保持不变。
+  const firstWindowsMigration = process.platform === 'win32' && app.baselineHash === 'none'
+  const result = runBash(command, firstWindowsMigration ? { timeout: 300000 } : {})
+  // 启动失败或超时没有退出码，不能把它当作预期的发布拒绝。
+  if (result.error) throw result.error
+  return result
 }
 
 // Resolves the active release pointer through the same Linux path semantics as production.

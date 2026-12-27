@@ -4,6 +4,7 @@
  * 边界: 不读写文件、不保存 conversation；只调用传入的模型函数。
  * 状态: 无。
  */
+import { stringifyError } from '../core/values'
 const { sanitizeReply, stripMarkdownForQQ, trimReply } = require('../core/utils') as typeof import('../core/utils')
 const { isUnsafeThinkingReply, hasInternalContextLeak, stripStickerMarkersForGuard, shouldRetryRepeatedReply } = require('../reply/reply-guard') as typeof import('../reply/reply-guard')
 const { hasBannedOutput } = require('../core/utils') as typeof import('../core/utils')
@@ -32,10 +33,6 @@ interface GeneratePersonaFallbackOptions {
   maxChars?: number
   callModel?: (messages: PersonaFallbackMessage[], isRandom?: boolean, options?: Record<string, unknown>) => Promise<unknown>
   isRandom?: boolean
-}
-
-function getPersonaFallbackErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 function normalizeModelText(result: unknown): string {
@@ -77,6 +74,7 @@ function buildPersonaFallbackMessages(systemPrompt: string, currentUserMessage: 
   ]
 }
 
+// 主回复不可用时，按当前人格生成备用回复。
 async function generatePersonaFallbackReply({
   session,
   systemPrompt,
@@ -96,7 +94,7 @@ async function generatePersonaFallbackReply({
     )
     return cleanPersonaFallbackReply(session, normalizeModelText(result), userName, maxChars)
   } catch (error) {
-    console.warn(`[dongxuelian-ai] persona fallback generation failed: ${getPersonaFallbackErrorMessage(error)}`)
+    console.warn(`[dongxuelian-ai] persona fallback generation failed: ${stringifyError(error)}`)
     return ''
   }
 }

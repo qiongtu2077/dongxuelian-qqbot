@@ -334,8 +334,8 @@ import ConsoleDialog from './ConsoleDialog.vue'
 import { getDongxuelianDeployerBridge, isElectronDeployerEnv } from '../electron-deployer'
 import { checkLocalEnv, confirmLocalUninstall, deleteLocalConfig, deployLocal, downloadNapcat, downloadNapcatWindows, fetchDeployConfig, getDeployProgress, installPortableNode, koishiDeployStatus, localReadyCheck, napcatDeployStatus, npmInstallStatus, previewDeploy, previewLocalConfigDelete, previewLocalUninstall, rebuildFrontend, rebuildFrontendStatus, repairNpmProxyAndInstall, runDeploy, startKoishiLocal, startNapcat, startNpmInstall, updateDeployConfig, uploadDeploy } from '../api'
 import type { ApiResult, MessageState, SelectOption, ShowAdminDialog } from '../types'
-import { asRecord, errorMessage, messageFromData } from '../types'
-import { dataRecord, listFromData, normalizeDeletePreview, normalizeUninstallPreview, readNumber, readString } from '../services/deploy-model'
+import { asArray, asRecord, errorMessage, messageFromData, readNumber, readString } from '../types'
+import { dataRecord, normalizeDeletePreview, normalizeUninstallPreview } from '../services/deploy-model'
 import type { DeletePreview, PreviewItem, UninstallPreview } from '../services/deploy-model'
 import SelectBox from './SelectBox.vue'
 
@@ -719,8 +719,8 @@ export default {
       const repairDiag = asRecord(diag.repair)
       const toolsDiag = asRecord(diag.tools)
       const pathsDiag = asRecord(diag.paths)
-      const staleProxy = listFromData<Record<string, unknown>>(proxyDiag.staleLoopback).map(item => `${readString(item.key)}:${readString(item.hostname)}:${readString(item.port)}`).join('、')
-      const repairActions = listFromData<Record<string, unknown>>(repairDiag.actions).map(item => `${item.ok ? 'OK' : 'FAIL'} ${readString(item.command)}`).join('；')
+      const staleProxy = asArray<Record<string, unknown>>(proxyDiag.staleLoopback).map(item => `${readString(item.key)}:${readString(item.hostname)}:${readString(item.port)}`).join('、')
+      const repairActions = asArray<Record<string, unknown>>(repairDiag.actions).map(item => `${item.ok ? 'OK' : 'FAIL'} ${readString(item.command)}`).join('；')
       const rows = [
         ['HTTP_PROXY', envDiag.HTTP_PROXY],
         ['HTTPS_PROXY', envDiag.HTTPS_PROXY],

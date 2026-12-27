@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, getErrorMessage, setAccessToken, setAdminToken, verifyAdmin } from './api/client'
+import { api, getErrorMessage, setAdminToken, storedAdminRecord, verifyAdmin } from './api/client'
 import { ChatPage } from './ChatPage'
 import { useAgentData, type AgentData, type TabId } from './use-agent-data'
 import type {
@@ -105,31 +105,43 @@ function AccessGate() {
   )
 }
 
-function AdminGate({ onVerified }: { onVerified: () => void }) {
+// 首次登录和过期复核共用同一份表单，输入和错误只在本次挂载期间保留。
+function AdminPasswordForm({ action, onVerified }: { action: string; onVerified: () => void }) {
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
+
+  // 管理员复核只更新管理员令牌，普通访问凭据由 Dashboard 登录流程维护。
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     const result = await verifyAdmin(password)
-    if (result?.ok && result?.token) {
+    if (result?.ok && result.token) {
       setAdminToken(result.token)
-      setAccessToken(result.accessToken || '')
       onVerified()
     } else {
       setMessage(result?.message || '管理员验证失败')
     }
   }
+
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="管理员密码" autoFocus />
+        <button type="submit">{action}</button>
+      </form>
+      {message && <span className="form-error">{message}</span>}
+    </>
+  )
+}
+
+// 首次进入或关闭过期弹窗后展示独立验证页。
+function AdminGate({ onVerified }: { onVerified: () => void }) {
   return (
     <main className="gate">
       <section className="gate-panel">
         <div className="brand-mark">莲</div>
         <h1>莲莲 Agent</h1>
         <p>需要管理员权限进入 Agent 工作台。</p>
-        <form onSubmit={submit}>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="管理员密码" autoFocus />
-          <button type="submit">进入</button>
-        </form>
-        {message && <span className="form-error">{message}</span>}
+        <AdminPasswordForm action="进入" onVerified={onVerified} />
       </section>
     </main>
   )
@@ -143,29 +155,12 @@ function AdminDialog({ onVerified, onCancel }: { onVerified: () => void; onCance
     element?.showModal()
     return () => element?.close()
   }, [])
-  const [password, setPassword] = useState('')
-  const [message, setMessage] = useState('')
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    const result = await verifyAdmin(password)
-    if (result?.ok && result?.token) {
-      setAdminToken(result.token)
-      setAccessToken(result.accessToken || '')
-      onVerified()
-    } else {
-      setMessage(result?.message || '管理员验证失败')
-    }
-  }
   return (
     <dialog className="admin-dialog-card" ref={dialog} aria-labelledby="agent-admin-title" onCancel={event => { event.preventDefault(); onCancel() }}>
         <div className="brand-mark">莲</div>
         <h2 id="agent-admin-title">管理员密码已过期</h2>
         <p>请重新输入管理员密码以继续操作。</p>
-        <form onSubmit={submit}>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="管理员密码" autoFocus />
-          <button type="submit">验证</button>
-        </form>
-        {message && <span className="form-error">{message}</span>}
+        <AdminPasswordForm action="验证" onVerified={onVerified} />
         <button type="button" className="secondary" onClick={onCancel}>取消</button>
     </dialog>
   )
@@ -751,7 +746,7 @@ function App() {
   const [active, setActive] = useState<TabId>('chat')
   const data = useAgentData(active)
   if (data.auth === 'access') return <AccessGate />
-  const hadAdminToken = !!(localStorage.getItem('dashboard_server_token') || localStorage.getItem('dashboard_admin_token'))
+  const hadAdminToken = !!storedAdminRecord()
   if (data.auth === 'admin' && (!hadAdminToken || data.dismissedAdmin)) return <AdminGate onVerified={data.reconnect} />
   const version = data.config?.config?.version || '1.1.5'
   /** Reloads shared runtime config after a configuration write. */

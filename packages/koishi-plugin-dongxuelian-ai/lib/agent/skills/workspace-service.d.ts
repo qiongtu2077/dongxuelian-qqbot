@@ -24,7 +24,6 @@ declare function installFromPool(name: string): Promise<WorkspaceOperationResult
 declare function removeFromWorkspace(name: string): Promise<WorkspaceOperationResult>;
 declare function setSkillEnabled(name: string, enabled: unknown): Promise<WorkspaceOperationResult>;
 declare function listWorkspaceSkills(): Promise<WorkspaceSkillEntry[]>;
-declare function getWorkspaceSkillInfo(name: string): Promise<WorkspaceSkillEntry | null>;
 declare function getEnabledWorkspaceSkills(): Promise<WorkspaceSkillEntry[]>;
 declare function getEffectiveSkillDirs(): Promise<EffectiveSkillDir[]>;
 declare const _default: {
@@ -34,7 +33,6 @@ declare const _default: {
     removeFromWorkspace: typeof removeFromWorkspace;
     setSkillEnabled: typeof setSkillEnabled;
     listWorkspaceSkills: typeof listWorkspaceSkills;
-    getWorkspaceSkillInfo: typeof getWorkspaceSkillInfo;
     getEnabledWorkspaceSkills: typeof getEnabledWorkspaceSkills;
     getEffectiveSkillDirs: typeof getEffectiveSkillDirs;
 };

@@ -5,6 +5,7 @@
  * 边界: 不启动浏览器、不调用 AI API、不读写文件。
  * 状态: 无。
  */
+const values_1 = require("../core/values");
 const { rankSearchCandidates, formatSearchResults, buildSearchFailureText, classifySearchResult, extractRetryKeywords, detectFailurePattern, buildStrategyQueries } = require('./search-results');
 const { getDirectSearchCandidates } = require('./search-query');
 const { readCandidatePage } = require('./fetch-reader');
@@ -30,21 +31,16 @@ function getHttpSearchErrorMessage(error) {
 function isHttpSearchAbortError(error) {
     return !!(error && typeof error === 'object' && error.name === 'AbortError');
 }
-function parseHttpSearchPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
+// 把请求设置解析为有明确上下限的搜索预算。
 function getHttpSearchLimits(options = {}) {
     return {
-        timeoutMs: parseHttpSearchPositiveInt(options.timeoutMs || process.env.DONGXUELIAN_HTTP_SEARCH_TIMEOUT_MS, HTTP_SEARCH_DEFAULT_TIMEOUT_MS, 1000, 15000),
-        totalTimeoutMs: parseHttpSearchPositiveInt(options.totalTimeoutMs || process.env.DONGXUELIAN_HTTP_SEARCH_TOTAL_TIMEOUT_MS, HTTP_SEARCH_DEFAULT_TOTAL_TIMEOUT_MS, 2000, 90000),
-        maxBytes: parseHttpSearchPositiveInt(options.maxBytes || process.env.DONGXUELIAN_HTTP_SEARCH_MAX_BYTES, HTTP_SEARCH_DEFAULT_MAX_BYTES, 64 * 1024, 2 * 1024 * 1024),
-        queryLimit: parseHttpSearchPositiveInt(options.queryLimit || process.env.DONGXUELIAN_HTTP_SEARCH_QUERY_LIMIT, HTTP_SEARCH_DEFAULT_QUERY_LIMIT, 1, 6),
-        pageLimit: parseHttpSearchPositiveInt(options.pageLimit || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_LIMIT, HTTP_SEARCH_DEFAULT_PAGE_LIMIT, 0, 4),
-        pageMaxBytes: parseHttpSearchPositiveInt(options.pageMaxBytes || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_MAX_BYTES, HTTP_SEARCH_DEFAULT_PAGE_MAX_BYTES, 32 * 1024, 1024 * 1024),
-        pageTextChars: parseHttpSearchPositiveInt(options.pageTextChars || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_TEXT_CHARS, HTTP_SEARCH_DEFAULT_PAGE_TEXT_CHARS, 300, 4000),
+        timeoutMs: (0, values_1.parseBoundedInteger)(options.timeoutMs || process.env.DONGXUELIAN_HTTP_SEARCH_TIMEOUT_MS, HTTP_SEARCH_DEFAULT_TIMEOUT_MS, 1000, 15000),
+        totalTimeoutMs: (0, values_1.parseBoundedInteger)(options.totalTimeoutMs || process.env.DONGXUELIAN_HTTP_SEARCH_TOTAL_TIMEOUT_MS, HTTP_SEARCH_DEFAULT_TOTAL_TIMEOUT_MS, 2000, 90000),
+        maxBytes: (0, values_1.parseBoundedInteger)(options.maxBytes || process.env.DONGXUELIAN_HTTP_SEARCH_MAX_BYTES, HTTP_SEARCH_DEFAULT_MAX_BYTES, 64 * 1024, 2 * 1024 * 1024),
+        queryLimit: (0, values_1.parseBoundedInteger)(options.queryLimit || process.env.DONGXUELIAN_HTTP_SEARCH_QUERY_LIMIT, HTTP_SEARCH_DEFAULT_QUERY_LIMIT, 1, 6),
+        pageLimit: (0, values_1.parseBoundedInteger)(options.pageLimit || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_LIMIT, HTTP_SEARCH_DEFAULT_PAGE_LIMIT, 0, 4),
+        pageMaxBytes: (0, values_1.parseBoundedInteger)(options.pageMaxBytes || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_MAX_BYTES, HTTP_SEARCH_DEFAULT_PAGE_MAX_BYTES, 32 * 1024, 1024 * 1024),
+        pageTextChars: (0, values_1.parseBoundedInteger)(options.pageTextChars || process.env.DONGXUELIAN_HTTP_SEARCH_PAGE_TEXT_CHARS, HTTP_SEARCH_DEFAULT_PAGE_TEXT_CHARS, 300, 4000),
     };
 }
 function decodeHttpSearchEntities(value = '') {
@@ -316,15 +312,6 @@ async function readTopResultPages(results = [], limits, startedAt) {
         });
     }
     return { pages, failures };
-}
-function isGarbagePageText(text = '') {
-    const sample = String(text || '').slice(0, 500);
-    if (/^<img\s|^<svg\s|track_ua\.gif/i.test(sample))
-        return true;
-    const pathCount = (sample.match(/<path\s/gi) || []).length;
-    if (pathCount >= 3)
-        return true;
-    return false;
 }
 function isHomepageUrl(url = '') {
     try {

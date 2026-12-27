@@ -6,6 +6,7 @@
  * 状态: replyFingerprintCache / sharedChannelCache / 各 Map 按 channelKey 索引。
  * 边界: 不调 AI API。读操作返回数据，写操作落盘。
  */
+const values_1 = require("./core/values");
 const path = require('path');
 const chat_turn_budget_1 = require("./lifecycle/chat-turn-budget");
 const fsp = require('fs/promises');
@@ -39,28 +40,20 @@ function enqueueWrite(key, fn) {
 const CHANNEL_RUNTIME_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_CHANNEL_RUNTIME_CACHE_ENTRIES = 200;
 const MAX_CONVERSATION_CACHE_ENTRIES = 400;
-const MAX_TODAY_CACHE_MESSAGES = parseConversationPositiveInt(process.env.DONGXUELIAN_TODAY_CACHE_MAX_MESSAGES, 5000, 500, 20000);
-const MAX_TODAY_CACHE_CONTENT_CHARS = parseConversationPositiveInt(process.env.DONGXUELIAN_TODAY_CACHE_MAX_CONTENT_CHARS, 500, 80, 2000);
-const MAX_SENSITIVE_CACHE_MESSAGES = parseConversationPositiveInt(process.env.DONGXUELIAN_SENSITIVE_CACHE_MAX_MESSAGES, 60, 10, 500);
-const MAX_SENSITIVE_CACHE_FILE_BYTES = parseConversationPositiveInt(process.env.DONGXUELIAN_SENSITIVE_CACHE_MAX_BYTES, 512 * 1024, 64 * 1024, 4 * 1024 * 1024);
-const MAX_CONVERSATION_FILE_BYTES = parseConversationPositiveInt(process.env.DONGXUELIAN_CONVERSATION_MAX_BYTES, 1024 * 1024, 64 * 1024, 8 * 1024 * 1024);
-const MAX_USER_PROFILE_FILE_BYTES = parseConversationPositiveInt(process.env.DONGXUELIAN_USER_PROFILE_MAX_BYTES, 512 * 1024, 64 * 1024, 4 * 1024 * 1024);
-const MAX_SMALL_CONFIG_FILE_BYTES = parseConversationPositiveInt(process.env.DONGXUELIAN_SMALL_CONFIG_MAX_BYTES, 256 * 1024, 4 * 1024, 1024 * 1024);
+const MAX_TODAY_CACHE_MESSAGES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_TODAY_CACHE_MAX_MESSAGES, 5000, 500, 20000);
+const MAX_TODAY_CACHE_CONTENT_CHARS = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_TODAY_CACHE_MAX_CONTENT_CHARS, 500, 80, 2000);
+const MAX_SENSITIVE_CACHE_MESSAGES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_SENSITIVE_CACHE_MAX_MESSAGES, 60, 10, 500);
+const MAX_SENSITIVE_CACHE_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_SENSITIVE_CACHE_MAX_BYTES, 512 * 1024, 64 * 1024, 4 * 1024 * 1024);
+const MAX_CONVERSATION_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_CONVERSATION_MAX_BYTES, 1024 * 1024, 64 * 1024, 8 * 1024 * 1024);
+const MAX_USER_PROFILE_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_USER_PROFILE_MAX_BYTES, 512 * 1024, 64 * 1024, 4 * 1024 * 1024);
+const MAX_SMALL_CONFIG_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_SMALL_CONFIG_MAX_BYTES, 256 * 1024, 4 * 1024, 1024 * 1024);
 let summaryWhitelistFingerprint = '';
 let summaryWhitelist = new Set();
-const MAX_DAILY_STATS_FILE_BYTES = parseConversationPositiveInt(process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES, 8 * 1024 * 1024, 512 * 1024, 64 * 1024 * 1024);
+const MAX_DAILY_STATS_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES, 8 * 1024 * 1024, 512 * 1024, 64 * 1024 * 1024);
 const STATS_FILE_RETENTION_DAYS = 6;
-function parseConversationPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
-function getConversationErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
+// 记录会话读写失败的操作名和错误说明。
 function warnConversationFailure(action, error) {
-    console.warn(`[conversation] ${action} failed: ${getConversationErrorMessage(error)}`);
+    console.warn(`[conversation] ${action} failed: ${(0, values_1.stringifyError)(error)}`);
 }
 function getNodeErrorCode(error) {
     return error && typeof error === 'object' && 'code' in error ? String(error.code || '') : '';

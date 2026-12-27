@@ -65,7 +65,6 @@ export interface GroundedReview {
         statRefs: string[];
     }>;
 }
-export declare const GROUNDED_OUTPUT_VERSION = "grounded-report-1";
 export declare const GROUNDED_QUOTE_CHARACTERS = 90;
 export declare function createGroundedOutputContext(snapshot: ReportEvidence, entries: readonly {
     sourceId: number;

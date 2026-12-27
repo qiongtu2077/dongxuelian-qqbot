@@ -5,12 +5,10 @@
  * 边界: 不读写文件、不保存 conversation；只调用传入的模型函数。
  * 状态: 无。
  */
+const values_1 = require("../core/values");
 const { sanitizeReply, stripMarkdownForQQ, trimReply } = require('../core/utils');
 const { isUnsafeThinkingReply, hasInternalContextLeak, stripStickerMarkersForGuard, shouldRetryRepeatedReply } = require('../reply/reply-guard');
 const { hasBannedOutput } = require('../core/utils');
-function getPersonaFallbackErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function normalizeModelText(result) {
     if (typeof result === 'string')
         return result;
@@ -47,6 +45,7 @@ function buildPersonaFallbackMessages(systemPrompt, currentUserMessage, reason =
         { role: 'user', content: currentUserMessage },
     ];
 }
+// 主回复不可用时，按当前人格生成备用回复。
 async function generatePersonaFallbackReply({ session, systemPrompt, currentUserMessage, userName, reason, maxChars, callModel, isRandom, }) {
     if (typeof callModel !== 'function' || !systemPrompt || !currentUserMessage)
         return '';
@@ -55,7 +54,7 @@ async function generatePersonaFallbackReply({ session, systemPrompt, currentUser
         return cleanPersonaFallbackReply(session, normalizeModelText(result), userName, maxChars);
     }
     catch (error) {
-        console.warn(`[dongxuelian-ai] persona fallback generation failed: ${getPersonaFallbackErrorMessage(error)}`);
+        console.warn(`[dongxuelian-ai] persona fallback generation failed: ${(0, values_1.stringifyError)(error)}`);
         return '';
     }
 }

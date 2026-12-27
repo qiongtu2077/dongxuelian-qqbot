@@ -14,7 +14,7 @@ const {
   MIMORIUM_KEY_FILE,
 } = require('./constants') as typeof import('./constants')
 const fs = require('fs') as typeof import('fs')
-const fsp = require('fs/promises') as typeof import('fs/promises')
+const { readJsonFile, readJsonFileSync, readTextFile } = require('./utils') as typeof import('./utils')
 const path = require('path') as typeof import('path')
 
 interface ProviderModel {
@@ -22,12 +22,6 @@ interface ProviderModel {
   name?: string
   vision?: boolean
   capabilities?: string[]
-}
-
-interface ProviderDefinitionLike {
-  name: string
-  baseURL: string
-  models: ProviderModel[]
 }
 
 interface CustomProviderRecord {
@@ -38,28 +32,17 @@ interface CustomProviderRecord {
   models: ProviderModel[]
 }
 
-interface ResolvedProviderDefinition extends ProviderDefinitionLike {
-  id: string
-  keyFile?: string
+interface ResolvedProviderDefinition extends CustomProviderRecord {
   custom: boolean
 }
 
 type ProviderRegistryMap = Record<string, ResolvedProviderDefinition>
 
-interface KeyFileMap {
-  default: string
-  opencode: string
-  deepseek: string
-  dashscope: string
-  glm: string
-  mimorium: string
-}
-
 interface ResolveProviderKeyOptions {
   allowFallback?: boolean
 }
 
-const BUILTIN_PROVIDER_KEY_FILES: KeyFileMap = {
+const BUILTIN_PROVIDER_KEY_FILES: Record<string, string> = {
   default: KEY_FILE,
   opencode: KEY_FILE,
   deepseek: DEEPSEEK_KEY_FILE,
@@ -70,23 +53,27 @@ const BUILTIN_PROVIDER_KEY_FILES: KeyFileMap = {
 const MAX_PROVIDER_CONFIG_BYTES = 256 * 1024
 const MAX_PROVIDER_KEY_BYTES = 64 * 1024
 
+// --- 供应商与模型目录 --- //
+
+// 旧模型名和带能力信息的模型记录都转为统一的目录项。
 function normalizeProviderModel(model: unknown): ProviderModel | null {
   if (typeof model === 'string') {
     const id = String(model).trim()
     return id ? { id, name: id, vision: false } : null
   }
   if (!model || typeof model !== 'object') return null
-  const candidate = model as { id?: unknown; name?: unknown; vision?: unknown }
+  const candidate = model as { id?: unknown; name?: unknown; vision?: unknown; capabilities?: unknown }
   const id = String(candidate.id || '').trim()
   if (!id) return null
   const name = String(candidate.name || '').trim()
   return {
     id,
     name: name || id,
-    vision: !!candidate.vision || Array.isArray((candidate as { capabilities?: unknown }).capabilities) && ((candidate as { capabilities: unknown[] }).capabilities || []).includes('vision'),
+    vision: !!candidate.vision || (Array.isArray(candidate.capabilities) && candidate.capabilities.includes('vision')),
   }
 }
 
+// 校验必要字段并保留模型和 Key 文件的已有格式。
 function normalizeCustomProvider(provider: unknown): CustomProviderRecord | null {
   if (!provider || typeof provider !== 'object') return null
   const candidate = provider as {
@@ -101,7 +88,7 @@ function normalizeCustomProvider(provider: unknown): CustomProviderRecord | null
   const baseURL = String(candidate.baseURL || '').trim().replace(/\/+$/, '')
   if (!id || !name || !baseURL) return null
   const models = Array.isArray(candidate.models)
-    ? candidate.models.map(normalizeProviderModel).filter(Boolean) as ProviderModel[]
+    ? candidate.models.map(normalizeProviderModel).filter(model => model !== null)
     : []
   const keyFile = String(candidate.keyFile || '').trim()
   return {
@@ -113,50 +100,49 @@ function normalizeCustomProvider(provider: unknown): CustomProviderRecord | null
   }
 }
 
+// 保留有效供应商的原始顺序，避免同步和异步调用对同一份配置产生不同理解。
+function normalizeCustomProviders(data: unknown): CustomProviderRecord[] {
+  return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(provider => provider !== null) : []
+}
+
+// 异步读取配置，沿用供应商文件独立的体积上限。
 async function readCustomProviders(): Promise<CustomProviderRecord[]> {
-  const data = await readJsonFileDirect(CUSTOM_PROVIDERS_FILE, [])
-  return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(Boolean) as CustomProviderRecord[] : []
+  return normalizeCustomProviders(await readJsonFile(CUSTOM_PROVIDERS_FILE, [], { maxBytes: MAX_PROVIDER_CONFIG_BYTES }))
 }
 
+// 管理端配置事务在提交前需要同步回读。
 function readCustomProvidersSync(): CustomProviderRecord[] {
-  const data = readJsonFileDirectSync(CUSTOM_PROVIDERS_FILE, [])
-  return Array.isArray(data) ? data.map(normalizeCustomProvider).filter(Boolean) as CustomProviderRecord[] : []
+  return normalizeCustomProviders(readJsonFileSync(CUSTOM_PROVIDERS_FILE, [], { maxBytes: MAX_PROVIDER_CONFIG_BYTES }))
 }
 
+// 内置目录先生成，随后按文件顺序叠加自定义供应商，同名时后者优先。
+function mergeCustomProviders(merged: ProviderRegistryMap, customProviders: CustomProviderRecord[]): ProviderRegistryMap {
+  for (const provider of customProviders) {
+    merged[provider.id] = {
+      id: provider.id,
+      name: provider.name,
+      baseURL: provider.baseURL,
+      models: provider.models,
+      keyFile: provider.keyFile,
+      custom: true,
+    }
+  }
+  return merged
+}
+
+// 构造异步调用所用的目录快照。
 async function getMergedProviderMap(): Promise<ProviderRegistryMap> {
-  const merged = buildBuiltinProviderMap()
-  const customProviders = await readCustomProviders()
-  for (const provider of customProviders) {
-    merged[provider.id] = {
-      id: provider.id,
-      name: provider.name,
-      baseURL: provider.baseURL,
-      models: provider.models,
-      keyFile: provider.keyFile,
-      custom: true,
-    }
-  }
-  return merged
+  return mergeCustomProviders(buildBuiltinProviderMap(), await readCustomProviders())
 }
 
+// 构造同步调用所用的目录快照。
 function getMergedProviderMapSync(): ProviderRegistryMap {
-  const merged = buildBuiltinProviderMap()
-  const customProviders = readCustomProvidersSync()
-  for (const provider of customProviders) {
-    merged[provider.id] = {
-      id: provider.id,
-      name: provider.name,
-      baseURL: provider.baseURL,
-      models: provider.models,
-      keyFile: provider.keyFile,
-      custom: true,
-    }
-  }
-  return merged
+  return mergeCustomProviders(buildBuiltinProviderMap(), readCustomProvidersSync())
 }
 
+// 复制内置供应商的公开元信息，不修改常量对象。
 function buildBuiltinProviderMap(): ProviderRegistryMap {
-  const merged = {} as ProviderRegistryMap
+  const merged: ProviderRegistryMap = {}
   for (const [id, provider] of Object.entries(PROVIDERS)) {
     merged[id] = {
       id,
@@ -174,72 +160,53 @@ function buildBuiltinProviderMap(): ProviderRegistryMap {
   return merged
 }
 
+// --- 供应商与 Key 查询 --- //
+
+// 没有专用 Key 文件的内置供应商继续使用默认文件。
 function getBuiltinProviderKeyFile(providerId: string): string {
-  return BUILTIN_PROVIDER_KEY_FILES[providerId as keyof KeyFileMap] || BUILTIN_PROVIDER_KEY_FILES.default
+  return BUILTIN_PROVIDER_KEY_FILES[providerId] || BUILTIN_PROVIDER_KEY_FILES.default
 }
 
+// 相对文件名按共享数据目录解析。
 function resolveProviderKeyFile(file: string): string {
   const value = String(file || '').trim()
   if (!value) return ''
   return path.isAbsolute(value) ? value : path.join(DATA_DIR, value)
 }
 
+// 根据规范化的标识异步查询供应商。
 async function resolveProviderDefinition(providerId: string): Promise<ResolvedProviderDefinition | null> {
   const merged = await getMergedProviderMap()
   return merged[String(providerId || '').trim()] || null
 }
 
+// 同步查询配置事务刚写入的供应商。
 function resolveProviderDefinitionSync(providerId: string): ResolvedProviderDefinition | null {
   const merged = getMergedProviderMapSync()
   return merged[String(providerId || '').trim()] || null
 }
 
+// Key 文件优先；仅在允许时使用后备值，清除请求头中不允许的换行。
+function selectProviderKey(value: string, fallbackKey: string, options: ResolveProviderKeyOptions): string {
+  const fallback = options.allowFallback === false ? '' : String(fallbackKey || '')
+  return (value || fallback).replace(/[\r\n]+/g, '')
+}
+
+// 异步读取供应商的 Key，文件上限独立于普通文本配置。
 async function resolveProviderApiKey(providerId: string, fallbackKey: string, options: ResolveProviderKeyOptions = {}): Promise<string> {
   const provider = await resolveProviderDefinition(providerId)
-  const fallback = options.allowFallback === false ? '' : String(fallbackKey || '')
-  if (!provider || !provider.keyFile) return fallback.replace(/[\r\n]+/g, '')
-  const keyFile = resolveProviderKeyFile(provider.keyFile)
-  return ((await readTextFileDirect(keyFile).catch(() => '')) || fallback).replace(/[\r\n]+/g, '')
+  const key = provider?.keyFile ? await readTextFile(resolveProviderKeyFile(provider.keyFile), { maxBytes: MAX_PROVIDER_KEY_BYTES }) : ''
+  return selectProviderKey(key, fallbackKey, options)
 }
 
+// 同步调用与异步调用遵循相同的后备值策略。
 function resolveProviderApiKeySync(providerId: string, fallbackKey: string, options: ResolveProviderKeyOptions = {}): string {
   const provider = resolveProviderDefinitionSync(providerId)
-  const fallback = options.allowFallback === false ? '' : String(fallbackKey || '')
-  if (!provider || !provider.keyFile) return fallback.replace(/[\r\n]+/g, '')
-  const keyFile = resolveProviderKeyFile(provider.keyFile)
-  return ((readTextFileDirectSync(keyFile)) || fallback).replace(/[\r\n]+/g, '')
+  const key = provider?.keyFile ? readTextFileDirectSync(resolveProviderKeyFile(provider.keyFile)) : ''
+  return selectProviderKey(key, fallbackKey, options)
 }
 
-async function readJsonFileDirect<T>(file: string, fallback: T): Promise<T> {
-  try {
-    const stat = await fsp.stat(file)
-    if (!stat.isFile() || stat.size > MAX_PROVIDER_CONFIG_BYTES) return fallback
-    return JSON.parse(await fsp.readFile(file, 'utf8'))
-  } catch {
-    return fallback
-  }
-}
-
-function readJsonFileDirectSync<T>(file: string, fallback: T): T {
-  try {
-    const stat = fs.statSync(file)
-    if (!stat.isFile() || stat.size > MAX_PROVIDER_CONFIG_BYTES) return fallback
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch {
-    return fallback
-  }
-}
-
-async function readTextFileDirect(file: string): Promise<string> {
-  try {
-    const stat = await fsp.stat(file)
-    if (!stat.isFile() || stat.size > MAX_PROVIDER_KEY_BYTES) return ''
-    return String(await fsp.readFile(file, 'utf8')).trim()
-  } catch {
-    return ''
-  }
-}
-
+// 仅读取上限内的普通文件，不可读时由调用方决定是否使用后备值。
 function readTextFileDirectSync(file: string): string {
   try {
     const stat = fs.statSync(file)

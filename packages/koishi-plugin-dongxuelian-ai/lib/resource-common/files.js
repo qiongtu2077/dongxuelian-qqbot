@@ -100,27 +100,28 @@ function renameFileAtomic(src, dst) {
         throw error;
     }
 }
-// 只读取 JSONL 文件尾部，避免 Dashboard 状态页同步读完整大日志。
-function readJsonlTailLines(file) {
+// --- JSONL 读取 --- //
+// 读取指定字节区间，只保留完整行。非首尾的采样块两端都可能切断一条记录。
+function readJsonlWindow(file, size, start, maxBytes) {
+    const length = Math.min(size - start, maxBytes);
+    if (length <= 0)
+        return [];
     try {
-        const stat = fs.statSync(file);
-        if (!stat.isFile())
-            return [];
-        const size = stat.size;
-        const start = Math.max(0, size - RECENT_JSONL_TAIL_BYTES);
-        const length = size - start;
         const fd = fs.openSync(file, 'r');
         try {
             const buffer = Buffer.alloc(length);
-            fs.readSync(fd, buffer, 0, length, start);
-            const lines = buffer.toString('utf8').split(/\r?\n/).filter(Boolean);
-            return start > 0 ? lines.slice(1) : lines;
+            const bytesRead = fs.readSync(fd, buffer, 0, length, start);
+            const lines = buffer.toString('utf8', 0, bytesRead).split(/\r?\n/).filter(Boolean);
+            const first = start === 0 ? 0 : 1;
+            const end = start + bytesRead >= size ? lines.length : Math.max(first, lines.length - 1);
+            return lines.slice(first, end);
         }
         finally {
             fs.closeSync(fd);
         }
     }
     catch {
+        // 文件可能在采样期间被轮转，保留其余文件的数据。
         return [];
     }
 }
@@ -141,7 +142,13 @@ function readRecentJsonlEvents(dir, prefix, limit = 80) {
     const lines = [];
     for (const file of files) {
         try {
-            lines.push(...readJsonlTailLines(file));
+            const stat = fs.statSync(file);
+            if (!stat.isFile())
+                continue;
+            const start = Math.max(0, stat.size - RECENT_JSONL_TAIL_BYTES);
+            // 先截到请求上限，避免大量短行展开为函数参数时溢出并丢掉整份日志。
+            const tail = readJsonlWindow(file, stat.size, start, RECENT_JSONL_TAIL_BYTES);
+            lines.push(...tail.slice(-max));
         }
         catch {
             /* 跳过读取失败的事件文件，Dashboard 仍显示其他来源。 */
@@ -179,6 +186,7 @@ module.exports = {
     listJsonFiles,
     removePath,
     renameFileAtomic,
+    readJsonlWindow,
     readRecentJsonlEvents,
     isProcessAlive,
 };

@@ -28,6 +28,7 @@ LianLianBot 是一套基于 `Koishi + NapCat + OneBot` 的 QQ Bot 工作区。�
 - [配置文件与运行数据](#配置文件与运行数据)
 - [常用指令速查](#常用指令速查)
 - [本地开发与测试](#本地开发与测试)
+- [Dashboard 接口调用清单](#dashboard-接口调用清单)
 - [常见问题](#常见问题)
 - [维护约定](#维护约定)
 - [仓库入口索引](#仓库入口索引)
@@ -56,7 +57,7 @@ LianLianBot 当前主要服务三类场景：
 2. 运行 `莲莲Bot部署器.exe`。
 3. 在部署页填机器人 QQ，点击一键部署。
 4. 到等待扫码阶段，用机器人 QQ 扫 NapCat 登录码。
-5. 在 Dashboard 的 API Keys / 模型配置页补 API Key。
+5. 打开 Dashboard 的「AI模型与API配置」，导入供应商 Key，再配置各项能力的模型优先级。
 
 如果你在源码目录里调试 Windows 本地部署器：
 
@@ -142,6 +143,7 @@ LianLianBot
 │  ├─ koishi-plugin-group-leave-notice # 退群提醒
 │  ├─ koishi-plugin-defense            # 输入防护
 │  └─ koishi-plugin-pet-bridge         # 桌宠 WebSocket 桥
+├─ android-client/                # 莲莲控制台原生 Android 客户端
 ├─ local-deployer/                # Electron Windows 部署器
 ├─ scripts/                       # Linux/远程/单插件部署脚本
 ├─ setup.sh                       # Linux 一键部署脚本
@@ -182,11 +184,12 @@ AI API / Agent 工具 / 群工具 / Dashboard / 日报 / 视频 / 图集
 |---|---|---|
 | Windows 部署器 | `local-deployer/` | Electron 外壳，启动 Dashboard 后端和 Web 前端，支持本机一键部署、便携 Node/npm、NapCat 安装、打包 release |
 | Dashboard 后端 | `packages/koishi-plugin-dashboard/` | 独立 HTTP 服务，提供鉴权、配置、部署、Bot 控制、NapCat 代理、图集、Agent、日志和环境检查 API |
-| Dashboard 前端 | `packages/koishi-plugin-dashboard/frontend/` | Vue 控制台，包含状态、控制、配置、部署、QQ 管理、图集、Agent 等面板 |
+| Dashboard 前端 | `packages/koishi-plugin-dashboard/frontend/` | Vue 控制台，管理部署、QQ、模型、人格、图集和日志。侧栏的「Agent 控制台」打开独立工作台 |
+| Android 客户端 | [android-client](android-client/README.md) | 设备配对、资源与用量、日志、控制操作和内置网页工具 |
 | Agent Console | `packages/agent-console/` | React/Vite Agent 控制台，构建后通过 `/agent/` 访问 |
 | AI 主插件 | `packages/koishi-plugin-dongxuelian-ai/` | AI 对话、模型供应商、人格、记忆、视觉、语音、搜索、Agent、敏感检测、白名单、黑名单、复读、反击等核心能力 |
-| Agent 能力层 | `packages/koishi-plugin-dongxuelian-ai/lib/agent/` | 多轮工具调用、会话、队列、统计、计划、定时任务、Skill 市场、工作区技能、记忆整理 |
-| Agent 工具 | `packages/koishi-plugin-dongxuelian-ai/lib/agent/tools/` | 时间、计算器、网页搜索、浏览器动作、读写文件、查找文件、grep、执行 JS、Shell、日志查询、图片分析、计划和记忆工具 |
+| Agent 能力层 | `packages/koishi-plugin-dongxuelian-ai/src/agent/` | 多轮工具调用、会话、队列、统计、计划、定时任务、Skill 市场、工作区技能、记忆整理 |
+| Agent 工具 | `packages/koishi-plugin-dongxuelian-ai/src/agent/tools/` | 时间、计算器、网页搜索、浏览器动作、读写文件、查找文件、grep、执行 JS、Shell、日志查询、图片分析、计划和记忆工具 |
 | 帮助菜单 | `packages/koishi-plugin-dongxuelian-help/` | `help东雪莲`、`helpAI`、`help集合`、`指令速查` 等帮助入口 |
 | 昵称与集合 | `packages/koishi-plugin-group-name-at/` | 昵称绑定、集合管理、集合运算、批量 at |
 | B 站视频发送 | `packages/koishi-plugin-local-video-sender/` | 自动识别 B 站链接，或用 `bvidl` 下载并发送视频；输出文件名保留完整 BV 及大小写，收到的视频属性中已携带 BV 号时仅回复编号 |
@@ -214,7 +217,7 @@ http://服务器IP:5150/dashboard/
 
 主要能力：
 
-- 登录鉴权：访问密码无固定默认值；管理员密码默认 `123`，敏感操作会二次验证。
+- 访问密码和管理员密码都没有固定默认值。非本地模式首次启动时，未配置的密码会随机生成，明文只在启动日志中显示一次。敏感操作需要管理员复核。
 - 本地 Electron 模式：由 Windows 部署器打开时自动绕过 Web 密码页，适合普通用户本地部署。
 - Bot 控制：查看状态、启动/停止 Koishi、本地停止、维护模式、每群总开关、全局私聊开关、节流配置、日志配置。
 - QQ 管理：展示 NapCat Token、代理 NapCat WebUI、查看或修改机器人 QQ 号、重启 NapCat。
@@ -223,12 +226,12 @@ http://服务器IP:5150/dashboard/
 - Linux 发布包回收：发布成功并通过稳定性检查后，只保留当前版本和上一份有成功回执、清单校验通过的版本；清理其他旧发布目录，以及早于本次成功发布且已搁置一小时的上传残留。回收使用同一把发布锁，失败只记录维护错误。手动预览使用 `node scripts/cleanup-dashboard-releases.js /root/koishi-app`，增加 `--apply` 才实际删除。
 - 现有 Linux 发布入口可运行 `KOISHI_APP_DIR=/root/koishi-app sh scripts/install-release-retention.sh` 安装成功回收钩子；`lian-release-*.service` 成功结束后触发独立的 `lian-package-retention.service`，无需重启现有应用。正常版本更新也会同步该钩子；回收服务使用不同名称前缀，避免循环触发。
 - 在「AI模型与API配置」的「模型优先级调整」中，选择能力，将目标模型移到第 1 项并保存。支持内置和自定义供应商。
-- API Keys：管理 OpenAI/OpenCode、DeepSeek、DashScope、GLM、小米 MiMo 等 Key。
+- 在同一页面管理 OpenAI、OpenCode、DeepSeek、DashScope、GLM、小米 MiMo 等供应商的 Key。
 - 模型用量：按文字、识图、语音识别、语音合成分别查询，支持当天、昨天、近 7/14/30 天、全部记录和自定义日期区间；汇总、趋势、供应商/模型分布及每日明细共用同一区间。起止日期按北京时间整天统计，包含起止当天；历史记录仅有每日汇总，不提供小时或分钟筛选。
-- 人格和世界观：新增、编辑、删除 persona；管理 lore；查看 modes。
+- 在「人格实验室」编辑人格、世界观和语音，预览或管理克隆声音。
 - 白名单和黑名单：群聊主动回复、静默白名单、高级功能白名单、用户黑名单、视频黑名单。
 - 图集：上传图片，按 16:9 / 4:3 / 9:16 展示，支持 A-G 闪卡样式并按图片持久化。
-- Agent 面板：会话、队列、统计、工具开关、文件浏览/上传、计划、定时任务、TTS 声音。
+- 从侧栏进入独立的 [Agent Console](packages/agent-console/src/main.tsx)，在 `/agent/` 管理聊天、工具审批、队列、文件和计划。
 - 部署面板：环境检测、Windows 本地部署、NapCat 下载、便携 Node/npm、npm install、远程 Linux 更新部署、前端重建、卸载预览。
 
 ### AI 主插件
@@ -277,13 +280,16 @@ Agent 能力在 QQ 和 Dashboard 两个渠道中可独立配置工具开关。�
 - 计划工具：创建计划、更新任务状态、完成/放弃计划。
 - 记忆工具：记住、遗忘、读取记忆等。
 
-Agent 面板还提供：
+Agent Console 提供以下操作。
 
 - 会话列表和队列状态。
 - 工具总览和渠道开关。
 - 工作区文件浏览、预览、下载和上传。
 - 计划管理与定时任务。
 - 推送日志、运行统计和 Shell guard 状态。
+- 在长聊天中向上滚动，距离底部超过 200 像素时，点击「↓ 底部」返回最新消息。
+
+**一次性文字提醒默认关闭。** 关闭时，`create_reminder`、`list_reminders` 和 `cancel_reminder` 不出现在工具列表中。聊天回退和通用定时任务入口也不能新建一次性文字提醒。已有任务和周期调度仍保留。需要启用时，在 Koishi、Dashboard 和 Agent 工作进程的启动环境中设置 `DONGXUELIAN_REMINDER_API_ENABLED=1`，重启相关进程。QQ 和 Dashboard 仍分别遵守各自的工具权限。
 
 ### 群工具
 
@@ -899,8 +905,8 @@ KOISHI_DIR=<YOUR_APP_DIR> DONGXUELIAN_AI_DATA_DIR=<YOUR_DATA_DIR> sh scripts/sea
 | `video-blacklist.json` | 视频解析黑名单 |
 | `group-name-at-disabled-groups.json` | 群聊昵称黑名单 |
 | `summary-whitelist.json` | 日报、谁艾特我、缓存等高级功能白名单 |
-| `dashboard-access-pwd.txt` | Dashboard 访问密码 |
-| `dashboard-admin-pwd.txt` | Dashboard 管理员密码 |
+| `dashboard-access-pwd.txt` | Dashboard 访问密码哈希 |
+| `dashboard-admin-pwd.txt` | Dashboard 管理员密码哈希 |
 | `today-cache-*.json` | 当日群聊缓存 |
 | `conversations/` | 对话上下文和摘要 |
 | `user-profiles/` | 用户画像和长期记忆 |
@@ -914,10 +920,11 @@ KOISHI_DIR=<YOUR_APP_DIR> DONGXUELIAN_AI_DATA_DIR=<YOUR_DATA_DIR> sh scripts/sea
 | `KOISHI_DIR` | 当前目录或部署目录 | Koishi 工作目录 |
 | `KOISHI_APP_DIR` | `<YOUR_APP_DIR>` | 部署脚本使用的 Koishi 目录 |
 | `DONGXUELIAN_AI_DATA_DIR` | `KOISHI_DIR/data`，未设置时为当前工作目录 `data` | AI 与相关插件共享数据目录 |
-| `DASHBOARD_HOST` | `0.0.0.0` 或代码默认 | Dashboard 监听地址 |
+| `DONGXUELIAN_REMINDER_API_ENABLED` | 未设置 | 仅值为 `1` 时启用一次性文字提醒工具，见 [Agent 能力](#agent-能力) |
+| `DASHBOARD_HOST` | 直接启动为 `127.0.0.1` | Dashboard 监听地址。`scripts/install-dashboard-service.sh` 默认设置为 `0.0.0.0` |
 | `DASHBOARD_PORT` | `5150` | Dashboard 端口 |
-| `DASHBOARD_PASSWORD` | 空 | 首次访问密码；为空且没有 `dashboard-access-pwd.txt` 时禁止登录 |
-| `DASHBOARD_ADMIN_PASSWORD` | `123` | 管理员密码默认值 |
+| `DASHBOARD_PASSWORD` | 空 | 首次设置访问密码，已有密码文件优先 |
+| `DASHBOARD_ADMIN_PASSWORD` | 空 | 首次设置管理员密码，已有密码文件优先 |
 | `KOISHI_PORT` | `5140` | Koishi 服务端口 |
 | `NAPCAT_HOST` | `127.0.0.1` | Dashboard 代理 NapCat 的地址 |
 | `NAPCAT_PORT` | `6099` | NapCat WebUI 端口 |
@@ -926,7 +933,7 @@ KOISHI_DIR=<YOUR_APP_DIR> DONGXUELIAN_AI_DATA_DIR=<YOUR_DATA_DIR> sh scripts/sea
 | `BILI_YTDLP` | `/usr/local/bin/yt-dlp` | 视频下载工具路径 |
 | `BILI_COOKIES_FILE` | `${DONGXUELIAN_AI_DATA_DIR}/bilibili-cookies.txt` | B 站 cookies；生产标准为 `/root/koishi-app/data/bilibili-cookies.txt` |
 | `BILI_WORKDIR` | `/root/koishi-bili-downloads` | 视频临时下载目录 |
-| `BILI_MAX_SIZE_BYTES` | `209715200` | 单视频大小限制，默认 200MB |
+| `BILI_MAX_SIZE_BYTES` | `60000000` | 单视频默认上限为 60 MB，按十进制计算 |
 | `AI_RANDOM_TRIGGER_RATE` | `0.008` | 主动回复基础概率 |
 | `AI_REQUEST_TIMEOUT_MS` | `40000` | AI 请求超时 |
 
@@ -1041,72 +1048,68 @@ Dashboard 的「功能与指令」可同时搜索功能说明和分组命令。�
 
 ## 本地开发与测试
 
-安装依赖：
+CI 使用 Node.js 22。首次安装时，在仓库根目录分别安装工作区和 Dashboard 前端的依赖。
 
 ```bash
-npm install
+npm ci
+npm ci --prefix packages/koishi-plugin-dashboard/frontend
 ```
 
-语法检查：
+修改插件时编辑 `src/`，测试会加载编译后的 `lib/`。先构建受影响的包，再跑对应回归。跨包改动可直接运行 `npm run build:all`。开发服务器用 `npm run dev --prefix packages/koishi-plugin-dashboard/frontend` 启动。
 
-```bash
-npm run check
+| 目标 | 在仓库根目录运行 |
+|---|---|
+| 构建 AI、Dashboard 后端 | `npm run build:ai`、`npm run build:plugins:dashboard-backend` |
+| 构建两个前端 | `npm run build:plugins:dashboard-frontend`、`npm run build:agent-console` |
+| 语法、类型和结构契约 | `npm run check`、`npm run typecheck:all`、`npm run test:quick` |
+| 检查客户端 API 的静态引用 | `node scripts/audit-src-metrics.js client-api --include-untracked` |
+| 检查模块依赖环 | `node scripts/audit-src-metrics.js dynamic-require --include-untracked`，查看各源码目录的 `staticCycles` |
+| 聊天、命令和辅助插件 | `npm run test:scenario`、`npm run test:plugins` |
+| 定时任务和提醒开关 | `node packages/koishi-plugin-dongxuelian-ai/test/module-test.js agent-phase3 chat` |
+| 调度、资源锁、媒体和日报任务 | `npm run test:resource --prefix packages/koishi-plugin-dongxuelian-ai` |
+| Dashboard、移动协议和 Agent | `npm run test:dashboard`、`npm run test:agent-console` |
+| Vue 单元、组件和接口测试 | 首次运行 `npm ci --prefix Jest_AND_Cypress`，随后运行 `npm test --prefix Jest_AND_Cypress` |
+| Cypress 主控制台浏览器测试 | `npm run test:e2e --prefix Jest_AND_Cypress`，使用本机隔离页面和模拟接口 |
+| 本机 Chrome 或 Edge 点击测试 | `npm run test:dashboard-click`、`node scripts/agent-console-admin-smoke.js` |
+| 提交和发布前的完整检查 | `npm test`，完成后运行 `git diff --check` |
+
+Windows 上移动认证测试需要能读取配置的 OpenSSL，部署测试需要能运行 `sh` 和 WSL 的 `bash`。测试使用临时身份和模拟服务，运行完整检查无需登录 QQ。
+
+如果 Windows 找不到 `sh` 或无法生成测试证书，且 Git for Windows 安装在默认目录，可在本次 PowerShell 会话中使用以下设置。将 Git 的 `usr\bin` 放在末尾，以便 `bash` 仍指向 WSL。
+
+```powershell
+$env:Path = 'C:\Program Files\Git\mingw64\bin;' + $env:Path + ';C:\Program Files\Git\usr\bin'
+$env:OPENSSL_CONF = 'C:\Program Files\Git\usr\ssl\openssl.cnf'
+Get-Command openssl, sh, bash
 ```
 
-快速测试：
+各包的 TypeScript 检查会报告未使用的局部声明和不可达代码。删除源码模块时，同步移除对应的 `.js` 和 `.d.ts`。运行 `npm run verify:generated-artifacts` 可查出没有源码的编译文件，并比对重建前后的插件产物、Dashboard 包入口和两个前端的 `dist/`。发布包仍需携带这些生成物。临时排查材料放在 `tmp/workspace/`，临时发布包放在 `tmp/releases/`。
 
-```bash
-npm run test:quick
-```
+更多测试规范见 [测试文件维护指南](测试文件维护指南.md)。
 
-场景测试：
+---
 
-```bash
-npm run test:scenario
-```
+## Dashboard 接口调用清单
 
-插件测试：
+[路由表](packages/koishi-plugin-dashboard/src/lib/router.ts) 按请求方法和路径分发。维护时同时核对 [Vue 请求层](packages/koishi-plugin-dashboard/frontend/src/api.ts)、[Agent 请求层](packages/agent-console/src/api/client.ts)、[Android 数据访问](android-client/app/src/main/java/app/lian/mobile/data/BoardRepository.kt)、[移动设备协议](packages/koishi-plugin-dashboard/mobile-protocol.md) 和部署脚本。相同方法和路径只能注册一次。
 
-```bash
-npm run test:plugins
-```
+排查网页中失去调用方的代码时，运行上表中的 `client-api` 命令。它从两个前端的实际入口沿静态导入检查请求模块。结果中 `unused` 列出未找到引用的导出函数和 `api` 方法，`unmounted` 列出未从入口到达的 Vue 或 TSX 文件。动态方法名等需要人工核对的位置列在 `review`。测试文件和已脱离入口的旧页面不会被计为调用方。
 
-完整测试（提交、发布和 CI 的唯一信任入口，包含 Dashboard、Agent Console、类型检查、构建和同步验证）：
+**删除客户端封装前先核对调用链，停用服务端接口还需要单独核对外部用户。** 例如 `GET /resource/mode` 没有独立的网页读取入口，但同路径的 `POST` 仍用于切换策略。
 
-```bash
-npm test
-```
+截至 2026-12-27，以下 **25 个接口** 在这些运行入口中未找到直接调用。表中省略统一前缀 `/dashboard/api`。清单来自静态核对，无法判断仓库外脚本和旧客户端的访问量，因此所有路由均保留。
 
-本机安装 Chrome 或 Edge 时，可额外运行 Dashboard 点击烟测：
+| 用途 | 未找到直接调用的方法和路径 |
+|---|---|
+| 旧配置与模式 | `GET /config`、`PUT /config`、`GET /providers`、`GET /modes` |
+| 密钥、供应商与回退 | `GET /keys`、`PUT /keys`、`GET /providers/custom`、`PUT /providers/custom`、`PUT /api-config/transaction`、`GET /fallback`、`PUT /fallback` |
+| 管理员列表 | `GET /admin-ids`、`PUT /admin-ids` |
+| 本地进程与协议 | `GET /bot/local-status`、`POST /bot/local-stop`、`GET /napcat/status` |
+| 单项资源查询 | `GET /resource/workers`、`GET /resource/media`、`GET /resource/precompute`、`GET /resource/mode` |
+| 工具管理与审批 | `GET /tools`、`PUT /tools/:name/enabled`、`POST /tools/pending/:id/approve` |
+| 计划与会话详情 | `GET /agent/plans/:id`、`GET /agent/sessions/:id` |
 
-```bash
-npm run test:dashboard-click
-```
-
-当前发布继续提交各插件 `lib/` 及前端 `dist/`；完整测试会重建并校验这些生成物没有漂移。新临时文件放入 `tmp/workspace/`，临时发布包放入 `tmp/releases/`。
-
-Dashboard 前端开发：
-
-```bash
-cd packages/koishi-plugin-dashboard/frontend
-npm install
-npm run dev
-```
-
-Dashboard 前端构建：
-
-```bash
-cd packages/koishi-plugin-dashboard/frontend
-npm run build
-```
-
-Agent Console 构建：
-
-```bash
-npm run build:agent-console
-```
-
-更多测试规范见 `测试文件维护指南.md`。
+资源中心从 `GET /resource/status` 读取汇总。模型用量由 [ai-model-api.ts](packages/koishi-plugin-dashboard/src/lib/routes/ai-model-api.ts) 统一处理 `GET /keys/usage`，按能力和日期区间查询。部署脚本会调用 `GET /release-status`，旧设备迁移也有独立调用方。
 
 ---
 

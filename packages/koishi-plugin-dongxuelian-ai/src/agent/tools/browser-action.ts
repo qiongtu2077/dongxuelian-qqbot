@@ -1,4 +1,5 @@
 // 受控浏览器工具：提供最小浏览器动作，默认关闭且按危险工具策略确认。
+import { parseBoundedInteger, stringifyError } from '../../core/values'
 import type { Browser, ConsoleMessage, ElementHandle, HTTPRequest, KeyInput, Page } from 'puppeteer-core'
 
 const fs = require('fs')
@@ -100,10 +101,6 @@ interface BrowserChildProcessLike {
   signalCode?: NodeJS.Signals | null
 }
 
-function getBrowserActionErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function ignoreBrowserPromiseFailure(error: unknown): void {
   void error
 }
@@ -114,8 +111,9 @@ function formatBrowserArtifactResult(label: string, file: string, stat: { size?:
   return `${label}已保存（${name}，${size}）`
 }
 
+// 记录浏览器后台操作失败的动作和错误信息。
 function warnBrowserActionBackgroundFailure(action: string, error: unknown): void {
-  console.warn(`[dongxuelian-ai] browser_action ${action} failed: ${getBrowserActionErrorMessage(error)}`)
+  console.warn(`[dongxuelian-ai] browser_action ${action} failed: ${stringifyError(error)}`)
 }
 
 function sanitizeBrowserEventUrl(raw: unknown): string {
@@ -213,20 +211,14 @@ type BrowserCleanupGlobal = typeof globalThis & {
   [BROWSER_CLEANUP_INSTALLED]?: boolean
 }
 const browserCleanupGlobal = globalThis as BrowserCleanupGlobal
-const IDLE_CLOSE_MS = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_IDLE_MS, 60 * 1000, 10 * 1000, 5 * 60 * 1000)
-const BROWSER_MIN_AVAILABLE_MB = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_MIN_MEM_MB, 500, 256, 8192)
+const IDLE_CLOSE_MS = parseBoundedInteger(process.env.DONGXUELIAN_BROWSER_IDLE_MS, 60 * 1000, 10 * 1000, 5 * 60 * 1000)
+const BROWSER_MIN_AVAILABLE_MB = parseBoundedInteger(process.env.DONGXUELIAN_BROWSER_MIN_MEM_MB, 500, 256, 8192)
 const SEARCH_NAVIGATION_TIMEOUT_MS = 12000
 const SEARCH_SELECTOR_TIMEOUT_MS = 3000
-const MAX_BROWSER_UPLOAD_FILE_BYTES = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_UPLOAD_MAX_MB, 16, 1, 256) * 1024 * 1024
-const MAX_BROWSER_OUTPUT_FILE_BYTES = parseBrowserPositiveInt(process.env.DONGXUELIAN_BROWSER_OUTPUT_MAX_MB, 24, 1, 256) * 1024 * 1024
+const MAX_BROWSER_UPLOAD_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_BROWSER_UPLOAD_MAX_MB, 16, 1, 256) * 1024 * 1024
+const MAX_BROWSER_OUTPUT_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_BROWSER_OUTPUT_MAX_MB, 24, 1, 256) * 1024 * 1024
 const BLOCKED_RESOURCE_TYPES = new Set(['image', 'media', 'font'])
 const BLOCKED_HOST_RE = /(?:doubleclick|googlesyndication|google-analytics|googletagmanager|adservice|adsystem|bat\.bing|clarity\.ms|facebook\.net|scorecardresearch|cnzz|hm\.baidu|pos\.baidu)/i
-
-function parseBrowserPositiveInt(value: string | number | undefined, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
-}
 
 // 读取 Puppeteer Browser 当前持有的子进程句柄。
 function getBrowserChildProcess(targetBrowser: unknown): BrowserChildProcessLike | null {
@@ -371,6 +363,7 @@ function findBrowser(): string | null {
   return null
 }
 
+// 检查浏览器目标地址及主机解析结果，保留原始页面锚点。
 async function validateUrl(raw: unknown): Promise<string> {
   const value = String(raw || '').trim()
   if (!value) throw new Error('url 不能为空')
@@ -381,7 +374,7 @@ async function validateUrl(raw: unknown): Promise<string> {
   try {
     await resolveAndValidateHostname(parsed)
   } catch (error) {
-    if (/拒绝访问/.test(getBrowserActionErrorMessage(error))) throw error
+    if (/拒绝访问/.test(stringifyError(error))) throw error
   }
   return parsed.toString()
 }
@@ -475,6 +468,7 @@ async function ensurePage(): Promise<BrowserActionPage> {
   return launchPromise
 }
 
+// 合并并发关闭请求，等待在途启动结束后释放浏览器资源。
 async function closeBrowser(): Promise<void> {
   if (closePromise) return closePromise
   const activeClose = (async () => {
@@ -503,7 +497,7 @@ async function closeBrowser(): Promise<void> {
             new Promise((_, reject) => setTimeout(() => reject(new Error('browser page close timeout')), 5000)),
           ])
         } catch (error) {
-          writeBrowserCleanupEvent('chromium_page_close_failed', { error: getBrowserActionErrorMessage(error) })
+          writeBrowserCleanupEvent('chromium_page_close_failed', { error: stringifyError(error) })
         }
       }
       if (closingBrowser) {
@@ -514,7 +508,7 @@ async function closeBrowser(): Promise<void> {
           ])
           writeBrowserCleanupEvent('chromium_closed', { browserPid: closingBrowserPid })
         } catch (error) {
-          writeBrowserCleanupEvent('chromium_close_failed', { error: getBrowserActionErrorMessage(error), browserPid: closingBrowserPid })
+          writeBrowserCleanupEvent('chromium_close_failed', { error: stringifyError(error), browserPid: closingBrowserPid })
           if (closingBrowserPid) {
             terminateProcessTree(closingBrowserPid, {
               reason: 'chromium_close_failed',
@@ -936,12 +930,13 @@ async function configureDownload(params: BrowserActionParams = {}) {
   return '下载目录已配置'
 }
 
+// 分别清理浏览器缓存和 Cookie，报告未成功的步骤。
 async function clearBrowserCache() {
   const p = await ensurePage()
   const client = await p.target().createCDPSession()
   const failures: string[] = []
-  await client.send('Network.clearBrowserCache').catch((error) => failures.push(`cache=${getBrowserActionErrorMessage(error)}`))
-  await client.send('Network.clearBrowserCookies').catch((error) => failures.push(`cookies=${getBrowserActionErrorMessage(error)}`))
+  await client.send('Network.clearBrowserCache').catch((error) => failures.push(`cache=${stringifyError(error)}`))
+  await client.send('Network.clearBrowserCookies').catch((error) => failures.push(`cookies=${stringifyError(error)}`))
   if (failures.length) throw new Error(`浏览器缓存清理不完整：${failures.join('; ')}`)
   networkLog = []
   consoleLog = []

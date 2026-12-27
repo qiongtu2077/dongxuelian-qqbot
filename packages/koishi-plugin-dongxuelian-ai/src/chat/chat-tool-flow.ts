@@ -4,6 +4,7 @@
  * 边界: 不调发送层、不保存 conversation、不拥有模型调用；模型调用由调用方注入。
  * 状态: 无。
  */
+import { stringifyError } from '../core/values'
 const { handleChatToolCalls, executeChatTool } = require('./chat-tools') as typeof import('./chat-tools')
 const { REMINDER_API_ENABLED } = require('../agent/config') as typeof import('../agent/config')
 const {
@@ -23,13 +24,8 @@ const { externalToolsDenied, buildExternalToolPolicyHint } = require('../routing
 
 const FILE_EVIDENCE_ANSWER_HINT = '上面是刚才文件的实际读取结果。请回答原始用户问题；只能依据这个结果回答。如果结果显示下载失败、无法提取或证据不足，就直接说明不能确认，绝对不要按文件名或印象猜内容。'
 
-interface ToolCallLike {
-  id?: string
-  function?: {
-    name?: string
-    arguments?: string
-  }
-}
+type ExecutedTools = Awaited<ReturnType<typeof import('./chat-tools').handleChatToolCalls>>
+type ToolCallLike = ExecutedTools['heavyTools'][number]
 
 interface ToolResultLike {
   tool_call_id?: string
@@ -85,7 +81,7 @@ interface ChatToolFlowInput {
   currentUserId?: string
   channelKey?: string
   activeFileContext?: Record<string, unknown>
-  fileFollowupState?: Record<string, unknown>
+  fileFollowupState?: Awaited<ReturnType<typeof import('../media/file/file-followup-state').buildFileFollowupState>>
   chatTools?: unknown
   callModel?: (messages: ChatMessage[], randomTriggered?: boolean, extra?: Record<string, unknown>, tools?: unknown) => Promise<string | ToolCallReply>
 }
@@ -99,10 +95,14 @@ interface ChatToolFlowResult {
   heavyToolsRequested: Array<{ name?: string; args: Record<string, unknown> }> | null
 }
 
+// --- 工具调用与消息记录 --- //
+
+// 根据模型返回的类型判断是否还需要执行工具。
 function isToolCallReply(value: unknown): value is ToolCallReply {
   return !!(value && typeof value === 'object' && (value as ToolCallReply).type === 'tool_calls')
 }
 
+// 将模型传来的工具参数解析为后台任务需要的对象。
 function parseToolArguments(text?: string): Record<string, unknown> {
   try {
     return JSON.parse(text || '{}')
@@ -112,10 +112,18 @@ function parseToolArguments(text?: string): Record<string, unknown> {
   }
 }
 
-function getFlowErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error || '')
+// 后台工具统一保留原始顺序和解析后的参数。
+function describeHeavyTools(calls: ToolCallLike[]) {
+  return calls.map(call => ({ name: call.function?.name, args: parseToolArguments(call.function?.arguments) }))
 }
 
+// 每轮先记录助手的原始工具调用，再追加对应结果，保证消息顺序。
+function appendToolRound(messages: ChatMessage[], calls: ToolCallLike[] | undefined, results: ExecutedTools['results']): void {
+  messages.push({ role: 'assistant', content: null, tool_calls: calls })
+  for (const result of results) messages.push(result)
+}
+
+// 记录模型实际选择的工具，避免后续回退重复执行。
 function updateChatToolUsageState(toolCalls: ToolCallLike[] = [], results: ToolResultLike[] = []) {
   return {
     usedAnalyzeFile: toolCallsIncludeAnalyzeFile(toolCalls),
@@ -125,6 +133,7 @@ function updateChatToolUsageState(toolCalls: ToolCallLike[] = [], results: ToolR
   }
 }
 
+// 为 QQ 工具轮次设置会话归属、用户消息和调用上限。
 function buildQqChatToolContext({ session, currentUserId, channelKey, options = {}, activeFileContext = {}, randomTriggered }: {
   session?: SessionLike
   currentUserId?: string
@@ -146,6 +155,9 @@ function buildQqChatToolContext({ session, currentUserId, channelKey, options = 
   }
 }
 
+// --- 聊天工具流程 --- //
+
+// 处理聊天工具调用及回退，区分可立即完成的操作与需提交后台的任务。
 async function handleChatToolFlow({
   reply,
   messages = [],
@@ -167,9 +179,10 @@ async function handleChatToolFlow({
   let usedUploadedFileVariantTool = false
 
   if (isToolCallReply(reply)) {
-    usedAnalyzeFileTool = toolCallsIncludeAnalyzeFile(reply.tool_calls)
-    usedReminderActionTool = (reply.tool_calls || []).some(tc => isReminderToolName(tc?.function?.name))
-    usedUploadedFileVariantTool = (reply.tool_calls || []).some(tc => tc?.function?.name === 'create_uploaded_file_variant')
+    const firstUsage = updateChatToolUsageState(reply.tool_calls)
+    usedAnalyzeFileTool = firstUsage.usedAnalyzeFile
+    usedReminderActionTool = firstUsage.usedReminderAction
+    usedUploadedFileVariantTool = firstUsage.usedUploadedFileVariant
     const toolContext = buildQqChatToolContext({
       session,
       currentUserId,
@@ -179,11 +192,9 @@ async function handleChatToolFlow({
     })
     toolContext.userText = cleanInput
     const { results, heavyTools } = await handleChatToolCalls(reply.tool_calls, toolContext)
-    hasFileToolEvidence = toolResultsIncludeFileEvidence(results, reply.tool_calls)
-    const targetFile = fileFollowupState.targetFile as Parameters<typeof buildFileEvidenceReply>[1]
-    const fileToolEvidenceReply = hasFileToolEvidence
-      ? buildFileEvidenceReply(selectFileEvidenceResult(results, reply.tool_calls), targetFile)
-      : ''
+    const firstEvidence = selectFileEvidenceResult(results, reply.tool_calls)
+    hasFileToolEvidence = !!firstEvidence
+    const fileToolEvidenceReply = buildFileEvidenceReply(firstEvidence)
 
     if (heavyTools.length > 0) {
       if (externalToolsDenied(cleanInput)) {
@@ -192,12 +203,8 @@ async function handleChatToolFlow({
         reply = await callModel(messages, options.randomTriggered)
         if (isToolCallReply(reply)) reply = reply.message?.content || ''
       } else {
-        const heavyToolsRequested = heavyTools.map(tc => {
-          const args = parseToolArguments(tc.function?.arguments)
-          return { name: tc.function?.name, args }
-        })
-        messages.push({ role: 'assistant', content: null, tool_calls: reply.tool_calls })
-        for (const r of results) messages.push(r)
+        const heavyToolsRequested = describeHeavyTools(heavyTools)
+        appendToolRound(messages, reply.tool_calls, results)
         for (const ht of heavyTools) {
           messages.push({ role: 'tool', tool_call_id: ht.id, content: '该工具需要更多时间处理，稍后会给出结果。' })
         }
@@ -216,8 +223,7 @@ async function handleChatToolFlow({
         }
       }
     } else if (results.length > 0) {
-      messages.push({ role: 'assistant', content: null, tool_calls: reply.tool_calls })
-      for (const r of results) messages.push(r)
+      appendToolRound(messages, reply.tool_calls, results)
       if (fileToolEvidenceReply) {
         reply = fileToolEvidenceReply
       } else if (hasFileToolEvidence) {
@@ -227,26 +233,25 @@ async function handleChatToolFlow({
       } else if (options.randomTriggered) {
         reply = await callModel(messages, options.randomTriggered)
       } else {
-        let loopCount = 0
         const MAX_CHAT_TOOL_ROUNDS = 3
-        while (loopCount < MAX_CHAT_TOOL_ROUNDS) {
-          loopCount++
+        for (let round = 0; round < MAX_CHAT_TOOL_ROUNDS; round++) {
           reply = await callModel(messages, options.randomTriggered, {}, chatTools)
           if (!isToolCallReply(reply)) break
-          const nextUsage = updateChatToolUsageState(reply.tool_calls, [])
+          const nextUsage = updateChatToolUsageState(reply.tool_calls)
           usedAnalyzeFileTool = usedAnalyzeFileTool || nextUsage.usedAnalyzeFile
           usedReminderActionTool = usedReminderActionTool || nextUsage.usedReminderAction
           usedUploadedFileVariantTool = usedUploadedFileVariantTool || nextUsage.usedUploadedFileVariant
-          const nextToolContext = { ...toolContext }
-          const { results: nextResults, heavyTools: nextHeavy } = await handleChatToolCalls(reply.tool_calls, nextToolContext)
-          hasFileToolEvidence = hasFileToolEvidence || toolResultsIncludeFileEvidence(nextResults, reply.tool_calls)
+          const { results: nextResults, heavyTools: nextHeavy } = await handleChatToolCalls(reply.tool_calls, toolContext)
+          // 一轮只提取一次文件结果，同时供累计状态、失败提示和正文回答使用。
+          const nextFileEvidence = selectFileEvidenceResult(nextResults, reply.tool_calls)
+          hasFileToolEvidence = hasFileToolEvidence || !!nextFileEvidence
+          if (!nextHeavy.length && !nextResults.length) {
+            reply = reply.message?.content || ''
+            break
+          }
+          appendToolRound(messages, reply.tool_calls, nextResults)
           if (nextHeavy.length > 0) {
-            const heavyToolsRequested = nextHeavy.map(tc => {
-              const args = parseToolArguments(tc.function?.arguments)
-              return { name: tc.function?.name, args }
-            })
-            messages.push({ role: 'assistant', content: null, tool_calls: reply.tool_calls })
-            for (const r of nextResults) messages.push(r)
+            const heavyToolsRequested = describeHeavyTools(nextHeavy)
             return {
               reply: reply.message?.content || '让我看看…',
               usedAnalyzeFileTool,
@@ -256,19 +261,12 @@ async function handleChatToolFlow({
               heavyToolsRequested,
             }
           }
-          if (nextResults.length === 0) {
-            reply = reply.message?.content || ''
-            break
-          }
-          messages.push({ role: 'assistant', content: null, tool_calls: reply.tool_calls })
-          for (const r of nextResults) messages.push(r)
-          const nextFileEvidence = selectFileEvidenceResult(nextResults, reply.tool_calls)
           const nextFileEvidenceReply = buildFileEvidenceReply(nextFileEvidence)
           if (nextFileEvidenceReply) {
             reply = nextFileEvidenceReply
             break
           }
-          if (toolResultsIncludeFileEvidence(nextResults, reply.tool_calls)) {
+          if (nextFileEvidence) {
             messages.push({ role: 'system', content: FILE_EVIDENCE_ANSWER_HINT })
             reply = await callModel(messages, options.randomTriggered)
             if (isToolCallReply(reply)) reply = reply.message?.content || ''
@@ -332,8 +330,7 @@ async function handleChatToolFlow({
         if (heavyTools.length > 0) {
           reply = retry.message?.content || ''
         } else if (results.length > 0) {
-          messages.push({ role: 'assistant', content: null, tool_calls: retry.tool_calls })
-          for (const r of results) messages.push(r)
+          appendToolRound(messages, retry.tool_calls, results)
           reply = await callModel(messages, options.randomTriggered)
           if (isToolCallReply(reply)) reply = reply.message?.content || ''
         } else {
@@ -360,7 +357,7 @@ async function handleChatToolFlow({
           reply = formatUploadedFileVariantFallback(String(variantResult || ''))
           usedUploadedFileVariantTool = true
         } catch (error) {
-          reply = formatUploadedFileVariantFallback(getFlowErrorMessage(error))
+          reply = formatUploadedFileVariantFallback(stringifyError(error || ''))
         }
       }
     }
@@ -378,13 +375,12 @@ async function handleChatToolFlow({
   }))
   if (fileEvidence) {
     hasFileToolEvidence = true
-    const targetFile = fileFollowupState.targetFile as Parameters<typeof buildFileEvidenceReply>[1]
-    const evidenceReply = buildFileEvidenceReply(String(fileEvidence as unknown), targetFile)
+    const evidenceReply = buildFileEvidenceReply(fileEvidence)
     if (evidenceReply) {
       reply = evidenceReply
     } else {
       messages.push({ role: 'assistant', content: typeof reply === 'string' ? reply : '' })
-      messages.push({ role: 'system', content: `【文件读取结果】\n${String(fileEvidence || '')}` })
+      messages.push({ role: 'system', content: `【文件读取结果】\n${fileEvidence}` })
       messages.push({ role: 'system', content: FILE_EVIDENCE_ANSWER_HINT })
       reply = await callModel(messages, options.randomTriggered)
       if (isToolCallReply(reply)) reply = reply.message?.content || ''

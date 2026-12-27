@@ -1,7 +1,7 @@
 /**
  * MODULE: agent-auto-route-flow
- * 职责: 执行 QQ 消息的 Agent 自动路由桥接，并把 Agent 结果转成 chat 口吻文本。
- * 边界: 不发送消息、不注册 middleware、不拥有队列；Agent/队列/chat 由调用方注入。
+ * 职责: 判断 QQ 消息是否进入 Agent 并提交后台任务。
+ * 边界: 返回任务回执，不发送消息或直接执行 Agent。
  * 状态: 无模块级状态。
  */
 const { heuristicRoute, buildExplicitSearchRunOptions } = require('../agent/router') as typeof import('../agent/router')
@@ -35,30 +35,6 @@ interface AutoRouteSession {
   bot?: { selfId?: string }
 }
 
-interface AgentRouteResult {
-  useAgent?: boolean
-  reason?: string
-}
-
-interface AgentConfigLike {
-  queue?: {
-    timeoutMs?: number
-    maxPendingPerUser?: number
-    [key: string]: unknown
-  }
-}
-
-interface AgentEngineLike {
-  run(input: Record<string, unknown>): Promise<unknown>
-}
-
-interface AgentTaskInput {
-  channelKey: string
-  userId: string
-  timeoutMs?: number
-  fn: () => Promise<unknown>
-}
-
 interface HandleAgentAutoRouteInput {
   ctx: AutoRouteContext
   liveSession: AutoRouteSession
@@ -67,15 +43,9 @@ interface HandleAgentAutoRouteInput {
   userName: string
   userText: string
   forwardSummaryText?: string
-  randomTriggered?: boolean
   recentUserMessages?: string[]
-  searchContext?: Record<string, unknown>
-  resolveBot: () => unknown
-  chat: unknown
-  agentEngine: AgentEngineLike
-  enqueueAgentTask: (input: AgentTaskInput) => Promise<unknown>
+  searchContext?: ReturnType<typeof import('./search-context').buildPrivateSearchContext>
   configureAgentQueue: (queue: Record<string, unknown>) => void
-  retellAgentResult: (result: unknown, input: Record<string, unknown>) => Promise<string>
 }
 
 interface HandleAgentAutoRouteResult {
@@ -101,23 +71,17 @@ async function handleAgentAutoRoute({
   userName,
   userText,
   forwardSummaryText,
-  randomTriggered,
   recentUserMessages,
   searchContext,
-  resolveBot,
-  chat,
-  agentEngine,
-  enqueueAgentTask,
   configureAgentQueue,
-  retellAgentResult,
 }: HandleAgentAutoRouteInput): Promise<HandleAgentAutoRouteResult> {
-  let route: AgentRouteResult = heuristicRoute(userText, 'qq', { recentUserMessages, searchContext })
+  let route = heuristicRoute(userText, 'qq', { recentUserMessages, searchContext })
   if (isJailbreakAttempt(sanitizeUserInput(userText))) route = { useAgent: false, reason: 'jailbreak-chat-guard' }
   if (!route.useAgent) return { handled: false }
 
   logDebug(ctx, 'agent', `auto-route reason=${route.reason} channel=${channelKey}`)
   const searchRunOptions = buildExplicitSearchRunOptions(userText, { recentUserMessages, searchContext })
-  const agentConfig = getAgentConfig() as AgentConfigLike
+  const agentConfig = getAgentConfig()
   configureAgentQueue(agentConfig.queue || {})
   try {
     const forwardMaterial = createChatPromptForwardSummaryMessage(forwardSummaryText)

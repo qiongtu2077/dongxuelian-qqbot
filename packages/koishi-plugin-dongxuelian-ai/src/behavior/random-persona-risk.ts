@@ -11,10 +11,6 @@ interface PersonaResolution {
   name?: string
 }
 
-interface GroupPersonaEntry {
-  persona?: string
-}
-
 function getGroupPersonaName(channelKey: string): string {
   const entry = getGroupPersona(channelKey)
   return entry && entry.persona ? String(entry.persona) : ''

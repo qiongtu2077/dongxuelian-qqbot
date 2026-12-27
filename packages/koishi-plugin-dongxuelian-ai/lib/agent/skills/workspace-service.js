@@ -6,7 +6,6 @@
  * 状态: 无（manifest 文件持久化）。
  */
 const fs = require('fs');
-const fsp = require('fs/promises');
 const path = require('path');
 const { WORKSPACE_DIR, SKILL_POOL_DIR, ensureDir, validateSkillName } = require('./store');
 const { getPoolSkillInfo } = require('./pool-service');
@@ -65,10 +64,6 @@ async function listWorkspaceSkills() {
     const manifest = await readWorkspaceManifest();
     return Object.values(manifest.skills);
 }
-async function getWorkspaceSkillInfo(name) {
-    const manifest = await readWorkspaceManifest();
-    return manifest.skills[name] || null;
-}
 async function getEnabledWorkspaceSkills() {
     const manifest = await readWorkspaceManifest();
     return Object.values(manifest.skills).filter(s => s.enabled);
@@ -90,7 +85,6 @@ module.exports = {
     removeFromWorkspace,
     setSkillEnabled,
     listWorkspaceSkills,
-    getWorkspaceSkillInfo,
     getEnabledWorkspaceSkills,
     getEffectiveSkillDirs,
 };

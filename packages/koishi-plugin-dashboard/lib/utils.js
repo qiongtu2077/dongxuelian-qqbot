@@ -118,6 +118,7 @@ function ensureCleanDirectory(dir) {
         throw pathConflictError(dir, '目标目录清理失败');
     fs.mkdirSync(dir, { recursive: true });
 }
+// 用一次本地写入验证部署目录可用，成功后移除探测文件。
 function ensureWritableDir(dir) {
     fs.mkdirSync(dir, { recursive: true });
     const probe = path.join(dir, '.write-test-' + Date.now().toString(36));
@@ -142,28 +143,6 @@ function copyRecursiveSync(src, dst) {
     if (fs.existsSync(dst) && fs.statSync(dst).isDirectory())
         throw pathConflictError(dst, '目标路径已经是目录，无法覆盖为文件');
     fs.copyFileSync(src, dst);
-}
-function listFilesRecursive(root, predicate) {
-    const result = [];
-    function walk(dir) {
-        let entries = [];
-        try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
-        }
-        catch {
-            return;
-        }
-        entries.sort((a, b) => a.name.localeCompare(b.name));
-        for (const entry of entries) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory())
-                walk(full);
-            else if (!predicate || predicate(full))
-                result.push(full);
-        }
-    }
-    walk(root);
-    return result;
 }
 function uniquePaths(paths) {
     const seen = new Set();
@@ -265,7 +244,6 @@ module.exports = {
     ensureCleanDirectory,
     ensureWritableDir,
     copyRecursiveSync,
-    listFilesRecursive,
     uniquePaths,
     readFileContent,
     collectBody,

@@ -1,18 +1,17 @@
 "use strict";
 /**
  * MODULE: 命令路由。
- * 边界: 只做命令匹配和参数校验，不调 AI API，不改 conversation。
- *       调用方（index.js middleware）负责执行结果。
- * 接近 300 行，新增逻辑须谨慎。
+ * 职责: 匹配运行控制、会话与管理指令，并将专用命令交给对应处理器。
  */
+const values_1 = require("./core/values");
 const path = require('path');
 const { observeSend } = require('./diagnostics/message-trace/send');
-const { DATA_DIR, SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE, HOSTILE_MODE_FILE, SUMMARY_WHITELIST_FILE, RANDOM_TRIGGER_RATE_BASE, RANDOM_TRIGGER_RAMP, } = require('./core/constants');
-const { personaUsersCache, loadPersonaGroups, getGroupPersona, setGroupPersona, resetGroupPersona, getUserPersona, setUserPersona, resetUserPersona, resolvePersona, getAvailablePersonals, } = require('./persona/persona');
+const { DATA_DIR, SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE, HOSTILE_MODE_FILE, SUMMARY_WHITELIST_FILE, } = require('./core/constants');
+const { loadPersonaGroups, getGroupPersona, setGroupPersona, resetGroupPersona, getUserPersona, setUserPersona, resetUserPersona, resolvePersona, getAvailablePersonals, } = require('./persona/persona');
 const { clearConversationHistory, clearUserMemory, clearGroupMemory, clearUserConversationHistory, getMemorySummary, getConversationHistory } = require('./conversation');
 const { sendForwardMsg } = require('./core/api');
 const { runHealthCheck, formatHealthReport } = require('./diagnostics/health-check');
-const { hasAdminPermission, readJsonFile, writeJsonFile, writeTextFile, safeUnlink, safeChannelKey, formatPercent, getSearchCapability, formatSearchStatus, extractAtIds, sanitizeUserName, sanitizeUserInput, isJailbreakAttempt, pickJailbreakFallbackReply, sanitizeReply, stripMarkdownForQQ, trimReply, } = require('./core/utils');
+const { hasAdminPermission, readJsonFile, writeJsonFile, writeTextFile, safeUnlink, safeChannelKey, formatPercent, getSearchCapability, formatSearchStatus, extractAtIds, sanitizeUserName, sanitizeReply, stripMarkdownForQQ, trimReply, } = require('./core/utils');
 const { isUnsafeThinkingReply, hasInternalContextLeak } = require('./reply/reply-guard');
 const { logDebug } = require('./core/logging-config');
 const { handled, notHandled, } = require('./commands/command-result');
@@ -26,9 +25,6 @@ const { handleAgentCommand } = require('./commands/agent-command');
 const { handleEmotionCommand } = require('./commands/emotion-command');
 const { DEFAULT_RANDOM_VOICE_RATE, getRandomVoiceRate } = require('./behavior/random-voice-rate');
 const { buildStatusCommandReply } = require('./bot-mode/status-reply');
-function getHandlerErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 const forgetPendingConfirm = new Map();
 let lastForgetCleanupTs = 0;
 function trimForgetPendingConfirm(now = Date.now()) {
@@ -61,16 +57,15 @@ function findMentionedMessages(cache, userId) {
 function hasMessageTimestamp(message) {
     return typeof message.ts === 'number';
 }
-// 生成定位失败时使用的上下文文本。实现在 commands/locate-command，随卡片规格一起维护。
 // Handles operational commands for modes, diagnostics, history lookup and search switches.
 async function handleOperationalCommandDomain(session, ctx, state) {
-    const { plain, inGuild, channelKey, currentUserId, adminCommandMatched, loadConfig, loadRuntimeSettings, loadSkills, loadSkillsContentCache, callOpenAI, setRepeatEnabled, getRandomTriggerBaseRate, getRandomWhitelistStatus, getThinkingEnabled, setThinkingEnabled, getSkillsCount, channelMissCount, repeatEnabledCache, channelTodayCache, lastEmotionCache, } = state;
+    const { plain, inGuild, channelKey, currentUserId, loadConfig, getRandomTriggerBaseRate, setThinkingEnabled, channelMissCount, } = state;
     if (/^(?:东雪莲)?测试开$/.test(plain)) {
         try {
             require('fs').writeFileSync(TEST_MODE_FILE, 'on');
         }
         catch (e) {
-            ctx.logger('dongxuelian-ai').warn(`test mode enable failed: ${getHandlerErrorMessage(e)}`);
+            ctx.logger('dongxuelian-ai').warn(`test mode enable failed: ${(0, values_1.stringifyError)(e)}`);
         }
         clearConversationHistory();
         channelMissCount.delete(channelKey);
@@ -89,7 +84,7 @@ async function handleOperationalCommandDomain(session, ctx, state) {
             require('fs').writeFileSync(HOSTILE_MODE_FILE, 'on');
         }
         catch (e) {
-            ctx.logger('dongxuelian-ai').warn(`hostile mode enable failed: ${getHandlerErrorMessage(e)}`);
+            ctx.logger('dongxuelian-ai').warn(`hostile mode enable failed: ${(0, values_1.stringifyError)(e)}`);
         }
         return handled('嘴臭模式已开启。被攻击时反击值 ≥ 90 将使用嘴臭人格。');
     }

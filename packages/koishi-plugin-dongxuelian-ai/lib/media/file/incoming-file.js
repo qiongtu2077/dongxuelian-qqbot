@@ -5,12 +5,11 @@
  * 边界: 不解析消息、不决定是否回复、不调用 AI API；只做小文件下载缓存与本地路径回写。
  * 状态: 无模块级缓存；文件缓存状态归属 file-store。
  */
+const values_1 = require("../../core/values");
 const path = require('path');
 const fsp = require('fs/promises');
 const { safeChannelKey } = require('../../core/utils');
-function getIncomingFileErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
+// 在后台缓存小文件并更新消息关联的本地路径。
 function cacheSmallFileBackground(channelKey, messageId, url, ext) {
     const { downloadFile } = require('./file-analyzer');
     const { FILE_CACHE_DIR, setLocalPath } = require('./file-store');
@@ -44,7 +43,7 @@ function cacheSmallFileBackground(channelKey, messageId, url, ext) {
         }
     })
         .catch((error) => {
-        console.warn(`[incoming-file] cache small file failed: ${getIncomingFileErrorMessage(error)}`);
+        console.warn(`[incoming-file] cache small file failed: ${(0, values_1.stringifyError)(error)}`);
     });
 }
 module.exports = {

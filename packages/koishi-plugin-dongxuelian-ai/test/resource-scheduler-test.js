@@ -210,8 +210,10 @@ function testImmediateStateAndBrowserBoundaries() {
 
 // Verify the full registered budget table and direct-call overrides stay aligned.
 function testRegisteredBudgetsAndDirectOverrides() {
-  const { normalizeTaskBudget } = require('../lib/resource-scheduler/task-budget')
+  const { normalizeTaskBudget, DEFAULT_BUDGETS } = require('../lib/resource-scheduler/task-budget')
+  const { RESOURCE_TASK_KIND } = require('../lib/resource-common/resource-task-kinds')
   const expected = {
+    daily_report_preanalysis: 400,
     daily_report: 400,
     daily_report_render: 600,
     daily_summary: 300,
@@ -235,6 +237,12 @@ function testRegisteredBudgetsAndDirectOverrides() {
     normal_chat: 300,
     status_query: 0,
   }
+  const known = Object.values(RESOURCE_TASK_KIND).sort()
+  check('registered task kinds all have a tested budget',
+    JSON.stringify(Object.keys(DEFAULT_BUDGETS).sort()) === JSON.stringify(known)
+      && JSON.stringify(Object.keys(expected).sort()) === JSON.stringify(known))
+  check('registered task kinds do not share mutable fallback lists',
+    new Set(Object.values(DEFAULT_BUDGETS).map(budget => budget.fallbacks)).size === known.length)
   const actual = Object.fromEntries(Object.keys(expected).map(kind => [kind, normalizeTaskBudget({ kind }).minMemMb]))
   check('all registered task budgets match the plan table', JSON.stringify(actual) === JSON.stringify(expected), JSON.stringify(actual))
   check('future unknown task kinds keep the explicit 600MB fallback', normalizeTaskBudget({ kind: 'future_unknown_task' }).minMemMb === 600)

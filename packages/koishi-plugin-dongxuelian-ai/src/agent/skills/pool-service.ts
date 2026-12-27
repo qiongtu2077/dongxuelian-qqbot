@@ -1,6 +1,6 @@
 /**
  * MODULE: Skill Pool 管理。
- * 职责: 管理本地 Skill 池（安装/卸载/列表/同步内置）。
+ * 职责: 管理本地 Skill 池的安装、卸载和查询。
  * 边界: 不执行远程下载、不管理启用状态。
  * 状态: 无（manifest 文件持久化）。
  */
@@ -9,13 +9,10 @@ const fsp = require('fs/promises')
 const path = require('path')
 const { SKILL_POOL_DIR, validateSkillName, ensureDir, removeDir, isPathSafe } = require('./store') as typeof import('./store')
 const { scanSkillDirectory, listScannedSkillFiles } = require('./scanner') as typeof import('./scanner')
-const { DATA_DIR } = require('../../core/constants') as typeof import('../../core/constants')
 const { readJsonFile, writeJsonFile } = require('../../core/utils') as typeof import('../../core/utils')
-const { ensureRuntimeSkillSeeds } = require('../../persona/skills/skill-seeds') as typeof import('../../persona/skills/skill-seeds')
 const { parseFrontmatterDocument } = require('../../core/frontmatter') as typeof import('../../core/frontmatter')
 
 const POOL_MANIFEST_FILE: string = path.join(SKILL_POOL_DIR, 'manifest.json')
-const BUILTIN_SKILLS_DIR: string = path.join(DATA_DIR, 'ai-skills', 'docs')
 
 const EMPTY_MANIFEST = { schema: 'skill-pool-manifest.v1', skills: {} }
 
@@ -63,10 +60,6 @@ interface PoolOperationResult {
   name?: string
   error?: string
   scanResult?: PoolScanResult
-}
-
-function isPoolManifest(data: unknown): data is SkillPoolManifest {
-  return !!data && typeof data === 'object' && (data as { schema?: unknown }).schema === 'skill-pool-manifest.v1' && !!(data as { skills?: unknown }).skills
 }
 
 async function readPoolManifest(): Promise<SkillPoolManifest> {
@@ -158,29 +151,6 @@ async function getPoolSkillInfo(name: string): Promise<SkillPoolEntry | null> {
   return manifest.skills[name] || null
 }
 
-async function syncBuiltinSkills(): Promise<{ synced: number }> {
-  ensureRuntimeSkillSeeds()
-  if (!fs.existsSync(BUILTIN_SKILLS_DIR)) return { synced: 0 }
-  let entries
-  try {
-    entries = fs.readdirSync(BUILTIN_SKILLS_DIR, { withFileTypes: true }) as import('fs').Dirent[]
-  } catch {
-    /* non-critical: builtin skill seed directory may be absent or unreadable */
-    return { synced: 0 }
-  }
-
-  let synced = 0
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const skillDir = path.join(BUILTIN_SKILLS_DIR, entry.name)
-    const meta = parseSkillMeta(skillDir)
-    if (!meta) continue
-    const result = await installToPool(skillDir, { source: 'builtin', force: true })
-    if (result.ok) synced++
-  }
-  return { synced }
-}
-
 export = {
   POOL_MANIFEST_FILE,
   readPoolManifest,
@@ -188,6 +158,5 @@ export = {
   removeFromPool,
   listPoolSkills,
   getPoolSkillInfo,
-  syncBuiltinSkills,
   parseSkillMeta,
 }

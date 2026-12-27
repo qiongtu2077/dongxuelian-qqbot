@@ -3,6 +3,7 @@
  * 职责: 校验获准的图片需求、共用原图和识别所有权，按问题识别并保存客观结果。
  * 边界: 不接受仅因入站产生的分析，不创建内存任务队列，不发送消息。
  */
+import { stringifyError } from '../../core/values'
 const { isVisionModel, requestChatCompletions } = require('../../core/api') as typeof import('../../core/api')
 const { loadCapabilityConfig } = require('../../core/runtime-config') as typeof import('../../core/runtime-config')
 const { markAnalyzed, replaceImagePlaceholder, getImageEntry } = require('./image-store') as typeof import('./image-store')
@@ -19,11 +20,6 @@ interface ImageAnalysisOptions {
   question?: string
   force?: boolean
   randomAuthorization?: unknown
-}
-
-// 返回不改变分析状态的错误说明。
-function getImageAnalyzerErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 // 保留旧导出供内部迁移；没有明确来源的旧调用不会取得识图权限。
@@ -85,7 +81,7 @@ async function analyzeImageNow(channelKey: string, messageId: string, options: I
     await request.complete(analysis)
     return analysis
   } catch (e) {
-    console.warn('[image-analyzer] analysis failed:', getImageAnalyzerErrorMessage(e))
+    console.warn('[image-analyzer] analysis failed:', stringifyError(e))
     return null
   } finally { await request.release() }
 }

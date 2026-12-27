@@ -15,6 +15,7 @@ const CHECK_FILES = [
   'packages/koishi-plugin-dongxuelian-ai/lib/lifecycle/chat-turn-budget.js',
   'packages/koishi-plugin-dongxuelian-ai/lib/lifecycle/chat-turn-execution.js',
   'packages/koishi-plugin-dongxuelian-ai/lib/core/model-request-context.js',
+  'packages/koishi-plugin-dongxuelian-ai/lib/core/values.js',
   'packages/koishi-plugin-dongxuelian-ai/lib/message/forward-images.js',
   'packages/koishi-plugin-dongxuelian-ai/lib/core/model-thinking.js',
   'packages/koishi-plugin-dongxuelian-ai/lib/core/participation-policy.js',
@@ -105,18 +106,19 @@ const CHECK_FILES = [
   'scripts/verify-ai-plugin-sync.js',
 ]
 
-const MODULE_INPUT_CHECKS = []
-
 const SKIP_DIRS = new Set(['.git', 'dist', 'node_modules'])
 
+// 统一跨平台文件清单中的路径分隔符。
 function normalizeRel(file) {
   return file.replace(/\\/g, '/')
 }
 
+// 以项目根目录解析检查路径。
 function absolute(relPath) {
   return path.join(ROOT, relPath)
 }
 
+// 递归列出手写脚本和插件编译输出，跳过依赖与打包文件。
 function listCheckFiles(dir) {
   const absDir = absolute(dir)
   const files = []
@@ -133,25 +135,18 @@ function listCheckFiles(dir) {
   return files
 }
 
-function listMissingDirs() {
-  return CHECK_DIRS.filter(dir => !fs.existsSync(absolute(dir)))
-}
-
-function uniqueSorted(values) {
-  return [...new Set(values.map(normalizeRel))].sort()
-}
-
+// 合并必需文件和自动发现的脚本，保证同一文件仅检查一次。
 function buildCheckTargets() {
+  const files = [...CHECK_FILES, ...CHECK_DIRS.flatMap(listCheckFiles)]
   return {
-    fileChecks: uniqueSorted([
-      ...CHECK_FILES,
-      ...CHECK_DIRS.flatMap(listCheckFiles),
-    ]),
-    moduleInputChecks: uniqueSorted(MODULE_INPUT_CHECKS),
-    missingDirs: listMissingDirs(),
+    fileChecks: [...new Set(files.map(normalizeRel))].sort(),
+    missingDirs: CHECK_DIRS.filter(dir => !fs.existsSync(absolute(dir))),
   }
 }
 
+// --- 语法检查 --- //
+
+// 失败时同时报告文件名和 Node 的诊断输出。
 function formatFailure(label, result) {
   const pieces = [`[syntax] ${label}`]
   if (result.error) pieces.push(result.error.message)
@@ -160,6 +155,7 @@ function formatFailure(label, result) {
   return pieces.filter(Boolean).join('\n')
 }
 
+// 使用当前 Node 版本检查源文件，缺少显式列出的文件时也要失败。
 function runNodeCheck(relPath) {
   const abs = absolute(relPath)
   if (!fs.existsSync(abs)) {
@@ -173,20 +169,7 @@ function runNodeCheck(relPath) {
   return { ok: false, message: formatFailure(`node -c ${relPath}`, result) }
 }
 
-function runModuleInputCheck(relPath) {
-  const abs = absolute(relPath)
-  if (!fs.existsSync(abs)) {
-    return { ok: false, message: `[syntax] missing file: ${relPath}` }
-  }
-  const result = spawnSync(process.execPath, ['--check', '--input-type=module'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    input: fs.readFileSync(abs, 'utf8'),
-  })
-  if (result.status === 0) return { ok: true }
-  return { ok: false, message: formatFailure(`node --check --input-type=module < ${relPath}`, result) }
-}
-
+// 逐个检查所有目标后汇总失败，避免首个错误掩盖其余文件。
 function runChecks() {
   const targets = buildCheckTargets()
   const failures = []
@@ -198,16 +181,12 @@ function runChecks() {
     const result = runNodeCheck(relPath)
     if (!result.ok) failures.push(result.message)
   }
-  for (const relPath of targets.moduleInputChecks) {
-    const result = runModuleInputCheck(relPath)
-    if (!result.ok) failures.push(result.message)
-  }
 
   if (failures.length) {
     console.error(failures.join('\n\n'))
     return false
   }
-  console.log(`[syntax] checked ${targets.fileChecks.length + targets.moduleInputChecks.length} files`)
+  console.log(`[syntax] checked ${targets.fileChecks.length} files`)
   return true
 }
 
@@ -215,11 +194,4 @@ if (require.main === module) {
   process.exit(runChecks() ? 0 : 1)
 }
 
-module.exports = {
-  CHECK_DIRS,
-  CHECK_FILES,
-  MODULE_INPUT_CHECKS,
-  buildCheckTargets,
-  listMissingDirs,
-  runChecks,
-}
+module.exports = { buildCheckTargets }

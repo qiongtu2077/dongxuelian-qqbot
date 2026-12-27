@@ -216,8 +216,8 @@
 import { ref, computed, inject, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { fetchPersonas, fetchPersonaDetail, fetchPersonaDiagnostics, fetchLoreList, createPersona, updatePersona, deletePersona, fetchLores, createLore, updateLore, deleteLore, fetchTtsVoices, ttsPreview, ttsClone, updateTtsClone, deleteTtsClone, savePersonaVoice } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'
-import { asRecord, errorMessage, messageFromData } from '../types'
-import { assetOptionLabel, base64ToUint8Array, findVoiceAssetById as findVoiceAsset, flattenPersonaDiagnostics, formatBytes, formatTime, listFromData, normalizeVoiceAsset, pickDefaultVoiceAsset as pickVoiceAsset, readNumber, readString } from '../services/persona-model'
+import { asArray, asRecord, errorMessage, messageFromData, readNumber, readString } from '../types'
+import { assetOptionLabel, base64ToUint8Array, findVoiceAssetById as findVoiceAsset, flattenPersonaDiagnostics, formatBytes, formatTime, normalizeVoiceAsset, pickDefaultVoiceAsset as pickVoiceAsset } from '../services/persona-model'
 import type { PersonaDiagnosticDocument, PersonaDiagnosticItem, VoiceAsset } from '../services/persona-model'
 import SelectBox from './SelectBox.vue'
 
@@ -324,9 +324,9 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
 
     async function load() {
       const [pRes, lRes, loRes] = await Promise.all([fetchPersonas(), fetchLoreList(), fetchLores()])
-      if (pRes.ok) personas.value = listFromData<PersonaSummary>(pRes.data)
-      if (lRes.ok) loreList.value = listFromData<LoreListItem>(lRes.data)
-      if (loRes.ok) lores.value = listFromData<LoreDocument>(loRes.data)
+      if (pRes.ok) personas.value = asArray<PersonaSummary>(pRes.data)
+      if (lRes.ok) loreList.value = asArray<LoreListItem>(lRes.data)
+      if (loRes.ok) lores.value = asArray<LoreDocument>(loRes.data)
       await loadPersonaDiagnostics()
     }
     onMounted(load)
@@ -397,7 +397,7 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
         createMsg.value = { type: 'ok', text: messageFromData(res.data, editingName.value ? '更新成功' : '创建成功') }
         newName.value = ''; newDesc.value = ''; newContent.value = ''; newLore.value = 'none'; newWill.value = 1.0; newNsfw.value = 'none'; editingName.value = null; editingType.value = null
         const pRes = await fetchPersonas()
-        if (pRes.ok) personas.value = listFromData<PersonaSummary>(pRes.data)
+        if (pRes.ok) personas.value = asArray<PersonaSummary>(pRes.data)
         await loadPersonaDiagnostics()
       } else {
         createMsg.value = { type: 'err', text: messageFromData(res.data, editingName.value ? '更新失败' : '创建失败') }
@@ -457,7 +457,7 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
       if (res.ok) {
         createMsg.value = { type: 'ok', text: '删除成功' }
         const pRes = await fetchPersonas()
-        if (pRes.ok) personas.value = listFromData<PersonaSummary>(pRes.data)
+        if (pRes.ok) personas.value = asArray<PersonaSummary>(pRes.data)
         await loadPersonaDiagnostics()
       } else {
         createMsg.value = { type: 'err', text: messageFromData(res.data, '删除失败') }
@@ -517,8 +517,8 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
         loreMsg.value = { type: 'ok', text: messageFromData(res.data, loreEditing.value ? '更新成功' : '创建成功') }
         if (!loreEditing.value) resetLoreForm(); else cancelLoreEdit()
         const [loRes, lRes] = await Promise.all([fetchLores(), fetchLoreList()])
-        if (loRes.ok) lores.value = listFromData<LoreDocument>(loRes.data)
-        if (lRes.ok) loreList.value = listFromData<LoreListItem>(lRes.data)
+        if (loRes.ok) lores.value = asArray<LoreDocument>(loRes.data)
+        if (lRes.ok) loreList.value = asArray<LoreListItem>(lRes.data)
         await loadPersonaDiagnostics()
       } else {
         loreMsg.value = { type: 'err', text: messageFromData(res.data, loreEditing.value ? '更新失败' : '创建失败') }
@@ -539,8 +539,8 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
       if (res.ok) {
         loreMsg.value = { type: 'ok', text: messageFromData(res.data, '删除成功') }
         const [loRes, lRes] = await Promise.all([fetchLores(), fetchLoreList()])
-        if (loRes.ok) lores.value = listFromData<LoreDocument>(loRes.data)
-        if (lRes.ok) loreList.value = listFromData<LoreListItem>(lRes.data)
+        if (loRes.ok) lores.value = asArray<LoreDocument>(loRes.data)
+        if (lRes.ok) loreList.value = asArray<LoreListItem>(lRes.data)
         await loadPersonaDiagnostics()
       } else {
         loreMsg.value = { type: 'err', text: messageFromData(res.data, '删除失败') }
@@ -570,7 +570,6 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
     const assetDeleting = ref('')
     const previewAudioObjectUrl = ref('')
 
-    const usableClonedVoices = computed<VoiceAsset[]>(() => clonedVoices.value.filter(asset => !asset.missing))
     const effectiveVoiceStyleLabel = computed(() => {
       const typed = voiceStyle.value.trim()
       if (typed) return typed
@@ -590,9 +589,9 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
       const res = await fetchTtsVoices()
       if (res.ok) {
         const data = asRecord(res.data)
-        voiceList.value = listFromData<unknown>(data.builtin).map(voice => readString(voice)).filter(Boolean)
+        voiceList.value = asArray<unknown>(data.builtin).map(voice => readString(voice)).filter(Boolean)
         const pvMap: Record<string, PersonaVoiceConfig> = {}
-        for (const p of listFromData<TtsPersonaVoiceSource>(data.personas)) {
+        for (const p of asArray<TtsPersonaVoiceSource>(data.personas)) {
           const name = readString(p.name)
           if (name) {
             pvMap[name] = {
@@ -604,7 +603,7 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
           }
         }
         personaVoiceMap.value = pvMap
-        clonedVoices.value = listFromData<unknown>(data.clonedVoices).map(normalizeVoiceAsset).filter((asset): asset is VoiceAsset => !!asset)
+        clonedVoices.value = asArray<unknown>(data.clonedVoices).map(normalizeVoiceAsset).filter((asset): asset is VoiceAsset => !!asset)
         if (voiceId.value === '__cloned__' && !findVoiceAssetById(selectedVoiceAssetId.value)) {
           selectedVoiceAssetId.value = pickDefaultVoiceAsset(voicePersona.value, pvMap[voicePersona.value]?.voiceAssetId)?.id || ''
         }
@@ -891,7 +890,7 @@ const EMPTY_DIAGNOSTICS_SUMMARY: PersonaDiagnosticsSummary = {
       const data = asRecord(res.data)
       if (!res.ok && data.code === 'VOICE_ASSET_IN_USE') {
         assetDeleting.value = ''
-        const inUsePersonas = listFromData<unknown>(data.personas).map(item => readString(item)).filter(Boolean)
+        const inUsePersonas = asArray<unknown>(data.personas).map(item => readString(item)).filter(Boolean)
         if (window.confirm(`音色正在被 ${inUsePersonas.join('、') || asset.personaName} 使用，是否删除并回退为默认音色？`)) {
           await doDeleteAsset(asset, true)
         }

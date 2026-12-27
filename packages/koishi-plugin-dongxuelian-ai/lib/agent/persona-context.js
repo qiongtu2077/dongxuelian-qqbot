@@ -5,19 +5,14 @@
  * 边界: 不调用 AI API、不执行工具、不写入人格配置。
  * 状态: 无。
  */
+const values_1 = require("../core/values");
 const fs = require('fs');
 const path = require('path');
 const { SKILLS_CORE_DIR, SKILLS_MODES_DIR, SKILLS_PERSONAS_DIR, } = require('../core/constants');
 const { resolvePersona, loadPersonalSkill, parsePersonaFrontmatter, } = require('../persona/persona');
 const { compilePersonaRuntimePlan, resolvePersonaRuntimePlan } = require('../persona/persona-runtime-plan');
 const { getAgentConfig } = require('./config');
-const MAX_AGENT_PERSONA_FILE_BYTES = parseAgentPersonaPositiveInt(process.env.DONGXUELIAN_AGENT_PERSONA_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024);
-function parseAgentPersonaPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
-}
+const MAX_AGENT_PERSONA_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_AGENT_PERSONA_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024);
 const AGENT_DIRECT_MODE_PROMPT = [
     '【Agent 直连模式】',
     '你是一个 AI 助手，当前处于工具调用模式。回答直接、简洁，提供信息和来源依据。',

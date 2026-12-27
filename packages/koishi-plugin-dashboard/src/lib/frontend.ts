@@ -4,7 +4,7 @@ import type { ExecException } from 'child_process'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { exec } = require('child_process') as typeof import('child_process')
-const { FE_DIR, DIST_DIR } = require('./paths') as { FE_DIR: string; DIST_DIR: string }
+const { FE_DIR, DIST_DIR } = require('./paths') as typeof import('./paths')
 const { getErrorMessage } = require('./utils') as typeof import('./utils')
 
 interface FrontendBuildStatus {
@@ -48,10 +48,6 @@ function hasFrontendDistAssets(distDir = DIST_DIR) {
   if (!refs.length) return false
   if (!refs.every(ref => fs.existsSync(path.join(distDir, String(ref))))) return false
   return refs.some(ref => /\.js$/i.test(ref))
-}
-
-function assertFrontendDistReady(distDir = DIST_DIR) {
-  if (!hasFrontendDistAssets(distDir)) throw new Error('frontend dist is missing or incomplete; rebuild frontend first')
 }
 
 function assertFrontendBuildSourceReady(feDir = FE_DIR) {
@@ -129,7 +125,6 @@ function buildFrontendDist(options: FrontendBuildOptions = {}, callback?: Fronte
 export = {
   getFrontendDistAssetRefs,
   hasFrontendDistAssets,
-  assertFrontendDistReady,
   assertFrontendBuildSourceReady,
   rollbackFrontendDist,
   buildFrontendDist,

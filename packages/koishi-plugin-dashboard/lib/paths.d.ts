@@ -35,12 +35,7 @@ declare const _default: {
     GALLERY_DIR: string;
     GALLERY_METADATA_FILE: string;
     GALLERY_MAX_BYTES: number;
-    GALLERY_MIME_EXT: {
-        'image/png': string;
-        'image/jpeg': string;
-        'image/webp': string;
-        'image/gif': string;
-    };
+    GALLERY_MIME_EXT: Partial<Record<string, string>>;
     GALLERY_FOIL_STYLES: Set<string>;
     NPM_PROXY_ENV_KEYS: string[];
     MAX_LOG_LIMIT: number;

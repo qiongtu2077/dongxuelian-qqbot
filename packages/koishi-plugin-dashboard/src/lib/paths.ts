@@ -1,8 +1,6 @@
 'use strict'
 const path = require('path') as typeof import('path')
-const { isInsidePath } = require('./utils') as {
-  isInsidePath(parent: string, child: string): boolean
-}
+const { isInsidePath } = require('./utils') as typeof import('./utils')
 
 const PLUGIN_ROOT = path.join(__dirname, '..')
 const KOISHI_DIR = path.resolve(process.env.KOISHI_DIR || process.env.KOISHI_APP_DIR || path.join(PLUGIN_ROOT, '..', '..'))
@@ -46,7 +44,7 @@ const LOCAL_NAPCAT_DIR_FILE = path.join(DATA_DIR, 'dashboard-napcat-dir.txt')
 const GALLERY_DIR = path.join(DATA_DIR, 'gallery')
 const GALLERY_METADATA_FILE = path.join(GALLERY_DIR, 'metadata.json')
 const GALLERY_MAX_BYTES = 8 * 1024 * 1024
-const GALLERY_MIME_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
+const GALLERY_MIME_EXT: Partial<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
 const GALLERY_FOIL_STYLES = new Set(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
 const NPM_PROXY_ENV_KEYS = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'npm_config_proxy', 'npm_config_https_proxy', 'npm_config_all_proxy', 'NPM_CONFIG_PROXY', 'NPM_CONFIG_HTTPS_PROXY', 'NPM_CONFIG_ALL_PROXY']
 const MAX_LOG_LIMIT = 6000

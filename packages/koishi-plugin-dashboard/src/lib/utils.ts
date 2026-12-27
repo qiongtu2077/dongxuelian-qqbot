@@ -142,6 +142,7 @@ function ensureCleanDirectory(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
 }
 
+// 用一次本地写入验证部署目录可用，成功后移除探测文件。
 function ensureWritableDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true })
   const probe = path.join(dir, '.write-test-' + Date.now().toString(36))
@@ -163,22 +164,6 @@ function copyRecursiveSync(src: string, dst: string): void {
   fs.mkdirSync(path.dirname(dst), { recursive: true })
   if (fs.existsSync(dst) && fs.statSync(dst).isDirectory()) throw pathConflictError(dst, '目标路径已经是目录，无法覆盖为文件')
   fs.copyFileSync(src, dst)
-}
-
-function listFilesRecursive(root: string, predicate?: (filePath: string) => boolean): string[] {
-  const result: string[] = []
-  function walk(dir: string): void {
-    let entries: import('fs').Dirent[] = []
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
-    entries.sort((a, b) => a.name.localeCompare(b.name))
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (!predicate || predicate(full)) result.push(full)
-    }
-  }
-  walk(root)
-  return result
 }
 
 function uniquePaths(paths: string[]): string[] {
@@ -220,7 +205,6 @@ export = {
   ensureCleanDirectory,
   ensureWritableDir,
   copyRecursiveSync,
-  listFilesRecursive,
   uniquePaths,
   readFileContent,
   collectBody,

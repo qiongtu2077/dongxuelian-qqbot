@@ -5,6 +5,9 @@
  * 状态: 无全局状态。
  */
 
+// 分析产物、阶段缓存和展示共用同一标识，版本变化时旧缓存不会误命中。
+export const GROUNDED_OUTPUT_VERSION = 'grounded-report-1'
+
 // 精确字段集合拒绝未知形状，不能把额外输出当作已验证材料。
 export function assertReportFields(value: unknown, names: string[], label: string): asserts value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)

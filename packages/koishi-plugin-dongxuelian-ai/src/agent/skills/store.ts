@@ -1,24 +1,26 @@
 /**
  * MODULE: Skill 文件存储。
- * 职责: 路径安全检查、原子写入、目录操作。
+ * 职责: 确定技能目录、校验名称和路径，管理目录的创建与清理。
  * 边界: 不执行扫描、不管理 manifest。
  * 状态: 无。
  */
-const fs = require('fs')
 const fsp = require('fs/promises')
 const path = require('path')
 const { DATA_DIR } = require('../../core/constants') as typeof import('../../core/constants')
-const { writeJsonFile, readJsonFile } = require('../../core/utils') as typeof import('../../core/utils')
 
 const SKILL_POOL_DIR: string = path.join(DATA_DIR, 'skill-pool')
 const WORKSPACE_DIR: string = path.join(DATA_DIR, 'ai-skills', 'workspace')
 
+// --- 名称与目录边界 --- //
+
+// 只接受基目录本身或它的子路径。
 function isPathSafe(targetPath: string, baseDir: string): boolean {
   const resolved = path.resolve(targetPath)
   const base = path.resolve(baseDir)
   return resolved.startsWith(base + path.sep) || resolved === base
 }
 
+// 验证技能名可以作为一个独立的目录名使用。
 function validateSkillName(name: unknown): boolean {
   if (!name || typeof name !== 'string') return false
   if (name.length > 100) return false
@@ -27,32 +29,14 @@ function validateSkillName(name: unknown): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)
 }
 
+// --- 目录操作 --- //
+
+// 递归创建技能存储目录。
 async function ensureDir(dir: string): Promise<void> {
   await fsp.mkdir(dir, { recursive: true })
 }
 
-const atomicWriteJson: (filePath: string, data: unknown) => Promise<void> = writeJsonFile
-
-async function readJsonSafe<T>(filePath: string, fallback: T): Promise<T>
-async function readJsonSafe<T = null>(filePath: string, fallback?: T): Promise<T | null>
-async function readJsonSafe<T = null>(filePath: string, fallback: T | null = null): Promise<T | null> {
-  return readJsonFile<T | null>(filePath, fallback, { maxBytes: 512 * 1024 })
-}
-
-async function copyDir(src: string, dest: string): Promise<void> {
-  await ensureDir(dest)
-  const entries = await fsp.readdir(src, { withFileTypes: true }) as import('fs').Dirent[]
-  for (const entry of entries) {
-    const srcPath = path.join(src, entry.name)
-    const destPath = path.join(dest, entry.name)
-    if (entry.isDirectory()) {
-      await copyDir(srcPath, destPath)
-    } else if (entry.isFile()) {
-      await fsp.copyFile(srcPath, destPath)
-    }
-  }
-}
-
+// 清理安装或下载产生的临时目录，清理失败不覆盖原操作的结果。
 async function removeDir(dir: string): Promise<void> {
   try {
     await fsp.rm(dir, { recursive: true, force: true })
@@ -67,8 +51,5 @@ export = {
   isPathSafe,
   validateSkillName,
   ensureDir,
-  atomicWriteJson,
-  readJsonSafe,
-  copyDir,
   removeDir,
 }

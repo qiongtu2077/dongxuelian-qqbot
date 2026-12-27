@@ -3,6 +3,7 @@
  * 职责: 为桌宠桥接插件提供稳定的 AI 插件领域操作边界。
  * 边界: 不处理 pet-bridge WebSocket 协议，不反向依赖 pet-bridge。
  */
+import { stringifyError } from '../core/values'
 const {
   loadConfig,
   resetConfigCache,
@@ -88,10 +89,6 @@ interface PetBridgeWhitelistResult {
 
 const PET_BRIDGE_CHAT_KIND = RESOURCE_TASK_KIND.PET_BRIDGE_CHAT
 
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function readJsonFileSync(filePath: string, fallback: unknown): unknown {
   try { return JSON.parse(fs.readFileSync(filePath, 'utf8')) } catch { /* non-critical: pet bridge treats missing or malformed optional JSON as empty config */
     return fallback
@@ -113,6 +110,7 @@ function writeTextFileSync(filePath: string, content: string): void {
   fs.writeFileSync(filePath, content, 'utf8')
 }
 
+// 通过一次 WebSocket 请求调用 OneBot，并在完成或超时后关闭连接。
 function callOneBot(action: string, params: Record<string, unknown>): Promise<OneBotResponse | null> {
   return new Promise((resolve) => {
     let ws: WebSocketClientLike | null = null
@@ -144,7 +142,7 @@ function callOneBot(action: string, params: Record<string, unknown>): Promise<On
       })
       ws.on('error', (e) => { console.error('[pet-bridge] callOneBot WS error:', e.message); finish(null) })
       ws.on('close', () => finish(null))
-    } catch (e) { console.error('[pet-bridge] callOneBot connect error:', getErrorMessage(e)); finish(null) }
+    } catch (e) { console.error('[pet-bridge] callOneBot connect error:', stringifyError(e)); finish(null) }
   })
 }
 
@@ -153,6 +151,7 @@ function buildPetBridgeChatTaskId(input: PetBridgeChatInput): string {
   return `${PET_BRIDGE_CHAT_KIND}-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+// 为桌宠聊天申请任务准入和资源锁。
 async function acquirePetBridgeChatGate(input: PetBridgeChatInput): Promise<PetBridgeGateResult> {
   const taskId = buildPetBridgeChatTaskId(input)
   const channelKey = String(input.channelKey || 'pet-bridge')
@@ -188,7 +187,7 @@ async function acquirePetBridgeChatGate(input: PetBridgeChatInput): Promise<PetB
     })
     return { ok: true, handle }
   } catch (error) {
-    return { ok: false, reason: getErrorMessage(error) }
+    return { ok: false, reason: stringifyError(error) }
   }
 }
 
@@ -293,6 +292,7 @@ function getCurrentPetBridgePersona(): string {
   return getUserPersona('desktop-user') || 'default'
 }
 
+// 在维护和资源策略允许时生成桌宠聊天回复。
 async function generatePetBridgeChatReply(input: PetBridgeChatInput): Promise<PetBridgeChatResult> {
   const maintenanceMessage = getPetBridgeMaintenanceMessage()
   if (maintenanceMessage) return { ok: true, reply: maintenanceMessage }
@@ -324,7 +324,7 @@ async function generatePetBridgeChatReply(input: PetBridgeChatInput): Promise<Pe
     const reply = await requestChatCompletions(messages, config, extraBody)
     return { ok: true, reply }
   } catch (error) {
-    return { ok: false, error: getErrorMessage(error) }
+    return { ok: false, error: stringifyError(error) }
   } finally {
     try { gateHandle?.release('pet-bridge-chat-finally') } catch { /* non-critical: stale lock recovery handles release failures */
     }

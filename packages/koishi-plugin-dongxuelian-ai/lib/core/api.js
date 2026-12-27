@@ -1,4 +1,10 @@
 "use strict";
+/**
+ * MODULE: AI API 调用。
+ * 职责: requestChatCompletions + fallback 链 + 图片/转发拉取。
+ * 边界: 不存 conversation，不做业务判断。结果返回给调用方（chat.js）处理。
+ */
+const values_1 = require("./values");
 const { REQUEST_TIMEOUT, DATA_DIR, MAX_IMAGE_BYTES } = require('./constants');
 const { validateImageContent } = require('./image-content');
 const { isDashScopeConfig, todayCst, validatePublicHttpUrl, resolveAndValidateHostname, errorMessage } = require('./utils');
@@ -19,18 +25,12 @@ const net = require('net');
 net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 const { createHash } = require('crypto');
 const MAX_REMOTE_IMAGE_BYTES = MAX_IMAGE_BYTES;
-const REQUEST_TIMEOUT_CAP = parseApiPositiveInt(process.env.AI_REQUEST_TIMEOUT_CAP_MS, 300000, 5000, 600000);
+const REQUEST_TIMEOUT_CAP = (0, values_1.parseBoundedInteger)(process.env.AI_REQUEST_TIMEOUT_CAP_MS, 300000, 5000, 600000);
 // 辅助判断按节点预留输出额度；恢复与首轮共用本节点期限。
 const JUDGMENT_BUDGET = { initial: 256, recovery: 512, total: 1024, timeoutMs: 8000 };
 const RETALIATION_BUDGET = { initial: 1024, recovery: 2048, total: 3072, timeoutMs: 8000 };
 function isRecord(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-function parseApiPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
 }
 const TOKEN_USAGE_FILE = path.join(DATA_DIR, 'token-usage.json');
 const TOKEN_USAGE_EXIT_HOOK = Symbol.for('dongxuelian.ai.tokenUsageExitHook');

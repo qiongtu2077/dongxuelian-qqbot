@@ -25,10 +25,6 @@ function getArgString(args, key) {
     const value = args[key];
     return value === null || value === undefined ? '' : String(value);
 }
-function getArgNumber(args, key) {
-    const value = args[key];
-    return typeof value === 'number' ? value : Number(value);
-}
 function parsePositiveInt(value, fallback) {
     const parsed = parseInt(String(value === null || value === undefined ? '' : value), 10);
     return Number.isFinite(parsed) ? parsed : fallback;

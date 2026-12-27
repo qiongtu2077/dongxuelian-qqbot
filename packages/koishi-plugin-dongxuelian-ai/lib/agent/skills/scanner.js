@@ -102,9 +102,6 @@ const SCAN_RULES = [
 ];
 const EXECUTABLE_EXTENSIONS = new Set(['.js', '.sh', '.bat', '.exe', '.cmd', '.ps1', '.bin', '.py', '.rb']);
 const SEVERITY_ORDER = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, SAFE: 0 };
-function getScannerErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error?.message || error);
-}
 function getMaxSeverity(findings) {
     if (!findings.length)
         return 'SAFE';
@@ -124,7 +121,8 @@ function isSymlink(filePath) {
         return false;
     }
 }
-function collectScannedSkillFiles(skillDir, maxFiles = MAX_SKILL_FILES) {
+// 只遍历符合扫描限制的文件，同时返回列表是否因达到上限而截断。
+function listScannedSkillFiles(skillDir, maxFiles = MAX_SKILL_FILES) {
     const files = [];
     let truncated = false;
     const pushFile = (filePath) => {
@@ -156,12 +154,6 @@ function collectScannedSkillFiles(skillDir, maxFiles = MAX_SKILL_FILES) {
     }
     return { files, truncated };
 }
-function listSkillFiles(skillDir, maxFiles = MAX_SKILL_FILES) {
-    return collectScannedSkillFiles(skillDir, maxFiles).files;
-}
-function listScannedSkillFiles(skillDir, maxFiles = MAX_SKILL_FILES) {
-    return collectScannedSkillFiles(skillDir, maxFiles);
-}
 function hashFileContent(content) {
     return 'sha256:' + crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
 }
@@ -190,7 +182,7 @@ async function writeWhitelistAtomic(obj) {
 /**
  * MODULE: computeDirectoryHash
  * 职责: 按与扫描器相同的文件枚举顺序拼接目录下各文件字节内容，计算完整 SHA-256（hex）。
- * 边界: 仅统计 listSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
+ * 边界: 仅统计 listScannedSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
  */
 function computeDirectoryHash(dirPath) {
     const resolved = path.resolve(dirPath);

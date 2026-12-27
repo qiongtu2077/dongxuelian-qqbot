@@ -68,13 +68,6 @@ type VoiceDiagnostics = NonNullable<TtsOptions['diagnostics']>
 type AgentConfigPatch = NonNullable<Parameters<AgentConfigModule['patchAgentConfig']>[0]>
 type AgentCreatePlanOptions = NonNullable<Parameters<AgentPlanEngineModule['createPlan']>[0]>
 type AgentCronCreateBody = Parameters<AgentCronModule['registerCron']>[0]
-interface DashboardPendingTool extends Record<string, unknown> {
-  id: string
-  toolName: string
-  userId: string
-  channelKey: string
-  channel: string
-}
 type DashboardPendingToolSnapshot = Record<string, unknown>
 
 type AgentConfigPutBody = AgentConfigPatch & {
@@ -297,6 +290,7 @@ async function handleGetAgentConfig(req: IncomingMessage, res: ServerResponse): 
   } catch (e) { return json(res, { ok: false, message: getLegacyErrorMessage(e) }, 500) }
 }
 
+// 校验管理员身份后合并本次提交的配置，保留未编辑的运行选项。
 async function handlePutAgentConfig(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (!requireAdmin(req, res)) return
   collectBody(req, res, async (body) => {
@@ -304,8 +298,7 @@ async function handlePutAgentConfig(req: IncomingMessage, res: ServerResponse): 
       const data = JSON.parse(body || '{}') as AgentConfigPutBody
       const agentConfig = loadManagementModule('agent.config') as AgentConfigModule
       const safety = loadManagementModule('agent.safety') as AgentSafetyModule
-      // L43: AgentPanel 只提交可见字段，必须用 patch/merge 保留未提交的 queue/cron/memory/planMode/push，
-      // 否则保存工具开关或 MCP 时会把这些隐藏高级配置静默重置为默认值。
+      // 客户端允许只提交部分配置，合并时保留未提交的队列、调度、记忆和推送策略。
       const saved = await agentConfig.patchAgentConfig(data.config || data)
       if (data.mode) await safety.setMode(data.mode)
       return json(res, { ok: true, config: saved, mode: safety.getMode(), message: 'Agent 配置已更新' })

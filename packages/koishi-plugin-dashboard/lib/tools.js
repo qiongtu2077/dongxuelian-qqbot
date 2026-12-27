@@ -155,9 +155,6 @@ server.listen({ port, host: '127.0.0.1', exclusive: true }, () => server.close((
         return { available: false, status: 'unknown', reason: String(error?.stderr || error?.message || '端口检测失败').trim() };
     }
 }
-function checkPortAvailable(port) {
-    return checkPortState(port).available;
-}
 function resolveKoishiListenPort() {
     const raw = String(process.env.KOISHI_PORT || '').trim();
     if (raw) {
@@ -193,6 +190,5 @@ module.exports = {
     isProjectOwnedTool,
     getCommandInfo,
     checkPortState,
-    checkPortAvailable,
     resolveKoishiListenPort,
 };

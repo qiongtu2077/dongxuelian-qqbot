@@ -67,7 +67,7 @@ export default {
     notice: { type: String, default: '' },
     allowSource: { type: Boolean, default: false },
   },
-  setup(props, { emit }) {
+  setup(_props, { emit }) {
     const electronDeployer = isElectronDeployerEnv()
     const password = ref('')
     const loading = ref(false)

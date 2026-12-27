@@ -129,8 +129,7 @@ button:disabled {
 
 button.secondary,
 button.active,
-.top-actions a,
-.download-link {
+.top-actions a {
   background: var(--raised);
   color: var(--text);
   border: 1px solid var(--control-border);
@@ -313,15 +312,6 @@ textarea {
   font-size: 13px;
 }
 
-.agent-select {
-  border: 1px solid var(--border);
-  background: var(--card);
-  border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 20px;
-  font-weight: 650;
-}
-
 .nav-group {
   margin-top: 18px;
 }
@@ -391,11 +381,6 @@ textarea {
   padding: 9px 12px;
 }
 
-.download-link {
-  border-radius: 8px;
-  padding: 8px 11px;
-}
-
 .panel,
 .chat-layout {
   background: var(--card);
@@ -406,6 +391,7 @@ textarea {
 }
 
 .chat-layout {
+  position: relative;
   height: calc(100vh - 98px);
   max-height: calc(100vh - 98px);
   display: grid;
@@ -840,9 +826,24 @@ pre {
   .workspace button,.top-actions a,.sidebar button { min-height:44px; }
 }
 
-/* Scroll to bottom */
-.scroll-bottom-btn { position: fixed; bottom: 130px; right: 36px; z-index: 50; padding: 6px 16px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 20px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.15); font-size: .82em; }
-.scroll-bottom-btn:hover { background: var(--accent); }
+/* 按钮只占聊天记录这一行，输入区随图片或窗口尺寸变化时不会被遮挡。 */
+.scroll-bottom-btn {
+  position: absolute;
+  grid-row: 2 / 3;
+  grid-column: 1 / 2;
+  right: 14px;
+  bottom: 28px;
+  z-index: 1;
+  min-height: 38px;
+  padding: 6px 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0,0,0,.15);
+  font-size: .82em;
+}
 
 /* Timeline UI */
 .timeline { margin-bottom: 8px; }
@@ -859,8 +860,6 @@ pre {
 
 /* Bubble inline scroll */
 .message.assistant .bubble { max-height: 380px; overflow-y: auto; position: relative; }
-.scroll-bottom-btn { display: none; position: sticky; bottom: 4px; float: right; padding: 2px 8px; font-size: .75em; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px; cursor: pointer; z-index: 10; }
-.bubble.show-scroll-btn .scroll-bottom-btn { display: block; }
 
 /* Mode toggle */
 .composer-left { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
@@ -882,7 +881,6 @@ pre {
 .completion-desc { color: var(--text3); font-size: .78em; }
 
 /* Admin Dialog */
-.admin-dialog-backdrop { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 10001; }
 .admin-dialog-card { background: var(--card); border-radius: 12px; padding: 32px 28px; max-width: 400px; width: 90%; box-shadow: 0 8px 30px rgba(0,0,0,.15); text-align: center; }
 .admin-dialog-card h2 { margin: 12px 0 4px; }
 .admin-dialog-card p { color: var(--text3); margin: 0 0 16px; font-size: .9em; }

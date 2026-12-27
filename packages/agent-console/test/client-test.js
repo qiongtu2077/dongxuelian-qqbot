@@ -60,7 +60,7 @@ function resetBrowserState(calls) {
 
 /** Verifies token persistence and authenticated request headers. */
 async function testAuthentication(client, calls) {
-  client.setAccessToken('access-token')
+  localStorage.setItem('dashboard_token', 'access-token')
   client.setAdminToken('admin-token')
   await client.api.getConfig()
 
@@ -76,6 +76,18 @@ async function testAuthentication(client, calls) {
   calls.length = 0
   await client.api.getConfig()
   assert.strictEqual(calls[0].init.headers['X-Admin-Token'], undefined)
+  assert.ok(client.storedAdminRecord(), '工作台保留过期标记，以便显示复核弹窗')
+  localStorage.removeItem('dashboard_server_token')
+  localStorage.setItem('dashboard_admin_token', JSON.stringify({ token: 'legacy', expires: Date.now() + 60000 }))
+  sessionStorage.setItem('dashboard_source_paused', '1')
+  try {
+    await client.api.getConfig()
+    assert.strictEqual(calls[1].init.headers['X-Admin-Token'], 'legacy')
+    assert.strictEqual(calls[1].init.headers['X-Dashboard-Password-Only'], '1')
+    assert.strictEqual(calls[1].init.headers.Authorization, 'Bearer access-token')
+  } finally {
+    sessionStorage.removeItem('dashboard_source_paused')
+  }
 }
 
 /** Verifies write methods, payloads, and long-running interaction endpoints. */
@@ -122,15 +134,24 @@ async function testImageRequests(client, calls) {
 async function testUrlEncoding(client, calls) {
   await client.api.files('C:\\工作 目录', '猫&狗')
   await client.api.filePreview('../a b.txt')
-  await client.api.plan('id/with?query')
+  await client.api.resumePlan('id/with?query')
 
   assert.strictEqual(calls[0].url, '/dashboard/api/agent/files?root=C%3A%5C%E5%B7%A5%E4%BD%9C%20%E7%9B%AE%E5%BD%95&q=%E7%8C%AB%26%E7%8B%97')
   assert.strictEqual(calls[1].url, '/dashboard/api/agent/file?path=..%2Fa%20b.txt')
-  assert.strictEqual(calls[2].url, '/dashboard/api/agent/plans/id%2Fwith%3Fquery')
+  assert.strictEqual(calls[2].url, '/dashboard/api/agent/plans/id%2Fwith%3Fquery/resume')
 }
 
 /** Verifies API envelope failures and network errors retain useful messages. */
 async function testRequestErrors(client) {
+  // 管理员凭据失效时，工作台需要真实错误码切换到复核入口。
+  global.fetch = async () => jsonResponse({ ok: false, code: 'ADMIN_REQUIRED', message: '需要复核' }, false)
+  for (const read of [client.api.pending, client.api.sessions, () => client.api.chat('测试', []), () => client.api.confirm('p1')]) {
+    const result = await read()
+    assert.strictEqual(result.ok, false)
+    assert.strictEqual(result.code, 'ADMIN_REQUIRED')
+    assert.strictEqual(result.message, '需要复核')
+  }
+
   global.fetch = async () => jsonResponse({ ok: false, code: 'DENIED', message: '拒绝访问' }, true)
   const denied = await client.api.getConfig()
   assert.deepStrictEqual(denied, {

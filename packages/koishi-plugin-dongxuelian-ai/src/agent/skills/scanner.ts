@@ -140,10 +140,6 @@ interface ScannedSkillFileList {
   truncated: boolean
 }
 
-function getScannerErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message || error)
-}
-
 function getMaxSeverity(findings: SkillFinding[]): SkillSeverity {
   if (!findings.length) return 'SAFE'
   let max: SkillSeverity = 'SAFE'
@@ -162,7 +158,8 @@ function isSymlink(filePath: string): boolean {
   }
 }
 
-function collectScannedSkillFiles(skillDir: string, maxFiles: number = MAX_SKILL_FILES): ScannedSkillFileList {
+// 只遍历符合扫描限制的文件，同时返回列表是否因达到上限而截断。
+function listScannedSkillFiles(skillDir: string, maxFiles: number = MAX_SKILL_FILES): ScannedSkillFileList {
   const files: string[] = []
   let truncated = false
   const pushFile = (filePath: string): boolean => {
@@ -190,14 +187,6 @@ function collectScannedSkillFiles(skillDir: string, maxFiles: number = MAX_SKILL
     }
   }
   return { files, truncated }
-}
-
-function listSkillFiles(skillDir: string, maxFiles: number = MAX_SKILL_FILES): string[] {
-  return collectScannedSkillFiles(skillDir, maxFiles).files
-}
-
-function listScannedSkillFiles(skillDir: string, maxFiles: number = MAX_SKILL_FILES): ScannedSkillFileList {
-  return collectScannedSkillFiles(skillDir, maxFiles)
 }
 
 function hashFileContent(content: string | Buffer): string {
@@ -230,7 +219,7 @@ async function writeWhitelistAtomic(obj: SkillWhitelist): Promise<void> {
 /**
  * MODULE: computeDirectoryHash
  * 职责: 按与扫描器相同的文件枚举顺序拼接目录下各文件字节内容，计算完整 SHA-256（hex）。
- * 边界: 仅统计 listSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
+ * 边界: 仅统计 listScannedSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
  */
 function computeDirectoryHash(dirPath: string): string {
   const resolved = path.resolve(dirPath)

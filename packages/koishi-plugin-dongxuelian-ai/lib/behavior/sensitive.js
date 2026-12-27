@@ -4,6 +4,7 @@
  * 职责: 政治敏感关键词检测、handler 通知、运行时状态管理。
  * 边界: 不调 AI API，不改 conversation 持久层。检测结果通过 notifySensitiveHandlers 分发。
  */
+const values_1 = require("../core/values");
 const path = require('path');
 const chat_turn_budget_1 = require("../lifecycle/chat-turn-budget");
 const { POLITICAL_DETECT_FILE, POLITICAL_HANDLER_DIR, SENSITIVE_KEYWORDS_RE, } = require('../core/constants');
@@ -16,11 +17,9 @@ let politicalDetectCache = null;
 let politicalDetectCacheExpiresAt = 0;
 const SENSITIVE_RUNTIME_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_SENSITIVE_RUNTIME_ENTRIES = 500;
-function getSensitiveErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
+// 记录敏感检测后台操作中的异常。
 function warnSensitiveBackgroundFailure(action, error) {
-    console.warn(`[dongxuelian-ai] sensitive ${action} failed: ${getSensitiveErrorMessage(error)}`);
+    console.warn(`[dongxuelian-ai] sensitive ${action} failed: ${(0, values_1.stringifyError)(error)}`);
 }
 function toSensitiveLogContext(ctx) {
     if (!ctx || typeof ctx !== 'object')

@@ -1,4 +1,9 @@
 "use strict";
+/**
+ * MODULE: 数据模型定义。
+ * 职责: 按日报引擎的正式输出结构构造内容，同时支持缺少审计信息的历史日报。
+ */
+const report_exchange_1 = require("./report-exchange");
 const REPORT_EMPTY_STATES = Object.freeze({
     topics: '本期未形成可总结的实质话题。',
     quotes: '本期暂无适合展示的金句。',
@@ -8,7 +13,7 @@ const REPORT_EMPTY_STATES = Object.freeze({
 // 只有整体成功且模块明确不足的新链结果可展示空态，旧链、失败或未知状态不能冒充不足。
 function getReportEmptyStates(analysis) {
     const result = {};
-    if (analysis.analysisVersion !== 'grounded-report-1' || analysis.meta?.analysisState !== 'complete')
+    if (analysis.analysisVersion !== report_exchange_1.GROUNDED_OUTPUT_VERSION || analysis.meta?.analysisState !== 'complete')
         return result;
     for (const module of ['topics', 'quotes', 'portraits', 'review']) {
         if (analysis.audit?.modules[module] === 'insufficient')
@@ -16,6 +21,7 @@ function getReportEmptyStates(analysis) {
     }
     return result;
 }
+// --- 结果构造 --- //
 /**
  * 创建默认的分析结果
  */

@@ -5,6 +5,7 @@
  * 边界: 不调 AI API，不访问对话历史，不修改 messages 数组。
  * 状态: skillsCache (Array), skillsContentCache (Object), fingerprint refresh promise。
  */
+const values_1 = require("../../core/values");
 const fs = require('fs/promises');
 const path = require('path');
 const { SKILLS_CORE_DIR, SKILLS_MODES_DIR, SKILLS_LORE_DIR, LORE_TRIGGER_SET, TERRA_LORE_TRIGGER_SET, } = require('../../core/constants');
@@ -15,18 +16,10 @@ let skillsCache = [];
 let skillsContentCache = {};
 let skillsContentCacheFingerprint = '';
 let skillsContentCacheRefreshPromise = null;
-const MAX_SKILL_FILE_BYTES = parseSkillPositiveInt(process.env.DONGXUELIAN_CHAT_SKILL_FILE_MAX_BYTES || process.env.DONGXUELIAN_SKILL_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024);
-function getSkillErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
+const MAX_SKILL_FILE_BYTES = (0, values_1.parseBoundedInteger)(process.env.DONGXUELIAN_CHAT_SKILL_FILE_MAX_BYTES || process.env.DONGXUELIAN_SKILL_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024);
+// 标明加载失败的技能缓存范围。
 function warnSkillCacheLoadFailed(scope, error) {
-    console.warn(`[dongxuelian-ai] ${scope} skill cache load failed: ${getSkillErrorMessage(error)}`);
-}
-function parseSkillPositiveInt(value, fallback, min, max) {
-    const parsed = parseInt(String(value), 10);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
+    console.warn(`[dongxuelian-ai] ${scope} skill cache load failed: ${(0, values_1.stringifyError)(error)}`);
 }
 async function readSkillTextIfSmall(file) {
     const stat = await fs.stat(file).catch(() => null);
@@ -80,6 +73,7 @@ function shouldInjectTerraLore(userText = '') {
     }
     return false;
 }
+// 从技能目录加载可用文档并更新运行时索引。
 async function loadSkills() {
     ensureRuntimeSkillSeeds();
     const skills = [];
@@ -106,7 +100,7 @@ async function loadSkills() {
             }
             catch (e) {
                 if (isDebugLogEnabled('skills'))
-                    console.warn(`[dongxuelian-ai] skill load failed: ${path.basename(fullPath)} ${getSkillErrorMessage(e)}`);
+                    console.warn(`[dongxuelian-ai] skill load failed: ${path.basename(fullPath)} ${(0, values_1.stringifyError)(e)}`);
             }
         }
     }
@@ -209,7 +203,7 @@ function getSkillsCount() {
     return skillsCache.length;
 }
 module.exports = {
-    parseSkillPositiveInt,
+    parseSkillPositiveInt: values_1.parseBoundedInteger,
     readSkillTextIfSmall,
     stripSkillFrontmatter,
     getSkillDirectoryFingerprint,

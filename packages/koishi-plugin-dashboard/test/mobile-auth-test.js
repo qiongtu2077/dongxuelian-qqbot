@@ -192,6 +192,7 @@ async function checkServiceEvidence(request,token) {
   const file=join(root,'data','bot-connection.json')
   const now=Date.now()
   const {connectionEvidence}=require('../lib/routes/mobile-control')
+  assert.equal(connectionEvidence, require('../lib/routes/bot').connectionEvidence)
   const heartbeat={pid:process.pid,adapter:'connected',account:'online',at:now,startedAt:now-1500,masked:'••••123'}
   fs.writeFileSync(file,JSON.stringify(heartbeat))
   assert.equal(connectionEvidence(now).account,'online')

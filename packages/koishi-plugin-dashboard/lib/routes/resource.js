@@ -110,59 +110,8 @@ function listProcessMetricFiles(systemRoot, startMs, endMs) {
     }
     return files;
 }
-// 从文件尾部读取最近 JSONL 行，短区间优先保留最新精度。
-function readJsonlTailLines(file, maxBytes = MEMORY_HISTORY_MAX_FULL_FILE_BYTES) {
-    try {
-        const stat = fs.statSync(file);
-        if (!stat.isFile())
-            return [];
-        const size = stat.size;
-        const start = Math.max(0, size - maxBytes);
-        const length = size - start;
-        const fd = fs.openSync(file, 'r');
-        try {
-            const buffer = Buffer.alloc(length);
-            fs.readSync(fd, buffer, 0, length, start);
-            const lines = buffer.toString('utf8').split(/\r?\n/).filter(Boolean);
-            return start > 0 ? lines.slice(1) : lines;
-        }
-        finally {
-            fs.closeSync(fd);
-        }
-    }
-    catch {
-        /* non-critical: Dashboard status remains usable without an auxiliary memory sample. */
-        return [];
-    }
-}
-// 从文件指定偏移附近读取 JSONL 行，采样大文件时避免整文件读入。
-function readJsonlChunkLines(file, size, offset) {
-    const half = Math.floor(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES / 2);
-    const start = Math.max(0, Math.min(size, offset - half));
-    const length = Math.max(0, Math.min(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES, size - start));
-    if (!length)
-        return [];
-    try {
-        const fd = fs.openSync(file, 'r');
-        try {
-            const buffer = Buffer.alloc(length);
-            fs.readSync(fd, buffer, 0, length, start);
-            const lines = buffer.toString('utf8').split(/\r?\n/).filter(Boolean);
-            const leftSafe = start === 0 ? 0 : 1;
-            const rightSafe = start + length >= size ? lines.length : Math.max(leftSafe, lines.length - 1);
-            return lines.slice(leftSafe, rightSafe);
-        }
-        finally {
-            fs.closeSync(fd);
-        }
-    }
-    catch {
-        /* non-critical: Dashboard history sampling skips unreadable file chunks. */
-        return [];
-    }
-}
 // 读取 metrics 行；小文件全读，大文件按偏移均匀取样。
-function readSampledJsonlLines(file, rangeMs, isEndFile) {
+function readSampledJsonlLines(file, rangeMs, isEndFile, reader) {
     let stat;
     try {
         stat = fs.statSync(file);
@@ -181,14 +130,18 @@ function readSampledJsonlLines(file, rangeMs, isEndFile) {
             return [];
         }
     }
-    if (isEndFile && rangeMs <= 60 * 60 * 1000)
-        return readJsonlTailLines(file, MEMORY_HISTORY_MAX_FULL_FILE_BYTES * 2);
+    if (isEndFile && rangeMs <= 60 * 60 * 1000) {
+        const limit = MEMORY_HISTORY_MAX_FULL_FILE_BYTES * 2;
+        return reader.readJsonlWindow(file, stat.size, Math.max(0, stat.size - limit), limit);
+    }
     const maxChunks = Math.max(4, Math.min(96, Math.ceil(MEMORY_HISTORY_MAX_SAMPLED_LINES_PER_FILE / 80)));
     const seen = new Set();
     const lines = [];
     for (let i = 0; i < maxChunks; i += 1) {
-        const offset = maxChunks === 1 ? stat.size - 1 : Math.floor((stat.size - 1) * (i / (maxChunks - 1)));
-        for (const line of readJsonlChunkLines(file, stat.size, offset)) {
+        // maxChunks 至少为 4，首末两个采样中心覆盖文件头和文件尾。
+        const offset = Math.floor((stat.size - 1) * (i / (maxChunks - 1)));
+        const start = Math.max(0, offset - Math.floor(MEMORY_HISTORY_SAMPLE_CHUNK_BYTES / 2));
+        for (const line of reader.readJsonlWindow(file, stat.size, start, MEMORY_HISTORY_SAMPLE_CHUNK_BYTES)) {
             if (seen.has(line))
                 continue;
             seen.add(line);
@@ -216,7 +169,7 @@ function collectMemoryHistory(mods, range) {
     let parsedLineCount = 0;
     for (const file of files) {
         const isEndFile = path.basename(file).includes(endStamp);
-        const lines = readSampledJsonlLines(file, rangeMs, isEndFile);
+        const lines = readSampledJsonlLines(file, rangeMs, isEndFile, mods.files);
         for (const line of lines) {
             let item;
             try {

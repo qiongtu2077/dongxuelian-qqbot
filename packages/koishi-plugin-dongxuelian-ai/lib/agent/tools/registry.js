@@ -5,6 +5,7 @@
  * 边界: 不调 AI API、不读配置、不存用户状态。
  * 状态: toolRegistry (module-level const)。
  */
+const values_1 = require("../../core/values");
 const getTimeTool = require('./get-time');
 const calculatorTool = require('./calculator');
 const webSearchTool = require('./web-search');
@@ -63,9 +64,6 @@ function getToolDefinitions(channel = 'qq') {
         .map(t => ({ type: 'function', function: t.definition }));
 }
 /** 安全执行工具：超时 + 错误包裹 */
-function getRegistryErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error || '');
-}
 async function executeTool(toolName, params = {}, context = {}) {
     const tool = toolRegistry[toolName];
     if (!tool)
@@ -90,7 +88,7 @@ async function executeTool(toolName, params = {}, context = {}) {
         return { ok: true, text };
     }
     catch (err) {
-        const errorMessage = getRegistryErrorMessage(err);
+        const errorMessage = (0, values_1.stringifyError)(err || '');
         const message = `工具 '${toolName}' 执行失败: ${errorMessage}`;
         return { ok: false, text: message, error: errorMessage };
     }

@@ -4,6 +4,7 @@
  * 边界: 不调用 AI API、不执行工具、不写入人格配置。
  * 状态: 无。
  */
+import { parseBoundedInteger } from '../core/values'
 const fs = require('fs')
 const path = require('path')
 const {
@@ -19,7 +20,7 @@ const {
 const { compilePersonaRuntimePlan, resolvePersonaRuntimePlan } = require('../persona/persona-runtime-plan') as typeof import('../persona/persona-runtime-plan')
 const { getAgentConfig } = require('./config') as typeof import('./config')
 
-const MAX_AGENT_PERSONA_FILE_BYTES = parseAgentPersonaPositiveInt(process.env.DONGXUELIAN_AGENT_PERSONA_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
+const MAX_AGENT_PERSONA_FILE_BYTES = parseBoundedInteger(process.env.DONGXUELIAN_AGENT_PERSONA_FILE_MAX_BYTES, 256 * 1024, 8 * 1024, 2 * 1024 * 1024)
 
 interface AgentConfigLike {
   persona?: {
@@ -61,12 +62,6 @@ interface AgentPersonaConsoleEntry {
   description: string
   file: string
   lore: string
-}
-
-function parseAgentPersonaPositiveInt(value: unknown, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
 }
 
 const AGENT_DIRECT_MODE_PROMPT = [

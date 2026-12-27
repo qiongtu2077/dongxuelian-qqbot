@@ -1,10 +1,5 @@
-interface ToolCallLike {
-    id?: string;
-    function?: {
-        name?: string;
-        arguments?: string;
-    };
-}
+type ExecutedTools = Awaited<ReturnType<typeof import('./chat-tools').handleChatToolCalls>>;
+type ToolCallLike = ExecutedTools['heavyTools'][number];
 interface ToolResultLike {
     tool_call_id?: string;
     role?: string;
@@ -55,7 +50,7 @@ interface ChatToolFlowInput {
     currentUserId?: string;
     channelKey?: string;
     activeFileContext?: Record<string, unknown>;
-    fileFollowupState?: Record<string, unknown>;
+    fileFollowupState?: Awaited<ReturnType<typeof import('../media/file/file-followup-state').buildFileFollowupState>>;
     chatTools?: unknown;
     callModel?: (messages: ChatMessage[], randomTriggered?: boolean, extra?: Record<string, unknown>, tools?: unknown) => Promise<string | ToolCallReply>;
 }

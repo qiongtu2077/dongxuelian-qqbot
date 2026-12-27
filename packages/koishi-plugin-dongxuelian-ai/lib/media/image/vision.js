@@ -4,6 +4,7 @@
  * 职责: 标记 session 是否含待处理图片、提取图片 payload、追加视觉消息到 messages。
  * 边界: 只操作 session 标记和 messages 数组尾部，不调 AI API，不改 conversation 持久层。
  */
+const values_1 = require("../../core/values");
 const { isVisionModel, } = require('../../core/api');
 const { extractImageUrls } = require('../../core/utils');
 const { getChannelKey, getConversationKey } = require('../../conversation');
@@ -11,10 +12,6 @@ const { readImageSource } = require('./image-source');
 const { getCurrentImageSegments, hasAmbiguousImageMessage, normalizeSegmentData } = require('../../message/message-segment');
 const { collectImageManifest } = require('./image-manifest');
 const VISION_SESSION_KEYS = ['_visionUrls', '_visionFile', '_isVisionRequest', '_visionTargetMessageId', '_visionTargetChannelKey', '_explicitImagesPending', '_visionAmbiguous'];
-// 统一视觉读取失败的日志文本。
-function getVisionErrorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 // 标记单个图片目标；调用方必须先完成回复准入。
 function markSessionForVision(session, urls = [], file = null, targetMessageId = '') {
     const normalizedUrls = Array.isArray(urls) ? urls.map(String).filter(Boolean) : [];
@@ -120,7 +117,7 @@ async function appendVisionMessage(messages, session, config, ctx, options = {})
         return { ok: true, visionContext };
     }
     catch (error) {
-        ctx.logger('dongxuelian-ai').warn('Vision: ' + getVisionErrorMessage(error));
+        ctx.logger('dongxuelian-ai').warn('Vision: ' + (0, values_1.stringifyError)(error));
         return { ok: false, reply: identifyFailReply };
     }
     finally {

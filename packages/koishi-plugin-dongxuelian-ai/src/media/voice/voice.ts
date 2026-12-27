@@ -4,6 +4,7 @@
  * 边界: 不发送消息、不写对话历史、不改 conversation。
  * 状态: 无持久状态。
  */
+import { stringifyError } from '../../core/values'
 const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
@@ -78,10 +79,6 @@ interface SilkModule {
   decode(input: Buffer, sampleRate: number): { data: Buffer | Uint8Array }
 }
 
-function getVoiceErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
 function extractVoicePayload(session: VoiceSessionLike | null | undefined): VoicePayload | null {
   const segments = Array.isArray(session?.event?.message) ? session.event.message : []
   for (const seg of segments) {
@@ -118,7 +115,7 @@ async function downloadVoiceFile(url: string, destPath: string): Promise<string 
         parsed = validatePublicHttpUrl(url)
         await resolveAndValidateHostname(parsed)
       } catch (error) {
-        console.warn(`[voice-asr] download_url_rejected detail=${getVoiceErrorMessage(error)}`)
+        console.warn(`[voice-asr] download_url_rejected detail=${stringifyError(error)}`)
         return finish(null)
       }
       try {
@@ -140,7 +137,7 @@ async function downloadVoiceFile(url: string, destPath: string): Promise<string 
             const buf = Buffer.concat(chunks)
             if (!buf.length || buf.length > MAX_VOICE_BYTES) return finish(null)
             try { fs.mkdirSync(path.dirname(destPath), { recursive: true }); fs.writeFileSync(destPath, buf); finish(destPath) } catch (error) {
-              console.warn(`[voice-asr] temp_voice_write_failed detail=${getVoiceErrorMessage(error)}`)
+              console.warn(`[voice-asr] temp_voice_write_failed detail=${stringifyError(error)}`)
               finish(null)
             }
           })
@@ -149,7 +146,7 @@ async function downloadVoiceFile(url: string, destPath: string): Promise<string 
         req = currentReq
         currentReq.on('error', () => finish(null))
       } catch (error) {
-        console.warn(`[voice-asr] network_setup_failed detail=${getVoiceErrorMessage(error)}`)
+        console.warn(`[voice-asr] network_setup_failed detail=${stringifyError(error)}`)
         finish(null)
       }
     })()
@@ -172,7 +169,7 @@ function convertToWav(srcPath: string): Promise<string | null> {
           return resolve(outPath)
         }
       } catch (error) {
-        console.warn(`[voice-asr] conversion_fallback_failed ffmpeg=${getVoiceErrorMessage(err)} silk=${getVoiceErrorMessage(error)}`)
+        console.warn(`[voice-asr] conversion_fallback_failed ffmpeg=${stringifyError(err)} silk=${stringifyError(error)}`)
       }
       resolve(null)
     })
@@ -313,7 +310,7 @@ async function transcribeVoice(session: VoiceSessionLike | null | undefined, con
       const recordInfo = await callGetRecord(payload.file)
       if (recordInfo && recordInfo.file && fs.existsSync(recordInfo.file)) downloaded = String(recordInfo.file)
     } catch (error) {
-      console.warn(`[voice-asr] onebot_get_record_failed detail=${getVoiceErrorMessage(error)}`)
+      console.warn(`[voice-asr] onebot_get_record_failed detail=${stringifyError(error)}`)
     }
   }
   if (!downloaded) return null

@@ -398,7 +398,6 @@ async function sendReply(ctx: ReplyContext, session: ReplySessionLike, reply: st
   const quotePrefix = forcedQuoteId
     ? `<quote id="${forcedQuoteId}"/>`
     : (!quoteDisabled && msgId && (!isRandom || Math.random() < 0.05) ? `<quote id="${msgId}"/>` : '')
-  const userName = (session.author?.nick || session.author?.name || session.username || '').replace(/[\s\u200b-\u200f\ufeff]+/g, '').trim()
   let sentParts = 0
   for (let i = 0; i < parts.length; i++) {
     let part = parts[i].replace(/。$/, '').trim()

@@ -4,11 +4,6 @@ interface ProviderModel {
     vision?: boolean;
     capabilities?: string[];
 }
-interface ProviderDefinitionLike {
-    name: string;
-    baseURL: string;
-    models: ProviderModel[];
-}
 interface CustomProviderRecord {
     id: string;
     name: string;
@@ -16,9 +11,7 @@ interface CustomProviderRecord {
     keyFile?: string;
     models: ProviderModel[];
 }
-interface ResolvedProviderDefinition extends ProviderDefinitionLike {
-    id: string;
-    keyFile?: string;
+interface ResolvedProviderDefinition extends CustomProviderRecord {
     custom: boolean;
 }
 type ProviderRegistryMap = Record<string, ResolvedProviderDefinition>;

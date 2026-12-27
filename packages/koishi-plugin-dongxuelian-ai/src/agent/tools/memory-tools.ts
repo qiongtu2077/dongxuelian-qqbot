@@ -19,10 +19,6 @@ interface MemoryToolParams {
   memoryId?: unknown
 }
 
-interface MemoryItem {
-  id?: string
-}
-
 interface AgentMemoryConfig {
   memory?: {
     enabled?: boolean

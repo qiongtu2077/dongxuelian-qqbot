@@ -3,6 +3,7 @@
  * 职责: requestChatCompletions + fallback 链 + 图片/转发拉取。
  * 边界: 不存 conversation，不做业务判断。结果返回给调用方（chat.js）处理。
  */
+import { parseBoundedInteger } from './values'
 import type { ModelTraceFields } from './model-request-context'
 const { REQUEST_TIMEOUT, DATA_DIR, MAX_IMAGE_BYTES } = require('./constants') as typeof import('./constants')
 const { validateImageContent } = require('./image-content') as typeof import('./image-content')
@@ -35,7 +36,7 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(2000)
 const { createHash } = require('crypto') as typeof import('crypto')
 
 const MAX_REMOTE_IMAGE_BYTES = MAX_IMAGE_BYTES
-const REQUEST_TIMEOUT_CAP = parseApiPositiveInt(process.env.AI_REQUEST_TIMEOUT_CAP_MS, 300000, 5000, 600000)
+const REQUEST_TIMEOUT_CAP = parseBoundedInteger(process.env.AI_REQUEST_TIMEOUT_CAP_MS, 300000, 5000, 600000)
 
 // 辅助判断按节点预留输出额度；恢复与首轮共用本节点期限。
 const JUDGMENT_BUDGET = { initial: 256, recovery: 512, total: 1024, timeoutMs: 8000 } as const
@@ -189,12 +190,6 @@ interface SessionLike {
   event?: {
     message?: Array<{ type?: string; data?: { file?: string } }>
   }
-}
-
-function parseApiPositiveInt(value: string | number | undefined, fallback: number, min: number, max: number): number {
-  const parsed = parseInt(String(value), 10)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(min, Math.min(max, parsed))
 }
 
 const TOKEN_USAGE_FILE = path.join(DATA_DIR, 'token-usage.json')

@@ -156,7 +156,7 @@ function buildVideoTaskId() {
     return `${EXTERNAL_VIDEO_TASK_KIND}-${Date.now()}-${randomUUID()}`;
 }
 // 在启动 yt-dlp 前申请 S1 准入和 S0 独占锁。
-async function acquireVideoResourceGate(ctx, session, source, deps = {}, existingTaskId = '', trace) {
+async function acquireVideoResourceGate(ctx, session, deps = {}, existingTaskId = '', trace) {
     if (deps.resourceGate === false) {
         writeVideoTrace(ctx, trace, 'admission_decided', { decision: 'bypassed', reason: 'test_dependency_override' });
         writeVideoTrace(ctx, trace, 'gate_acquired', { stage: 'resource_gate_bypassed' });
@@ -1001,29 +1001,14 @@ function getShortestBiliUrl(info = {}) {
     }
     return getCanonicalBiliUrl(info);
 }
-function formatBytes(bytes) {
-    if (!bytes)
-        return 'unknown';
-    return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
-}
-function formatDuration(seconds) {
-    seconds = Math.floor((0, video_format_1.safeNumber)(seconds));
-    if (!seconds)
-        return 'unknown';
-    const minutes = Math.floor(seconds / 60);
-    const rest = seconds % 60;
-    return `${minutes}:${String(rest).padStart(2, '0')}`;
-}
-function formatVideoInfo(info, picked) {
+// 发送标题、封面和短链接，体积与时长仅供下载决策使用。
+function buildInfoMessage(info) {
     const shortestUrl = getShortestBiliUrl(info);
     return [
         info.title || 'Unknown title',
         segment.image(info.thumbnail),
         shortestUrl,
     ].filter(Boolean).join('\n');
-}
-function buildInfoMessage(info, picked) {
-    return formatVideoInfo(info, picked);
 }
 // 将消息接口异常严格区分为超时、明确拒绝和普通调用异常。
 async function safeSend(ctx, session, message, label = 'message') {
@@ -1127,10 +1112,10 @@ async function releaseAcquiredVideoGate(ctx, session, handle, reason, taskId, op
     }
 }
 // 给缓存命中请求单独申请资源锁并发送磁盘视频。
-async function sendCachedVideoWithGate(ctx, session, entry, url, source, deps, trace, existingTaskId = '') {
+async function sendCachedVideoWithGate(ctx, session, entry, url, deps, trace, existingTaskId = '') {
     const taskId = existingTaskId || buildVideoTaskId();
     const taskTrace = trace ? videoTraceModule.withVideoTraceTask(trace, taskId) : undefined;
-    const gateResult = await acquireVideoResourceGate(ctx, session, source, deps, taskId, taskTrace);
+    const gateResult = await acquireVideoResourceGate(ctx, session, deps, taskId, taskTrace);
     if (!gateResult.ok) {
         const userError = gateResult.userError || buildVideoUserError({ id: 'video-003' });
         return gateResult.busy ? { kind: 'busy', taskId, p1Url: url, keys: entry.aliases, userError } : { kind: 'failed', userError };
@@ -1159,10 +1144,10 @@ async function sendCachedVideoWithGate(ctx, session, entry, url, source, deps, t
         : { kind: 'sent', sendStatus: sendResult.status === 'done' ? 'confirmed' : 'uncertain' };
 }
 // 为首次请求执行探测、大小门禁、下载、首发和缓存登记。
-async function processInitialVideoRequest(ctx, session, url, source, keys, recentEntry, deps, existingTaskId = '', trace) {
+async function processInitialVideoRequest(ctx, session, url, keys, recentEntry, deps, existingTaskId = '', trace) {
     const taskId = existingTaskId || buildVideoTaskId();
     const taskTrace = trace ? videoTraceModule.withVideoTraceTask(trace, taskId) : undefined;
-    const gateResult = await acquireVideoResourceGate(ctx, session, source, deps, taskId, taskTrace);
+    const gateResult = await acquireVideoResourceGate(ctx, session, deps, taskId, taskTrace);
     if (!gateResult.ok) {
         const userError = gateResult.userError || buildVideoUserError({ id: 'video-003' });
         return gateResult.busy ? { kind: 'busy', taskId: gateResult.taskId || taskId, p1Url: url, keys, userError } : { kind: 'failed', userError };
@@ -1221,7 +1206,7 @@ async function processInitialVideoRequest(ctx, session, url, source, keys, recen
             .concat(buildBiliKeys(getCanonicalBiliUrl(info)))
             .concat(buildBiliKeys(getShortestBiliUrl(info))));
         mergeRecentParseKeys(recentEntry, canonicalKeys);
-        const infoMessage = buildInfoMessage(info, picked);
+        const infoMessage = buildInfoMessage(info);
         const bvId = getProbeBvId(url, info);
         gateHandle?.updateStep('video_preview');
         const previewOutcome = await safeSend(ctx, session, infoMessage, 'preview');
@@ -1385,8 +1370,8 @@ async function executeQueuedVideoTask(ctx, task, deps) {
     // 排队期间其他群可已完成下载；执行时重新校验缓存，过期才走下载路径。
     const cached = findVideoFileCache(ctx, keys);
     const result = cached
-        ? await sendCachedVideoWithGate(ctx, session, cached, p1Url, bvId, deps, trace, task.id)
-        : await processInitialVideoRequest(ctx, session, p1Url, bvId, keys, null, deps, task.id, trace);
+        ? await sendCachedVideoWithGate(ctx, session, cached, p1Url, deps, trace, task.id)
+        : await processInitialVideoRequest(ctx, session, p1Url, keys, null, deps, task.id, trace);
     if (result.kind === 'busy')
         return { status: 'retry', reason: 'resource_busy' };
     if (result.kind === 'failed')
@@ -1479,9 +1464,9 @@ async function enqueueBusyVideoRequest(ctx, session, result, deps, trace) {
     return false;
 }
 // 把共享首次处理结果投递给等待中的其他群请求。
-async function deliverSharedVideoResult(ctx, session, result, url, source, deps, trace) {
+async function deliverSharedVideoResult(ctx, session, result, url, deps, trace) {
     if (result.kind === 'cached')
-        return sendCachedVideoWithGate(ctx, session, result.entry, url, source, deps, trace);
+        return sendCachedVideoWithGate(ctx, session, result.entry, url, deps, trace);
     // 共享的忙状态只共享视频信息，各群必须持有独立任务编号和发送目标。
     if (result.kind === 'busy')
         return { ...result, taskId: buildVideoTaskId() };
@@ -1565,10 +1550,10 @@ async function downloadAndSend(ctx, session, url, source = url, deps = {}, optio
     const inflight = cached ? null : findInflightDownload(keys);
     // 缓存命中、共享下载和首次下载复用同一结果处理，避免忙状态绕过持久队列。
     const work = cached
-        ? sendCachedVideoWithGate(ctx, session, cached, resolvedInput.p1Url, source, deps, trace)
+        ? sendCachedVideoWithGate(ctx, session, cached, resolvedInput.p1Url, deps, trace)
         : inflight
-            ? inflight.then(result => deliverSharedVideoResult(ctx, session, result, resolvedInput.p1Url, source, deps, trace))
-            : processInitialVideoRequest(ctx, session, resolvedInput.p1Url, source, keys, recentEntry, deps, '', trace);
+            ? inflight.then(result => deliverSharedVideoResult(ctx, session, result, resolvedInput.p1Url, deps, trace))
+            : processInitialVideoRequest(ctx, session, resolvedInput.p1Url, keys, recentEntry, deps, '', trace);
     const registeredKeys = cached || inflight ? [] : registerInflightDownload(keys, work);
     try {
         const result = await work;

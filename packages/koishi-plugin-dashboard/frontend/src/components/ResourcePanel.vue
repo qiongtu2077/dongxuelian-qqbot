@@ -1198,25 +1198,6 @@ export default {
   cursor: not-allowed;
 }
 
-.resource-mode-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.pill-ok {
-  border-color: color-mix(in srgb, var(--success) 36%, var(--border));
-}
-
-.pill-warn {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
-}
-
-.pill-off {
-  border-color: color-mix(in srgb, var(--danger) 48%, var(--border));
-}
-
 .resource-kpi {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1296,10 +1277,6 @@ export default {
 .media-history-notice { margin-top: 12px; color: var(--text2); font-size: 12px; line-height: 1.55; }
 .media-history-notice a { color: var(--accent); font-weight: 700; }
 .media-history-details { margin-top: 12px; }
-
-.state-green { color: var(--success) !important }
-.state-yellow { color: var(--accent) !important }
-.state-red { color: var(--danger) !important }
 
 .memory-chart-head {
   display: flex;

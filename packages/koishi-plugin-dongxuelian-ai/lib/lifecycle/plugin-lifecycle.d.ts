@@ -43,11 +43,7 @@ interface LifecycleContext {
     }) => void): void;
     logger(name: string): LifecycleLoggerLike;
 }
-interface LifecycleAgentEngine {
-    run: typeof import('../agent/engine').run;
-}
 interface PluginLifecycleOptions {
-    agentEngine?: LifecycleAgentEngine | null;
     configureAgentQueue?: (queueConfig: unknown) => void;
     chat?: unknown;
     retellAgentResult?: unknown;

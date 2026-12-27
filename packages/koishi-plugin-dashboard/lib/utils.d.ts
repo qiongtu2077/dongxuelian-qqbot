@@ -31,7 +31,6 @@ declare function removePathWithRetry(targetPath: string, options?: RemovePathOpt
 declare function ensureCleanDirectory(dir: string): void;
 declare function ensureWritableDir(dir: string): void;
 declare function copyRecursiveSync(src: string, dst: string): void;
-declare function listFilesRecursive(root: string, predicate?: (filePath: string) => boolean): string[];
 declare function uniquePaths(paths: string[]): string[];
 declare function readFileContent(p: string, maxBytes?: number): string;
 declare const _default: {
@@ -55,7 +54,6 @@ declare const _default: {
     ensureCleanDirectory: typeof ensureCleanDirectory;
     ensureWritableDir: typeof ensureWritableDir;
     copyRecursiveSync: typeof copyRecursiveSync;
-    listFilesRecursive: typeof listFilesRecursive;
     uniquePaths: typeof uniquePaths;
     readFileContent: typeof readFileContent;
     collectBody: typeof collectBody;

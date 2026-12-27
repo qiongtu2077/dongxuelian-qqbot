@@ -1,5 +1,6 @@
 import type { AnalysisRuntime } from './complete-input';
 import type { EvidenceMessage } from './report-evidence';
+import { GROUNDED_OUTPUT_VERSION } from './report-exchange';
 import type { ReportBatchCatalog } from './report-batch-catalog';
 import type { ReportClassificationCache, CachedReportClassification } from './report-classification-cache';
 import type { ReportStageCache, ReportStageCacheHistory } from './report-stage-cache';
@@ -34,7 +35,7 @@ export interface GroundedReportOptions extends Omit<AnalysisRuntime, 'request'> 
     request(stage: GroundedStage, attempt: 1 | 2, system: string, input: string, maxTokens: number, extra: Record<string, unknown>): Promise<string>;
 }
 export interface GroundedReportResult {
-    analysisVersion: 'grounded-report-1';
+    analysisVersion: typeof GROUNDED_OUTPUT_VERSION;
     topics: Array<{
         id: number;
         title: string;

@@ -22,7 +22,7 @@ declare function hashFileContent(content: string | Buffer): string;
 /**
  * MODULE: computeDirectoryHash
  * 职责: 按与扫描器相同的文件枚举顺序拼接目录下各文件字节内容，计算完整 SHA-256（hex）。
- * 边界: 仅统计 listSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
+ * 边界: 仅统计 listScannedSkillFiles 命中的文件；不跟随目录软链本身（与子目录/文件布局与扫描阶段一致）。
  */
 declare function computeDirectoryHash(dirPath: string): string;
 /**

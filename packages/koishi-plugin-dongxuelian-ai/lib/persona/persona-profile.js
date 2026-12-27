@@ -5,6 +5,7 @@
  * Boundary: Does not extract new facts, does not write profile files, does not inject prompts.
  * State: None.
  */
+const values_1 = require("../core/values");
 const crypto = require('crypto');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -52,12 +53,6 @@ function normalizePersonaProfileText(value = '', maxLength = 500) {
 function normalizePersonaProfileEnum(value, allowed, fallback) {
     const text = String(value || '').trim();
     return allowed.includes(text) ? text : fallback;
-}
-function normalizePersonaProfileNumber(value, fallback, min, max) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed))
-        return fallback;
-    return Math.max(min, Math.min(max, parsed));
 }
 function normalizePersonaProfileTs(value, fallback = Date.now()) {
     const parsed = Number(value);
@@ -147,7 +142,6 @@ function getPersonaProfileShadowTraitsForAnalysis(analysis = {}) {
 function analyzePersonaProfileShadowText(text = '') {
     const value = normalizePersonaProfileText(text, 700);
     const length = Array.from(value).length;
-    const lowered = value.toLowerCase();
     const isMedia = /(?:<img\b|<video\b|<audio\b|\[图片\]|\[语音\]|\[文件\]|file=|summary=|download\?appid=)/i.test(value);
     const isMention = /(?:<at\b|@全体|@everyone|@)/i.test(value);
     const isCommandLike = /^(?:\/|!|！|#)|(?:东雪莲|莲莲|bot|Bot|BOT).{0,12}(?:说句话|人格|语音|搜索|fetch|查|读|总结)|(?:^|\s)(?:test|debug)\s*$/i.test(value);
@@ -299,12 +293,13 @@ function isPersonaProfileShadowStyleBlock(block = {}) {
         || String(block.block || '') === 'working'
         || String(block.category || '') === 'style';
 }
+// 列出候选画像未通过本轮筛选的原因。
 function getPersonaProfileShadowSelectionBlockers(block = {}, options = {}) {
     const now = normalizePersonaProfileTs(options.now, Date.now());
     const allowedStatuses = Array.isArray(options.allowedStatuses) && options.allowedStatuses.length
         ? new Set(options.allowedStatuses.map(String))
         : new Set(['active', 'candidate']);
-    const minEffectiveConfidence = normalizePersonaProfileNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1);
+    const minEffectiveConfidence = (0, values_1.clampNumber)(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1);
     const includeSensitive = !!options.includeSensitive;
     const blockers = [];
     if (!allowedStatuses.has(String(block.status || 'candidate')))
@@ -416,6 +411,7 @@ function buildPersonaProfileEvidence(input = {}) {
         channelHash: normalizePersonaProfileHash(input.channelHash, 10) || hashPersonaProfileValue(input.channelKey || '', 10),
     };
 }
+// 规范画像内容、出处和置信度等字段。
 function buildPersonaProfileBlock(input = {}) {
     const now = normalizePersonaProfileTs(input.now, Date.now());
     const text = normalizePersonaProfileText(input.text || '', input.maxTextLength || 500);
@@ -445,24 +441,19 @@ function buildPersonaProfileBlock(input = {}) {
         category,
         text,
         sensitivity,
-        confidence: Number(normalizePersonaProfileNumber(input.confidence, status === 'active' ? 0.7 : 0.2, 0, 1).toFixed(3)),
+        confidence: Number((0, values_1.clampNumber)(input.confidence, status === 'active' ? 0.7 : 0.2, 0, 1).toFixed(3)),
         evidence,
         source,
         status,
         createdAt,
         updatedAt,
         lastAccessedAt: normalizePersonaProfileTs(input.lastAccessedAt, updatedAt),
-        reinforceCount: Math.max(0, Math.floor(normalizePersonaProfileNumber(input.reinforceCount, evidence.length, 0, 1000000))),
+        reinforceCount: Math.max(0, Math.floor((0, values_1.clampNumber)(input.reinforceCount, evidence.length, 0, 1000000))),
     };
     const expiresAt = Number(input.expiresAt || 0);
     if (Number.isFinite(expiresAt) && expiresAt > 0)
         result.expiresAt = expiresAt;
     return result;
-}
-function personaProfileEvidenceList(input = [], now = Date.now()) {
-    return Array.isArray(input)
-        ? input.map(item => buildPersonaProfileEvidence({ ...item, now })).filter(item => item.quoteHash || item.shortQuote)
-        : [];
 }
 function personaProfileQuoteHashSet(block = {}) {
     const out = new Set();
@@ -503,6 +494,7 @@ function mergePersonaProfileEvidence(existingEvidence = [], incomingEvidence = [
     }
     return merged.slice(-limit);
 }
+// 合并已有画像与新证据，更新置信度和记录时间。
 function reinforcePersonaProfileBlock(existing = {}, incoming = {}, options = {}) {
     const now = normalizePersonaProfileTs(options.now, Date.now());
     const existingBlock = buildPersonaProfileBlock({ ...existing, now }) || null;
@@ -516,8 +508,8 @@ function reinforcePersonaProfileBlock(existing = {}, incoming = {}, options = {}
     const reason = findPersonaProfileReinforceReason(existingBlock, incomingBlock);
     if (!reason)
         return { matched: false, reason: 'no_match', block: existingBlock };
-    const increment = normalizePersonaProfileNumber(options.increment, PROFILE_REINFORCE_DEFAULT_INCREMENT, 0, 1);
-    const nextConfidence = normalizePersonaProfileNumber(existingBlock.confidence, 0, 0, 1) + increment;
+    const increment = (0, values_1.clampNumber)(options.increment, PROFILE_REINFORCE_DEFAULT_INCREMENT, 0, 1);
+    const nextConfidence = (0, values_1.clampNumber)(existingBlock.confidence, 0, 0, 1) + increment;
     const next = {
         ...existingBlock,
         confidence: Number(Math.max(0, Math.min(1, nextConfidence)).toFixed(3)),
@@ -581,6 +573,7 @@ function formatPersonaProfileReinforcementShadowDiagnostic(shadow = {}) {
         'prompt=unchanged',
     ].join(' ');
 }
+// 结合画像状态和时间衰减计算当前有效置信度。
 function computePersonaProfileEffectiveConfidence(block = {}, options = {}) {
     if (!block || typeof block !== 'object')
         return 0;
@@ -591,23 +584,24 @@ function computePersonaProfileEffectiveConfidence(block = {}, options = {}) {
     const expiresAt = Number(block.expiresAt || 0);
     if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= now)
         return 0;
-    const confidence = normalizePersonaProfileNumber(block.confidence, status === 'active' ? 0.7 : 0.2, 0, 1);
+    const confidence = (0, values_1.clampNumber)(block.confidence, status === 'active' ? 0.7 : 0.2, 0, 1);
     const lastAccessedAt = normalizePersonaProfileTs(block.lastAccessedAt || block.updatedAt || block.createdAt, now);
     const ageDays = Math.max(0, (now - lastAccessedAt) / (24 * 60 * 60 * 1000));
-    const decayPerDay = normalizePersonaProfileNumber(options.decayPerDay, PROFILE_EFFECTIVE_DECAY_PER_DAY, 0, 1);
+    const decayPerDay = (0, values_1.clampNumber)(options.decayPerDay, PROFILE_EFFECTIVE_DECAY_PER_DAY, 0, 1);
     let effective = confidence * Math.pow(decayPerDay, ageDays);
     const adminSources = Array.isArray(options.adminSources) ? options.adminSources.map(String) : ['admin_edit'];
     if (status === 'active' && adminSources.includes(String(block.source || ''))) {
-        const adminMin = normalizePersonaProfileNumber(options.adminMinConfidence, PROFILE_EFFECTIVE_ADMIN_MIN_CONFIDENCE, 0, 1);
+        const adminMin = (0, values_1.clampNumber)(options.adminMinConfidence, PROFILE_EFFECTIVE_ADMIN_MIN_CONFIDENCE, 0, 1);
         effective = Math.max(effective, adminMin);
     }
     return Number(Math.max(0, Math.min(1, effective)).toFixed(3));
 }
+// 在候选数量限制内按有效置信度选择画像。
 function selectPersonaProfileBlocksByEffectiveConfidence(blocks = [], options = {}) {
     const now = normalizePersonaProfileTs(options.now, Date.now());
     const rawLimit = Number(options.limit);
     const limit = Math.max(0, Math.min(50, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : PROFILE_EFFECTIVE_DEFAULT_LIMIT));
-    const minEffectiveConfidence = normalizePersonaProfileNumber(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1);
+    const minEffectiveConfidence = (0, values_1.clampNumber)(options.minEffectiveConfidence, PROFILE_EFFECTIVE_MIN_CONFIDENCE, 0, 1);
     const allowedStatuses = Array.isArray(options.allowedStatuses) && options.allowedStatuses.length
         ? new Set(options.allowedStatuses.map(String))
         : new Set(['active']);
@@ -702,6 +696,7 @@ function formatPersonaProfileSelectionDiagnostic(diagnostic = {}) {
         `reasons=${Array.isArray(diagnostic.reasons) && diagnostic.reasons.length ? diagnostic.reasons.join(',') : 'none'}`,
     ].join(' ');
 }
+// 比较证据合并前后的画像状态，生成诊断摘要。
 function buildPersonaProfileReinforceDiagnostic(input = {}) {
     const before = (input.before || {});
     const after = (input.after || input.block || {});
@@ -711,8 +706,8 @@ function buildPersonaProfileReinforceDiagnostic(input = {}) {
         matched: !!input.matched,
         reason: normalizePersonaProfileText(input.reason || 'unknown', 40) || 'unknown',
         factHash: hashPersonaProfileValue(after.id || before.id || '', 10),
-        oldConfidence: Number(normalizePersonaProfileNumber(before.confidence, 0, 0, 1).toFixed(3)),
-        newConfidence: Number(normalizePersonaProfileNumber(after.confidence, 0, 0, 1).toFixed(3)),
+        oldConfidence: Number((0, values_1.clampNumber)(before.confidence, 0, 0, 1).toFixed(3)),
+        newConfidence: Number((0, values_1.clampNumber)(after.confidence, 0, 0, 1).toFixed(3)),
         effectiveConfidence,
         reinforceCount: Math.max(0, Math.floor(Number(after.reinforceCount) || 0)),
         quoteHash: hashPersonaProfileValue(input.quoteHash || '', 10),

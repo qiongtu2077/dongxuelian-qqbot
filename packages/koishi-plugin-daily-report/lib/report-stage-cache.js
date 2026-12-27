@@ -161,7 +161,7 @@ class ReportStageCache {
             || request.maxTokens !== (['grouping', 'selection'].includes(request.stage) ? 4096 : 2048))
             throw new Error('阶段缓存实际请求条件无效');
         (0, report_stage_bindings_1.verifyReportStageOrigin)(snapshot, request.bindings);
-        return (0, report_cache_provenance_1.reportCacheDigest)({ version: 'stage-request-1', analysisVersion: 'grounded-report-1', stage: request.stage, mode: request.mode,
+        return (0, report_cache_provenance_1.reportCacheDigest)({ version: 'stage-request-1', analysisVersion: report_exchange_1.GROUNDED_OUTPUT_VERSION, stage: request.stage, mode: request.mode,
             channelKey: this.taskIdentity.channelKey, periodStartMs: this.options.context.period.periodStartMs, periodEndMs: this.options.context.period.periodEndMs,
             system: request.system, input: request.input, bindings: request.bindings, policyIdentity: this.policies[request.stage].identity,
             parameters: { temperature: 0.2, thinking: false, maxTokens: request.maxTokens,

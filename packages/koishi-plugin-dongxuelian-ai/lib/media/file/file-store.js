@@ -206,19 +206,6 @@ async function markFileAnalyzed(channelKey, messageId, analysis) {
         return writeFileHistory(channelKey, data);
     });
 }
-async function markFileSkipped(channelKey, messageId, reason) {
-    if (!channelKey || !messageId)
-        return false;
-    return enqueueTask(channelKey, async () => {
-        const data = await readFileHistory(channelKey);
-        const id = String(messageId);
-        if (!data.files[id])
-            return false;
-        data.files[id].skipped = true;
-        data.files[id].skipReason = String(reason || 'unknown');
-        return writeFileHistory(channelKey, data);
-    });
-}
 async function setLocalPath(channelKey, messageId, localPath) {
     if (!channelKey || !messageId)
         return false;
@@ -275,66 +262,13 @@ function getRecentFilesCached(channelKey, limit = 5) {
         .sort((a, b) => (b.ts || 0) - (a.ts || 0))
         .slice(0, limit);
 }
-const MAX_CACHED_FILES_PER_CHANNEL = 10;
-function getSafeCacheDir(channelKey) {
-    return path.join(FILE_CACHE_DIR, getSafeKey(channelKey));
-}
-async function enforceFileCacheLimit(channelKey) {
-    try {
-        const dir = getSafeCacheDir(channelKey);
-        const names = await fs.readdir(dir);
-        if (names.length <= MAX_CACHED_FILES_PER_CHANNEL)
-            return;
-        const entries = [];
-        for (const name of names) {
-            try {
-                const stat = await fs.stat(path.join(dir, name));
-                entries.push({ name, mtimeMs: stat.mtimeMs });
-            }
-            catch { /* non-critical: skip one unreadable cached file while enforcing cache limit */
-            }
-        }
-        entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
-        const toDelete = entries.slice(0, entries.length - MAX_CACHED_FILES_PER_CHANNEL);
-        for (const entry of toDelete) {
-            try {
-                await fs.unlink(path.join(dir, entry.name));
-            }
-            catch { /* non-critical: best-effort cached file cleanup */
-            }
-        }
-    }
-    catch { /* non-critical: cache limit cleanup should not block file analysis */
-    }
-}
-async function cacheFileLocally(channelKey, messageId, buffer, ext) {
-    if (!channelKey || !messageId || !Buffer.isBuffer(buffer))
-        return null;
-    if (buffer.length > 1024 * 1024)
-        return null;
-    try {
-        const dir = getSafeCacheDir(channelKey);
-        await fs.mkdir(dir, { recursive: true });
-        const safeId = String(messageId).replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filePath = path.join(dir, `${safeId}.${ext || 'bin'}`);
-        await fs.writeFile(filePath, buffer);
-        await enforceFileCacheLimit(channelKey);
-        return filePath;
-    }
-    catch (error) {
-        console.warn(`[file-store] cache file locally failed: ${error instanceof Error ? error.message : String(error)}`);
-        return null;
-    }
-}
 module.exports = {
     storeFile,
     getFileEntry,
     markFileAnalyzed,
-    markFileSkipped,
     setLocalPath,
     getRecentFiles,
     getRecentFilesCached,
-    cacheFileLocally,
     FILE_HISTORY_DIR,
     FILE_CACHE_DIR,
 };

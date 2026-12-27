@@ -44,9 +44,6 @@ declare function installToPool(skillDir: string, { source, force }?: InstallPool
 declare function removeFromPool(name: string): Promise<PoolOperationResult>;
 declare function listPoolSkills(): Promise<SkillPoolEntry[]>;
 declare function getPoolSkillInfo(name: string): Promise<SkillPoolEntry | null>;
-declare function syncBuiltinSkills(): Promise<{
-    synced: number;
-}>;
 declare const _default: {
     POOL_MANIFEST_FILE: string;
     readPoolManifest: typeof readPoolManifest;
@@ -54,7 +51,6 @@ declare const _default: {
     removeFromPool: typeof removeFromPool;
     listPoolSkills: typeof listPoolSkills;
     getPoolSkillInfo: typeof getPoolSkillInfo;
-    syncBuiltinSkills: typeof syncBuiltinSkills;
     parseSkillMeta: typeof parseSkillMeta;
 };
 export = _default;

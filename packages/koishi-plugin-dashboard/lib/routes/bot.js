@@ -4,13 +4,12 @@ const { recordRuntime } = (0, management_runtime_1.loadManagementModule)('diagno
 const fs = require('fs');
 const path = require('path');
 const { exec, execSync } = require('child_process');
-const { json, collectBody, log, readFileSyncSafe, writeFileSyncSafe, sleepSync, shellQuote, getErrorMessage } = require('../utils');
+const { json, collectBody, log, readFileSyncSafe, writeFileSyncSafe, shellQuote, getErrorMessage } = require('../utils');
 const { requireAdmin } = require('../auth');
 const { KOISHI_DIR, KOISHI_PID_FILE, DATA_DIR } = require('../paths');
-const { checkPortState } = require('../tools');
+const { checkPortState, resolveKoishiListenPort } = require('../tools');
 const { resolveNapcatWebuiListenPort, resolveNapcatOnebotListenPort, getLinuxNapcatQQExecutable, getNapcatToken } = require('../napcat');
 const { readLoggingConfig, writeLoggingConfig, getFilteredLogEntries } = require('../logging');
-const { resolveKoishiListenPort } = require('../tools');
 const { waitKoishiPortFree } = require('../deploy-state');
 const { restartNapcatService } = require('../napcat-service');
 const { assertNapcatSelected } = require('../protocol-runtime');
@@ -99,6 +98,7 @@ function getLegacyNapcatStatus() {
 function normalizeQqNumber(value) {
     return String(value || '').replace(/[^0-9]/g, '');
 }
+// 从当前 Koishi 配置读取账号，未配置或不可读时返回空字符串。
 function readKoishiSelfId() {
     try {
         const yml = fs.readFileSync(path.join(KOISHI_DIR, 'koishi.yml'), 'utf8');
@@ -107,6 +107,24 @@ function readKoishiSelfId() {
     }
     catch {
         return '';
+    }
+}
+/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
+function connectionEvidence(now, qq = readKoishiSelfId()) {
+    const unknown = { masked: qq ? '••••' + qq.slice(-3) : '', adapter: 'unknown', account: 'unknown', uptimeMs: null };
+    try {
+        const row = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'bot-connection.json'), 'utf8'));
+        if (!Number.isSafeInteger(row.pid) || row.pid <= 0 || !Number.isSafeInteger(row.at) || row.at > now ||
+            now - row.at > 75000 || !Number.isSafeInteger(row.startedAt) || row.startedAt > row.at ||
+            !['connected', 'connecting', 'offline', 'unknown'].includes(row.adapter) ||
+            !['unknown', 'online', 'offline', 'mismatch'].includes(row.account))
+            return unknown;
+        process.kill(row.pid, 0);
+        return { masked: /^••••\d{1,3}$/.test(row.masked) ? row.masked : unknown.masked,
+            adapter: row.adapter, account: row.account, uptimeMs: now - row.startedAt };
+    }
+    catch {
+        return unknown;
     }
 }
 // Replaces a configuration file in its own directory while preserving its existing mode.
@@ -126,9 +144,10 @@ function resolveNapcatRestartQq() {
     return '';
 }
 // --- Route Handlers ---
-function handleGetBotStatus(req, res) {
-    const { connectionEvidence } = require('./mobile-control');
-    const evidence = connectionEvidence(Date.now());
+// 同一份账号快照用于在线状态和页面显示，避免重复读取配置。
+function handleGetBotStatus(_req, res) {
+    const qq = readKoishiSelfId();
+    const evidence = connectionEvidence(Date.now(), qq);
     try {
         let running = 0;
         if (process.platform === 'win32') {
@@ -138,7 +157,6 @@ function handleGetBotStatus(req, res) {
             const out = execSync("ps aux | grep 'koishi/lib/worker' | grep -v grep", { encoding: 'utf8', timeout: 3000 }).trim();
             running = out.split('\n').filter(Boolean).length;
         }
-        const qq = readKoishiSelfId();
         return json(res, { running: running > 0 || evidence.uptimeMs !== null, workers: running, qq, evidence });
     }
     catch {
@@ -378,7 +396,6 @@ module.exports = {
     stopKoishiProcesses,
     getLegacyNapcatStatus,
     readKoishiSelfId,
+    connectionEvidence,
     resolveNapcatRestartQq,
-    readLoggingConfig,
-    writeLoggingConfig,
 };

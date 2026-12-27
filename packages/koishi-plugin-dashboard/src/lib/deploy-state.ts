@@ -5,8 +5,8 @@ import type { ChildProcessWithoutNullStreams, SpawnOptionsWithoutStdio } from 'c
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const { spawn } = require('child_process') as typeof import('child_process')
-const { KOISHI_DIR, KOISHI_PID_FILE } = require('./paths') as { KOISHI_DIR: string; KOISHI_PID_FILE: string }
-const { readLastLogLines } = require('./logging') as { readLastLogLines(file: string, limit?: number): string[] }
+const { KOISHI_DIR, KOISHI_PID_FILE } = require('./paths') as typeof import('./paths')
+const { readLastLogLines } = require('./logging') as typeof import('./logging')
 
 type LocalTaskKey = 'npmInstall' | 'napcat' | 'koishi'
 type LocalTaskState = 'idle' | 'running' | 'success' | 'failed'

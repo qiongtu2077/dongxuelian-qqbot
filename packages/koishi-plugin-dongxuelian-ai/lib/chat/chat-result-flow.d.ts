@@ -62,26 +62,14 @@ interface RetellAgentResultOptions {
     emptyText?: string;
     forwardMaterialNote?: string;
 }
-interface AgentEngineLike {
-    run(options: Record<string, unknown>): Promise<AgentResultLike>;
-}
 interface HandleChatResultOptions extends RetellAgentResultOptions {
     isAdmin?: boolean;
-    resolveBot?: (() => unknown) | null;
     searchContext?: SearchContextLike | null;
-    agentEngine: AgentEngineLike;
-    enqueueAgentTask: (options: {
-        channelKey: string;
-        userId: string;
-        timeoutMs?: number;
-        fn: () => Promise<AgentResultLike>;
-    }) => Promise<AgentResultLike>;
-    configureAgentQueue: (options: Record<string, unknown>) => void;
 }
 declare function normalizeChatResultText(chatResult: unknown, fallback?: string): string;
 declare function retellToolBlockedReply(chatResult: unknown, { ctx, session, userText, randomTriggered, chat, reason, forwardMaterialNote, }: RetellToolBlockedOptions): Promise<string>;
 declare function retellAgentResult(agentResult: AgentResultLike, { ctx, session, channelKey, currentUserId, userName, userText, randomTriggered, chat, emptyText, forwardMaterialNote, }: RetellAgentResultOptions): Promise<string>;
-declare function handleChatResult(chatResult: unknown, { ctx, session, channelKey, currentUserId, userName, userText, randomTriggered, isAdmin, resolveBot, searchContext, chat, agentEngine, enqueueAgentTask, configureAgentQueue, }: HandleChatResultOptions): Promise<string>;
+declare function handleChatResult(chatResult: unknown, { ctx, session, channelKey, currentUserId, userName, userText, randomTriggered, isAdmin, searchContext, chat, }: HandleChatResultOptions): Promise<string>;
 declare const _default: {
     normalizeChatResultText: typeof normalizeChatResultText;
     retellToolBlockedReply: typeof retellToolBlockedReply;

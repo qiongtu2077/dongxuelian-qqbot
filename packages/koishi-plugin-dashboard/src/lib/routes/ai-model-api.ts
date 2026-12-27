@@ -10,14 +10,10 @@ import type { IncomingMessage, ServerResponse } from 'http'
 const fs = require('fs') as typeof import('fs')
 const path = require('path') as typeof import('path')
 const crypto = require('crypto') as typeof import('crypto')
-const { json, collectBody, getErrorMessage } = require('../utils') as {
-  json(res: ServerResponse, data: unknown, status?: number): void
-  collectBody(req: IncomingMessage, res: ServerResponse, callback: (body: string) => void | Promise<void>): void
-  getErrorMessage(error: unknown): string
-}
-const { requireAdmin } = require('../auth') as { requireAdmin(req: IncomingMessage, res: ServerResponse): boolean }
+const { json, collectBody, getErrorMessage } = require('../utils') as typeof import('../utils')
+const { requireAdmin } = require('../auth') as typeof import('../auth')
 const { executeConfigTransaction, ConfigTransactionError } = require('../config-transaction') as typeof import('../config-transaction')
-const { DATA_DIR, CUSTOM_PROVIDERS_FILE } = require('../paths') as { DATA_DIR: string; CUSTOM_PROVIDERS_FILE: string }
+const { DATA_DIR, CUSTOM_PROVIDERS_FILE } = require('../paths') as typeof import('../paths')
 const { aggregateCapabilityUsage } = require('../capability-usage') as typeof import('../capability-usage')
 import type { UsageDateQuery } from '../capability-usage'
 const { loadManagementModule } = require('koishi-plugin-dongxuelian-ai/lib/public/management-runtime') as typeof import('koishi-plugin-dongxuelian-ai/lib/public/management-runtime')
