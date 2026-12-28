@@ -198,6 +198,41 @@ async function checkWidths(page) {
   }
 }
 
+/** 走真实粘贴处理和触屏发送路径，请求只交给本机的模拟接口。 */
+async function checkShortChat(page) {
+  const send = '.composer-actions button'
+  for (const [width,height,count] of [[320,568,1],[360,640,4]]) {
+    await page.setViewport({width,height,isMobile:true,hasTouch:true})
+    await page.goto(origin + '/agent/')
+    const field = await page.waitForSelector('[data-theme=lianlian] .composer textarea')
+    await field.evaluate(async (input,n) => {
+      const data = new DataTransfer()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 12
+      const png = await new Promise(resolve => canvas.toBlob(resolve,'image/png'))
+      for (let i=0; i<n; i++) data.items.add(new File([png], i+'.png', {type:png.type}))
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    },count)
+    await page.waitForFunction(n => document.querySelectorAll('.composer-image img').length === n,{},count)
+    await page.waitForSelector(send + ':enabled')
+    await page.evaluate(() => window.scrollTo(0,document.documentElement.scrollHeight))
+    await measure(page,'chat-'+width+'-'+count,true)
+    const reachable = await page.$eval(send, button => {
+      const box = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.left + box.width/2,box.top + box.height/2)
+      return box.top >= 0 && box.bottom <= innerHeight && box.height >= 44 && button.contains(hit)
+    })
+    assert.ok(reachable, width+'×'+height+' 粘贴 '+count+' 张图后应能点到发送按钮')
+    assert.ok(await page.$eval('.messages', el => el.clientHeight > 0), '消息区不能被挤掉')
+    const [request] = await Promise.all([
+      page.waitForRequest(req => req.method()==='POST' && req.url().endsWith('/agent/chat')),
+      page.tap(send)
+    ])
+    assert.equal(JSON.parse(request.postData()).images.length,count)
+  }
+  await page.setViewport({width:1440,height:900,isMobile:false,hasTouch:false})
+}
+
 /** 在截图对应的中宽窗口和宽屏核对部署标题、面板及菜单收放的位置。 */
 async function checkDeployAlignment(page) {
   await page.evaluate(() => localStorage.setItem('dashboard_theme', 'dark-gold'))
@@ -274,10 +309,11 @@ async function main() {
     await checkWidths(page)
     await selectLianlian(page)
     await checkWidths(page)
+    await checkShortChat(page)
     await checkSession(page,state)
     assert.deepEqual(errors,[])
     fs.writeFileSync(path.join(output,'contrast.json'),JSON.stringify(report,null,2))
-    console.log('Dashboard and Agent appearance passed: 10 themes, 52 screenshots, six responsive widths and two desktop menu alignment checks')
+    console.log('Dashboard and Agent appearance passed: 10 themes, 54 screenshots, six responsive widths, two short touch screens and two desktop menu alignment checks')
   } finally { await browser.close() }
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

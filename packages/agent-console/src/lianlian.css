@@ -63,7 +63,12 @@
 [data-theme=lianlian] :is(button.secondary,.top-actions a):hover { color:var(--accent); border-color:var(--accent); }
 [data-theme=lianlian] :is(.panel,.chat-layout) { box-shadow:var(--frame-shadow); border:1px solid white; border-radius:18px; }
 [data-theme=lianlian] :is(.panel,.chat-layout) h2 { font-size:18px; }
-[data-theme=lianlian] .chat-layout { height:calc(100dvh - 150px - 2 * var(--frame-gap)); }
+/* 输入区由附件撑高，聊天记录只占剩余空间。短屏允许整页向下滚动。 */
+[data-theme=lianlian] .workspace:has(> .chat-layout) { display:flex; flex-direction:column; }
+[data-theme=lianlian] .chat-layout {
+  flex:1 0 auto; height:auto; grid-template-rows:auto minmax(152px,1fr) auto;
+}
+[data-theme=lianlian] .messages { contain:size; }
 [data-theme=lianlian] .chat-meta { font-size:12px; }
 [data-theme=lianlian] .chat-meta span { padding:5px 9px; background:var(--bg); border-radius:8px; }
 [data-theme=lianlian] .messages > .empty {
@@ -123,7 +128,11 @@
   [data-theme=lianlian] .topbar { min-height:110px; gap:8px; padding:12px; border-radius:16px; }
   [data-theme=lianlian] .agent-art { width:52%; background-position:50% 7%; }
   [data-theme=lianlian] .top-actions :is(a,button) { font-size:12px; padding:5px 9px; min-height:31px; }
-  [data-theme=lianlian] .chat-layout { height:calc(100dvh - 218px - env(safe-area-inset-bottom)); }
+  [data-theme=lianlian] .shell:has(.chat-layout) {
+    display:flex; flex-direction:column; gap:0;
+    padding-bottom:max(var(--frame-gap),env(safe-area-inset-bottom));
+  }
+  [data-theme=lianlian] .workspace:has(> .chat-layout) { flex:1 0 auto; }
   [data-theme=lianlian] .composer { padding:9px; }
   [data-theme=lianlian] .chat-meta { font-size:11px; }
   [data-theme=lianlian] .chat-meta span { padding:3px 6px; }
