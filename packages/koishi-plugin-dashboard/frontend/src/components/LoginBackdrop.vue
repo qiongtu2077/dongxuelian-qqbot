@@ -23,12 +23,16 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 const reduceMotion = ref(reduced.matches)
 let timer: ReturnType<typeof setTimeout> | undefined
 
+// --- 插画选择 ---
+
 /** 只加载当前视口选中的一份插画。 */
-function url(size: string) {
-  const file = current.value === 0 ? 'lian.webp' : `login-${current.value}-${size}.webp`
-  return `${import.meta.env.BASE_URL}backgrounds/${file}`
+function url(size: 'small' | 'large') {
+  const base = `${import.meta.env.BASE_URL}backgrounds/`
+  if (current.value === 0) return base + (size === 'small' ? 'lian-small.webp' : 'lian.webp')
+  return `${base}login-${current.value}-${size}.webp`
 }
 
+/** 手动选择插画时停止轮播，允许重试加载失败的图片。 */
 function select(index: number) {
   playing.value = false
   clearTimeout(timer)
@@ -36,12 +40,16 @@ function select(index: number) {
   current.value = index
 }
 
+// --- 轮播控制 ---
+
+/** 播放时立即切换到下一张，暂停时取消定时器。 */
 function togglePlayback() {
   playing.value = !playing.value
   if (playing.value) advance()
   else clearTimeout(timer)
 }
 
+/** 循环切换插画并安排下一次播放。 */
 function advance() {
   failed.value = false
   current.value = (current.value + 1) % count

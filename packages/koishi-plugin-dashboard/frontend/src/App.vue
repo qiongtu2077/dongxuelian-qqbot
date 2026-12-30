@@ -26,7 +26,7 @@
         </component>
       </KeepAlive>
     </main>
-    <ThemeSwitcher :visible="themePickerOpen" :current="theme" @select="setTheme" @close="themePickerOpen = false" />
+    <ThemeSwitcher :visible="themePickerOpen" :current="theme" @select="setTheme" @close="closeThemePicker" />
     <AdminModal v-if="!isElectronDeployer" :visible="adminModalOpen" :message="adminModalMsg" @verified="onVerified" @cancel="closeAdmin" />
   </div>
 </template>
@@ -93,6 +93,17 @@ const activeTabLabel = computed(() => tabs.value.find(item => item.id === active
 function setTheme(id: string) {
   theme.value = applyTheme(defaultTheme, id)
   localStorage.setItem(THEME_KEY, theme.value)
+}
+
+/** 切换主题隐藏了手机顶栏入口时，将键盘焦点交回菜单按钮。 */
+async function closeThemePicker() {
+  themePickerOpen.value = false
+  // 等原生对话框归还焦点，仅在原按钮已隐藏时接管。
+  await nextTick()
+  const trigger = document.querySelector('.mobile-theme')
+  if (trigger && !trigger.getClientRects().length) {
+    document.querySelector<HTMLButtonElement>('.sidebar-toggle')?.focus({ preventScroll: true })
+  }
 }
 
 /** 将旧栏目键映射到唯一新入口，首次恢复定位到原来的内容。 */

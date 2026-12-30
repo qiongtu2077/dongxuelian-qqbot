@@ -81,6 +81,31 @@ async function contrast(page, selector, property = 'color', threshold = 4.5) {
 
 // --- 主题、断点和身份切换 ---
 
+/** 首次访问用窄屏插画，切换主题隐藏顶栏入口后仍能用键盘展开菜单。 */
+async function checkMobileEntry(page, state) {
+  await page.setViewport({ width: 390, height: 820 })
+  await page.goto(origin + '/dashboard/', { waitUntil: 'load' })
+  await page.waitForFunction(() => document.querySelector('.login-art img')?.naturalWidth > 0)
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'lianlian')
+  assert.deepEqual(state.images.map(([name]) => name), ['lian-small.webp'], '手机登录只加载一张小图')
+  assert.ok(state.images[0][1] <= 100000, '手机登录首图不超过 100 KB')
+
+  state.trusted = true
+  await dashboard(page, 'features')
+  await page.focus('.mobile-theme')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('dialog[open] .theme-featured.active')
+  await page.focus('.theme-card[aria-label="昼白"]')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.theme-modal:not([open])')
+  assert.equal(await page.evaluate(() => localStorage.getItem('dashboard_theme')), 'light')
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.sidebar-toggle')), '切换主题后焦点应回到菜单按钮')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.dashboard-sidebar.mobile-open')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.dashboard-sidebar.collapsed')
+}
+
 /** 对同一组数据保存各主题的登录、模型、资源、弹窗及聊天截图。 */
 async function captureTheme(page, state, theme) {
   state.trusted = false
@@ -131,6 +156,15 @@ async function captureTheme(page, state, theme) {
   ratios.chat = await contrast(page,'.topbar h1','color',3)
   assert.deepEqual(state.images.map(([name]) => name), theme === 'lianlian' ? ['lian.webp'] : [])
   if (theme === 'lianlian') {
+    // 检查正式入口实际引用的图标，确保独立打包且可按小图解码。
+    const icon = await page.$eval('link[rel="icon"]', async link => {
+      const image = new Image()
+      image.src = link.href
+      await image.decode()
+      return [new URL(link.href).pathname, image.naturalWidth, image.naturalHeight]
+    })
+    assert.deepEqual(icon, ['/agent/lianlian.png', 64, 64])
+    assert.ok(fs.statSync(path.join(builds.agent, 'lianlian.png')).size <= 32768, 'Agent 图标不超过 32 KiB')
     await page.locator('button::-p-text(运行配置)').click()
     await page.waitForSelector('.setting-grid input[type="checkbox"]')
     await measure(page, 'lianlian-runtime')
@@ -297,12 +331,13 @@ async function main() {
   try {
     const page=await browser.newPage()
     page.setDefaultTimeout(10000)
-    await page.setViewport({width:1280,height:900})
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     const state={trusted:false,images:[]}
     await fixture(page,state)
     await page.goto(origin+'/fixture')
+    await checkMobileEntry(page,state)
+    await page.setViewport({width:1280,height:900})
     const report={}
     for (const theme of themes) report[theme]=await captureTheme(page,state,theme)
     await checkDeployAlignment(page)
