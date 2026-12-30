@@ -393,18 +393,19 @@ async function run(t) {
     const findQuoteCall = result => result.internalCalls.find(call => call.method === 'sendGroupMsg')
     // 从发送消息的段数组中找到原生引用。
     const quoteSegmentOf = call => (Array.isArray(call?.message) ? call.message.find(segment => segment.type === 'reply') : null)
-    // QQ 会覆盖真实账号的节点昵称，编号与时间必须出现在可见的消息首行。
+    // 仅从头像旁的节点昵称识别编号，正文自身可能也以数字开头。
     const mentionNodes = result => (result.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || [])
-      .filter(node => /^\d+\. /.test(node.data.content?.[0]?.data?.text))
+      .filter(node => /^\d+\. /.test(node.data.name))
 
     const rows = Array.from({ length: 31 }, (_, index) => mentionRow(index))
     data.writeJson('today-cache-10001.json', buildMentionCache(rows))
     const whoAtMe = await run(makeSession({ content: '谁@我' }))
-    const entries = mentionNodes(whoAtMe).map(node => node.data.content.map(segment => segment.data.text).join(''))
+    const entries = mentionNodes(whoAtMe).map(node => node.data)
     t.check('scenario who-at-me shows the latest 30 mentions across Shanghai midnight', entries.length === 30
-      && entries.every((text, index) => text.startsWith(`${index + 1}. User${31 - index} `) && text.endsWith(rows[30 - index].content))
-      && entries[0].startsWith(`1. User31 ${nextDate} 00:00:15\n`)
-      && entries[29].startsWith(`30. User2 ${previousDate} 23:59:46\n`),
+      && entries.every(({ name, uin, content }, index) => name.startsWith(`${index + 1}. User${31 - index} `)
+        && uin === rows[30 - index].userId && content.length === 1 && content[0].data.text === rows[30 - index].content)
+      && entries[0].name === `1. User31 ${nextDate} 00:00:15`
+      && entries[29].name === `30. User2 ${previousDate} 23:59:46`,
       JSON.stringify(entries))
     const locateLast = await run(makeSession({
       content: '定位消息 30',
@@ -437,12 +438,12 @@ async function run(t) {
     const richResult = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages } }))
     const [first, second] = mentionNodes(richResult)
     const segments = first?.data.content || []
-    const expectedHeader = `1. 至高无上🙂 ${previousDate} 23:59:46\n`
+    const expectedHeader = `1. 至高无上🙂 ${previousDate} 23:59:46`
     t.check('scenario who-at-me restores complete ordered OneBot content for old records', first?.data.uin === rich.userId
-      && segments.map(segment => segment.type).join(',') === 'text,at,text,image,face,text'
-      && segments[0].data.text === expectedHeader && String(segments[1].data.qq) === '100000000'
-      && segments[2].data.text === longBody && segments[3].data.file === imageUrl
-      && String(segments[4].data.id) === '14' && segments[5].data.text === '图片后面的文字',
+      && first.data.name === expectedHeader && segments.map(segment => segment.type).join(',') === 'at,text,image,face,text'
+      && String(segments[0].data.qq) === '100000000'
+      && segments[1].data.text === longBody && segments[2].data.file === imageUrl
+      && String(segments[3].data.id) === '14' && segments[4].data.text === '图片后面的文字',
       JSON.stringify(segments))
     t.check('scenario who-at-me rejects cross-group message lookup', second?.data.content.map(segment => segment.data.text).join('').includes(cached.content)
       && !JSON.stringify(richResult.internalCalls).includes('其他群消息'), JSON.stringify(second))
@@ -450,7 +451,7 @@ async function run(t) {
     // 转发不可用时保留相同的标题与完整正文。
     const whoAtMeFallback = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages, forwardShouldFail: true } }))
     const plainResult = whoAtMeFallback.sent.join('\n')
-    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(expectedHeader)
+    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(expectedHeader + '\n@100000000')
       && plainResult.includes(longBody) && plainResult.includes('图片后面的文字')
       && plainResult.includes(`2. User1 ${previousDate} 23:59:45\n`) && plainResult.includes(cached.content)
       && !plainResult.includes('其他群消息'), plainResult)

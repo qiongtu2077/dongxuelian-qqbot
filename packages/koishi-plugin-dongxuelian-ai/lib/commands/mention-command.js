@@ -70,10 +70,10 @@ async function handleMentionCommand(session, groupId, userId, messages) {
     const entries = rows.map((row, index) => {
         const body = bodies[index];
         const ts = body?.sentAt ?? row.ts;
-        const name = body?.nickname || row.user || '群友';
-        const header = `${index + 1}. ${name} ${todayCst(new Date(ts))} ${formatShanghaiTime24h(ts)}\n`;
-        // QQ 会用真实账号昵称覆盖节点 name，首行放在气泡内才能同时保留头像、编号和时间。
-        const content = [{ type: 'text', data: { text: header } }];
+        const nickname = body?.nickname || row.user || '群友';
+        // 真实 uin 用于显示群友头像。标题只写入原生昵称栏，即使客户端覆盖昵称也不在正文重复。
+        const name = `${index + 1}. ${nickname} ${todayCst(new Date(ts))} ${formatShanghaiTime24h(ts)}`;
+        const content = [];
         if (body) {
             for (const segment of body.segments) {
                 content.push(segment.type === 'image' && !segment.data.file ? { type: 'text', data: { text: '[图片]' } } : segment);
@@ -106,6 +106,7 @@ async function handleMentionCommand(session, groupId, userId, messages) {
             return handled();
     }
     catch { /* 两个转发通道均不可用。 */ }
-    const lines = entries.map(entry => (0, mention_content_1.mentionPlainText)(entry.data.content));
+    // 纯文本没有独立的昵称栏，需把标题补在正文上方。
+    const lines = entries.map(({ data }) => `${data.name}\n${(0, mention_content_1.mentionPlainText)(data.content)}`);
     return handled(koishi_1.h.text([summary, ...lines, footer].join('\n\n')));
 }
