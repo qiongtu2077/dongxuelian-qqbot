@@ -71,6 +71,7 @@ const analyzeHistoricalImage = require('./agent/tools/analyze-image') as typeof 
 const { handleCommand } = require('./handler') as typeof import('./handler') // 指令路由（/help /reset 等）
 const { flushTokenUsage } = require('./core/api') as typeof import('./core/api')
 const { analyzeIncomingMessage, normalizeText } = require('./message/message-reader') as typeof import('./message/message-reader')
+const { captureMentionContent } = require('./message/mention-content') as typeof import('./message/mention-content')
 const { resolveForwardSummary } = require('./message/forward') as typeof import('./message/forward')
 const { prepareVisionRequest, prepareExplicitVisionRequest, isVisionSession, getVisionPayload, markSessionForVision } = require('./media/image/vision') as typeof import('./media/image/vision') // 图片消息构建 + 视觉会话判断
 const {
@@ -534,7 +535,9 @@ function apply(ctx: IndexContext): void {
       }
     }
 
-    if (!plain && !directAt && !session.isDirect && !analyzed.hasVisual && !analyzed.hasAudio && !analyzed.hasFile) {
+    // 纯 @ 消息去掉提及后没有正文，也要进入群消息收录流程。
+    const mentionUserIds = extractAtIds(content).filter(userId => userId !== selfId)
+    if (!plain && !directAt && !mentionUserIds.length && !session.isDirect && !analyzed.hasVisual && !analyzed.hasAudio && !analyzed.hasFile) {
       traceEvent('rule.skip',{reason:'no_content'})
       return next()
     }
@@ -747,9 +750,6 @@ function apply(ctx: IndexContext): void {
 
     const botMentionCount = getBotMentionCount(session)
     const otherMentions = hasOtherMentions(session)
-    const mentionUserIds = extractAtIds(session.content || '')
-      .map(userId => String(userId))
-      .filter(userId => userId && userId !== String(session.selfId || session.bot?.selfId || ''))
     const personaResolution = resolvePersona(channelKey, currentUserId)
     const currentPersonaName = personaResolution.name
     const currentPersonaNameText = currentPersonaName || ''
@@ -981,7 +981,7 @@ function apply(ctx: IndexContext): void {
       isDirect: isPrivate,
     })
 
-    if (inGuild && sharedRecordText) {
+    if (inGuild && (sharedRecordText || mentionUserIds.length)) {
       const rawEvent = readOneBotRawEvent(session)
       saveSharedChannelTurn(session, userName, sharedRecordText, 'user', {
         messageId: session.messageId,
@@ -991,6 +991,7 @@ function apply(ctx: IndexContext): void {
         groupId: rawEvent.group_id as string | number | undefined,
         botId: session.selfId,
         mentionUserIds,
+        mention: mentionUserIds.length ? captureMentionContent(rawEvent, content, session.author?.nick || session.author?.name || session.username) : undefined,
         hasMessageRecordCue: analyzed.hasMessageRecordCue,
         hasAudio: analyzed.hasAudio,
       })

@@ -5,20 +5,18 @@
  */
 const values_1 = require("./core/values");
 const path = require('path');
-const { observeSend } = require('./diagnostics/message-trace/send');
 const { DATA_DIR, SEARCH_ENABLED_FILE, TEST_MODE_FILE, THINKING_MODE_FILE, HOSTILE_MODE_FILE, SUMMARY_WHITELIST_FILE, } = require('./core/constants');
 const { loadPersonaGroups, getGroupPersona, setGroupPersona, resetGroupPersona, getUserPersona, setUserPersona, resetUserPersona, resolvePersona, getAvailablePersonals, } = require('./persona/persona');
-const { clearConversationHistory, clearUserMemory, clearGroupMemory, clearUserConversationHistory, getMemorySummary, getConversationHistory } = require('./conversation');
-const { sendForwardMsg } = require('./core/api');
+const { clearConversationHistory, clearUserMemory, clearGroupMemory, clearUserConversationHistory, getMemorySummary, getConversationHistory, loadTodayCacheFromDisk } = require('./conversation');
 const { runHealthCheck, formatHealthReport } = require('./diagnostics/health-check');
-const { hasAdminPermission, readJsonFile, writeJsonFile, writeTextFile, safeUnlink, safeChannelKey, formatPercent, getSearchCapability, formatSearchStatus, extractAtIds, sanitizeUserName, sanitizeReply, stripMarkdownForQQ, trimReply, } = require('./core/utils');
+const { hasAdminPermission, readJsonFile, writeJsonFile, writeTextFile, safeUnlink, safeChannelKey, formatPercent, getSearchCapability, formatSearchStatus, sanitizeUserName, sanitizeReply, stripMarkdownForQQ, trimReply, } = require('./core/utils');
 const { isUnsafeThinkingReply, hasInternalContextLeak } = require('./reply/reply-guard');
 const { logDebug } = require('./core/logging-config');
 const { handled, notHandled, } = require('./commands/command-result');
 const { handleVoiceCommand } = require('./commands/voice-command');
 const { handleLocateCommand } = require('./commands/locate-command');
 const { handleEssenceCommand } = require('./commands/essence-command');
-const { saveLocateSnapshot } = require('./lifecycle/locate-snapshot');
+const { handleMentionCommand } = require('./commands/mention-command');
 const { handleMemoryCommand } = require('./commands/memory-command');
 const { handlePlanCommand } = require('./commands/plan-command');
 const { handleAgentCommand } = require('./commands/agent-command');
@@ -43,19 +41,6 @@ function isGroupAdmin(session) {
 }
 function isGroupAdminOrBotAdmin(session) {
     return isGroupAdmin(session) || hasAdminPermission(session);
-}
-// 找出今天缓存里 @ 过指定用户的消息。
-function findMentionedMessages(cache, userId) {
-    return cache.messages.filter(m => {
-        if (Array.isArray(m.mentionUserIds) && m.mentionUserIds.includes(userId))
-            return true;
-        if (m.content && extractAtIds(m.content).includes(userId))
-            return true;
-        return false;
-    });
-}
-function hasMessageTimestamp(message) {
-    return typeof message.ts === 'number';
 }
 // Handles operational commands for modes, diagnostics, history lookup and search switches.
 async function handleOperationalCommandDomain(session, ctx, state) {
@@ -103,83 +88,19 @@ async function handleOperationalCommandDomain(session, ctx, state) {
         if (!Array.isArray(sw) || !sw.includes(String(channelKey))) {
             return handled('本群未启用该功能，请联系管理员添加白名单。');
         }
-        const safeKey = safeChannelKey(channelKey);
-        const cacheFile = path.join(DATA_DIR, 'today-cache-' + safeKey + '.json');
-        let cache = null;
-        try {
-            cache = JSON.parse(require('fs').readFileSync(cacheFile, 'utf8'));
-        }
-        catch { /* non-critical: missing or invalid today-cache means no @ summary yet */ }
-        if (!cache || !Array.isArray(cache.messages) || !cache.messages.length) {
+        // 查询和定位优先读取同一份实时缓存，避免尚未刷盘的消息无法显示或定位。
+        const cache = state.channelTodayCache.get(channelKey) || loadTodayCacheFromDisk(channelKey);
+        if (!cache?.messages.length)
             return handled('还没有收录消息，稍后再试。');
-        }
-        const userId = String(currentUserId || '');
-        if (!userId)
-            return handled('无法获取用户信息。');
-        const cutoffTs = Date.now() - 5 * 24 * 60 * 60 * 1000;
-        const atMe = findMentionedMessages(cache, userId).filter(hasMessageTimestamp).filter(m => m.ts >= cutoffTs);
-        if (!atMe.length)
-            return handled('近5天没有人 @你。');
-        const slice = atMe.slice(-20).reverse();
-        const total = atMe.length;
-        const shown = Math.min(total, 20);
-        const botId = String(session.selfId || session.bot?.selfId || '10000');
-        const groupId = String(channelKey);
-        // 编号快照与列表同源，供「定位消息 N」按同一份编号解析，避免新增消息导致编号漂移。
-        saveLocateSnapshot(channelKey, userId, slice);
-        // 编号必须放在 content 正文里：节点的 name 在 uin 能解析到真实用户时会被 QQ 换成
-        // 真实昵称，编号会整条消失（线上实测：正文里的编号保留，name 里的没了）。
-        const nodes = [];
-        nodes.push({ type: 'node', data: { name: '东雪莲pro', uin: botId, content: `近5天有 ${total} 条消息 @了你（显示最近${shown}条），最近消息优先，行首数字为编号，1 为最新` } });
-        for (let i = 0; i < slice.length; i++) {
-            const m = slice[i];
-            const text = (m.content || '').replace(/【[^】]*】/g, '').trim().slice(0, 120);
-            nodes.push({ type: 'node', data: { name: `${m.user || '群友'} ${m.time ? m.time.slice(0, 5) : ''}`, uin: String(m.userId || '10000'), content: `${i + 1}. ${text || '(空)'}` } });
-        }
-        let footer = '如需引用跳转可定位消息，示例：\n定位消息 1';
-        if (total > shown)
-            footer = `${shown}/${total}\n\n` + footer;
-        nodes.push({ type: 'node', data: { name: '东雪莲pro', uin: botId, content: footer } });
-        // 卡片优先走 bot.internal（复用已有连接，测试可注入）；不可用时退回独立 WS 通道。
-        let forwardOk = false;
-        const internalBot = session.bot?.internal;
-        if (typeof internalBot?.sendGroupForwardMsg === 'function') {
-            try {
-                forwardOk = !!(await observeSend(() => internalBot.sendGroupForwardMsg(groupId, nodes), 'command', 1, true));
-            }
-            catch {
-                forwardOk = false;
-            }
-        }
-        if (!forwardOk) {
-            try {
-                forwardOk = !!(await observeSend(() => sendForwardMsg(groupId, nodes), 'command', 1, true));
-            }
-            catch { /* fall through */ }
-        }
-        if (forwardOk)
-            return handled();
-        const lines = slice.map((m, i) => `${i + 1}. ${m.user || '群友'} ${m.time ? m.time.slice(0, 5) : ''}:\n${(m.content || '').replace(/【[^】]*】/g, '').trim().slice(0, 60)}`);
-        let reply = `近5天有 ${total} 条消息 @了你（显示最近${shown}条），最近消息优先，1 为最新：\n\n${lines.join('\n\n')}`;
-        if (total > shown)
-            reply += `\n\n${shown}/${total}`;
-        reply += `\n\n如需引用跳转可定位消息，示例：\n定位消息 1`;
-        return handled(reply);
+        return handleMentionCommand(session, channelKey, currentUserId, cache.messages);
     }
     const locateMatch = plain.match(/^定位消息\s*(\d+)$/);
     if (locateMatch) {
         if (!inGuild)
             return handled('这个命令只能在群里用。');
-        const safeKey = safeChannelKey(channelKey);
-        const cacheFile = path.join(DATA_DIR, 'today-cache-' + safeKey + '.json');
-        let cache = null;
-        try {
-            cache = JSON.parse(require('fs').readFileSync(cacheFile, 'utf8'));
-        }
-        catch { /* non-critical: missing or invalid today-cache means locate cannot proceed */ }
-        if (!cache || !Array.isArray(cache.messages) || !cache.messages.length) {
+        const cache = state.channelTodayCache.get(channelKey) || loadTodayCacheFromDisk(channelKey);
+        if (!cache?.messages.length)
             return handled('还没有收录消息。');
-        }
         return await handleLocateCommand({
             session,
             ctx,

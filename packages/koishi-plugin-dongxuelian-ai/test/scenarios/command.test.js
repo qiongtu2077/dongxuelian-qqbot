@@ -179,7 +179,7 @@ async function run(t) {
     })
   })
 
-  await withScenario({}, async ({ data, harness, makeSession, run }) => {
+  await withScenario({}, async ({ data, makeSession, run }) => {
     const originalFetch = global.fetch
     global.fetch = mockFetch().fetch
     let status
@@ -363,17 +363,25 @@ async function run(t) {
     const adminSkillSwitch = await run(makeSession({ content: '\u5de5\u5177Skill \u5f00 wuwa-lore' }))
     checkSentNonEmpty(t, 'scenario admin agent skill switch accepted', adminSkillSwitch)
     t.check('scenario admin agent skill switch writes enabled skill', data.readJson('ai-tool-config.json').enabledSkills.includes('wuwa-lore'))
+  })
 
+  // --- 谁艾特我与定位消息 --- //
+  // 前面开启敏感检测后会写入实时群缓存。单独启动场景，确保这里读到的是旧版磁盘快照。
+  await withScenario({ data: { summaryWhitelist: ['10001'] } }, async ({ data, makeSession, run }) => {
     const { todayCst, todayCstMinusDays } = require('../../lib/core/utils')
     const today = todayCst()
     const WHO_AT_ME = '谁艾特我'
     const LOCATE_ONE = '定位消息 1'
+    // 使用与旧版磁盘缓存相同的字段，不预填原始图文段。
     const buildMentionCache = messages => ({ date: today, messages })
-    // ts 必须跨多次写盘保持稳定，否则快照里的时间戳对不上重写后的缓存。
-    const mentionBaseTs = Date.now() - 100000
+    // 故意跨北京时间零点，旧 time 字段与真实时间不同，重写缓存时 ts 保持稳定。
+    const previousDate = todayCstMinusDays(2)
+    const nextDate = todayCstMinusDays(1)
+    const mentionBaseTs = Date.parse(`${previousDate}T23:59:45+08:00`)
+    // 生成按时间递增的测试消息，允许覆盖指定行。
     const mentionRow = (index, extra = {}) => ({
       time: `10:${String(index + 1).padStart(2, '0')}:00`,
-      ts: mentionBaseTs + index,
+      ts: mentionBaseTs + index * 1000,
       user: `User${index + 1}`,
       userId: `u${index + 1}`,
       content: `第${index + 1}条 @消息`,
@@ -381,25 +389,71 @@ async function run(t) {
       mentionUserIds: ['100000000'],
       ...extra,
     })
+    // 提取引用请求和引用段，核对定位目标。
     const findQuoteCall = result => result.internalCalls.find(call => call.method === 'sendGroupMsg')
+    // 从发送消息的段数组中找到原生引用。
     const quoteSegmentOf = call => (Array.isArray(call?.message) ? call.message.find(segment => segment.type === 'reply') : null)
+    // QQ 会覆盖真实账号的节点昵称，编号与时间必须出现在可见的消息首行。
+    const mentionNodes = result => (result.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || [])
+      .filter(node => /^\d+\. /.test(node.data.content?.[0]?.data?.text))
 
-    data.writeJson('summary-whitelist.json', ['10001'])
-    data.writeJson('today-cache-10001.json', buildMentionCache(Array.from({ length: 12 }, (_, index) => mentionRow(index))))
-    const whoAtMe = await run(makeSession({ content: WHO_AT_ME }))
-    const whoAtMeNodes = whoAtMe.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || []
-    const whoAtMeNumbered = whoAtMeNodes.filter(node => /^\d+\. /.test(String(node?.data?.content || '')))
-    // 编号必须在 content 里：节点 name 会被 QQ 换成真实昵称，放 name 上编号会消失。
-    t.check('scenario who-at-me card numbers every entry in content', whoAtMeNumbered.length === 12
-      && String(whoAtMeNumbered[0].data.content).startsWith('1. 第12条 @消息')
-      && String(whoAtMeNumbered[11].data.content).startsWith('12. 第1条 @消息')
-      && whoAtMeNodes.every(node => !/^\d+\. /.test(String(node?.data?.name || '')))
-      && String(whoAtMeNodes[0].data.content).includes('行首数字为编号'),
-      JSON.stringify(whoAtMeNodes))
+    const rows = Array.from({ length: 31 }, (_, index) => mentionRow(index))
+    data.writeJson('today-cache-10001.json', buildMentionCache(rows))
+    const whoAtMe = await run(makeSession({ content: '谁@我' }))
+    const entries = mentionNodes(whoAtMe).map(node => node.data.content.map(segment => segment.data.text).join(''))
+    t.check('scenario who-at-me shows the latest 30 mentions across Shanghai midnight', entries.length === 30
+      && entries.every((text, index) => text.startsWith(`${index + 1}. User${31 - index} `) && text.endsWith(rows[30 - index].content))
+      && entries[0].startsWith(`1. User31 ${nextDate} 00:00:15\n`)
+      && entries[29].startsWith(`30. User2 ${previousDate} 23:59:46\n`),
+      JSON.stringify(entries))
+    const locateLast = await run(makeSession({
+      content: '定位消息 30',
+      internal: { seedMessages: [{ message_id: 'at-2', group_id: '10001', message: [] }] },
+    }))
+    t.checkEqual('scenario locate 30 quotes the last displayed message', quoteSegmentOf(findQuoteCall(locateLast))?.data?.id, 'at-2')
+    const locateOutside = await run(makeSession({ content: '定位消息 31' }))
+    t.check('scenario locate 31 rejects the hidden message', !findQuoteCall(locateOutside)
+      && locateOutside.sent.join('').includes('编号超出范围'), JSON.stringify(locateOutside.sent))
 
-    // 卡片通道整体不可用时仍要退化成编号完整的纯文本。
-    const whoAtMeFallback = await run(makeSession({ content: WHO_AT_ME, internal: { forwardShouldFail: true } }))
-    t.check('scenario who-at-me falls back to numbered plain text', whoAtMeFallback.sent.join('\n').includes('1. User12 10:12') && whoAtMeFallback.sent.join('\n').includes('12. User1 10:01'), JSON.stringify(whoAtMeFallback.sent))
+    // 同一条消息的 @、长正文、图片和表情按原顺序显示，跨群的短 ID 映射不能替换缓存正文。
+    const longBody = `【说明】\n${'完整正文'.repeat(140)}\n结尾`
+    const imageUrl = 'https://gchat.qpic.cn/test/mention.png'
+    const rich = mentionRow(1, { user: '至高无上🙂', userId: '12002', content: '[图片]' })
+    const cached = mentionRow(0, { userId: '12001', content: '【保留】\n本群原文' })
+    data.writeJson('today-cache-10001.json', buildMentionCache([cached, rich]))
+    const seedMessages = [
+      { message_id: rich.messageId, group_id: '10001', sender: { user_id: rich.userId }, time: rich.ts / 1000, message: [
+        { type: 'at', data: { qq: '100000000' } },
+        { type: 'text', data: { text: longBody } },
+        { type: 'image', data: { url: imageUrl } },
+        { type: 'face', data: { id: '14' } },
+        { type: 'text', data: { text: '图片后面的文字' } },
+      ] },
+      { message_id: cached.messageId, group_id: '10002', sender: { user_id: cached.userId }, time: cached.ts / 1000, message: [
+        { type: 'at', data: { qq: '100000000' } },
+        { type: 'text', data: { text: '其他群消息' } },
+      ] },
+    ]
+    const richResult = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages } }))
+    const [first, second] = mentionNodes(richResult)
+    const segments = first?.data.content || []
+    const expectedHeader = `1. 至高无上🙂 ${previousDate} 23:59:46\n`
+    t.check('scenario who-at-me restores complete ordered OneBot content for old records', first?.data.uin === rich.userId
+      && segments.map(segment => segment.type).join(',') === 'text,at,text,image,face,text'
+      && segments[0].data.text === expectedHeader && String(segments[1].data.qq) === '100000000'
+      && segments[2].data.text === longBody && segments[3].data.file === imageUrl
+      && String(segments[4].data.id) === '14' && segments[5].data.text === '图片后面的文字',
+      JSON.stringify(segments))
+    t.check('scenario who-at-me rejects cross-group message lookup', second?.data.content.map(segment => segment.data.text).join('').includes(cached.content)
+      && !JSON.stringify(richResult.internalCalls).includes('其他群消息'), JSON.stringify(second))
+
+    // 转发不可用时保留相同的标题与完整正文。
+    const whoAtMeFallback = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages, forwardShouldFail: true } }))
+    const plainResult = whoAtMeFallback.sent.join('\n')
+    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(expectedHeader)
+      && plainResult.includes(longBody) && plainResult.includes('图片后面的文字')
+      && plainResult.includes(`2. User1 ${previousDate} 23:59:45\n`) && plainResult.includes(cached.content)
+      && !plainResult.includes('其他群消息'), plainResult)
 
     // 编号快照按「群号+用户」保存；没查过「谁艾特我」时不再实时重算编号，直接提示先查询。
     const locateNoSnapshot = await run(makeSession({ content: LOCATE_ONE, userId: '909', author: { id: '909', name: 'outsider' } }))
@@ -479,7 +533,12 @@ async function run(t) {
       internal: { seedMessages: [{ message_id: 'at-2', group_id: '10001', message: [] }] },
     }))
     t.check('scenario locate keeps numbering from snapshot after new mentions', quoteSegmentOf(findQuoteCall(locateAfterDrift))?.data?.id === 'at-2', JSON.stringify(locateAfterDrift.internalCalls))
+  })
 
+  // --- 群聊情绪 --- //
+  await withScenario({}, async ({ data, harness, makeSession, run }) => {
+    const { todayCst, todayCstMinusDays } = require('../../lib/core/utils')
+    const today = todayCst()
     const emotion = await run(makeSession({ content: '\u4eca\u65e5\u60c5\u7eea' }))
     checkSentNonEmpty(t, 'scenario today emotion empty cache replies', emotion)
 

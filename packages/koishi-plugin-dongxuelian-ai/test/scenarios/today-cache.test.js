@@ -200,6 +200,105 @@ async function runFlushRetryScenario(test) {
 
 // --- 消息命令与日报回读 ---
 
+// 经真实 OneBot 适配器收录图文和纯 @，在尚未刷盘、原消息失效和重新加载时分别检查展示。
+async function runMentionCaptureScenario(t) {
+  await withScenario({ data: { summaryWhitelist: ['10001'] } }, async ({ data, makeSession, run }) => {
+    const { OneBot } = require('koishi-plugin-adapter-onebot')
+    const { channelTodayCache, flushTodayCacheToDisk } = require('../../lib/conversation')
+    const { todayCstMinusDays } = require('../../lib/core/utils')
+    const bot = { config: { advanced: { splitMixedContent: false } } }
+    const yesterday = todayCstMinusDays(1)
+    const time = Date.parse(`${yesterday}T12:34:56+08:00`) / 1000
+    const nickname = '至高无上🙂（群友）'
+    const text = '【这段保留】\n' + '长消息'.repeat(210) + '\n\n第二段'
+    const images = ['https://gchat.qpic.cn/a.png?x=1&y=2', 'https://gchat.qpic.cn/b.jpg']
+
+    // 让适配器生成群消息的 content 和 elements，原始消息保留在 event._data。
+    async function receive(id, sentAt, message) {
+      const raw = { message_id: id, group_id: 10001, time: sentAt, real_seq: id + 700,
+        sender: { user_id: 12001, nickname }, message }
+      const adapted = await OneBot.adaptMessage(bot, raw)
+      await run(makeSession({ messageId: adapted.id, userId: '12001', author: { id: '12001', nick: nickname },
+        content: adapted.content, elements: adapted.elements, event: { _data: raw, message: adapted.elements } }))
+    }
+    await receive(100, time - 2, '[CQ:at,qq=100000000]')
+    await receive(101, time - 1, [
+      { type: 'at', data: { qq: '100000000' } },
+      { type: 'image', data: { file: 'a.png', url: images[0] } },
+    ])
+    await receive(102, time, [
+      { type: 'text', data: { text } },
+      { type: 'image', data: { file: 'a.png', url: images[0] } },
+      { type: 'at', data: { qq: '100000000' } },
+      { type: 'image', data: { file: 'b.jpg', url: images[1] } },
+      { type: 'text', data: { text: '末尾' } },
+    ])
+    // 不给 getMsg 设置回包，验证仅靠收录的段也能恢复整条消息。
+    const query = await run(makeSession({ content: '谁@我' }))
+    const nodes = query.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || []
+    const body = nodes[1]?.data.content || []
+    t.check('live who-at-me preserves the original time, name, long lines and ordered pictures before flush',
+      data.readJson(SNAPSHOT_FILE)?.messages?.length === 1 && nodes.length === 5
+      && body.map(part => part.type).join(',') === 'text,text,image,at,image,text'
+      && body[0].data.text === `1. ${nickname} ${yesterday} 12:34:56\n`
+      && body[1].data.text === text && body[2].data.file === images[0]
+      && body[3].data.qq === '100000000' && body[4].data.file === images[1] && body[5].data.text === '末尾',
+      JSON.stringify({ nodes, sent: query.sent }))
+    t.check('live who-at-me keeps image-only and bare mentions', nodes[2]?.data.content[2]?.data.file === images[0]
+      && nodes[3]?.data.content[1]?.data.qq === '100000000')
+    const locate = await run(makeSession({ content: '定位消息 1', internal: { replySeqMap: { 802: '102' } } }))
+    t.check('locate uses the same unflushed message as who-at-me', locate.internalCalls[0]?.message?.[0]?.data.seq === 802 && !locate.sent.length)
+    flushTodayCacheToDisk('10001')
+    channelTodayCache.delete('10001')
+    const restored = await run(makeSession({ content: '谁艾特我' }))
+    const restoredNodes = restored.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages
+    t.check('who-at-me preserves structured messages after disk reload', nodes.length === 5 && JSON.stringify(restoredNodes) === JSON.stringify(nodes))
+
+    // 文件编号本身不能作为图片链接。回读有新链接时补回，回读缺图时保留原图。
+    await receive(103, time + 1, [
+      { type: 'at', data: { qq: '100000000' } },
+      { type: 'image', data: { file: 'original.png' } },
+    ])
+    const refreshed = await run(makeSession({ content: '谁@我', internal: { seedMessages: [
+      { message_id: 103, group_id: 10001, sender: { user_id: 12001 }, message: [
+        { type: 'at', data: { qq: '100000000' } }, { type: 'image', data: { url: images[1] } },
+      ] },
+      { message_id: 101, group_id: 10001, sender: { user_id: 12001 }, message: [
+        { type: 'at', data: { qq: '100000000' } }, { type: 'image', data: { file: 'a.png' } },
+      ] },
+    ] } }))
+    const refreshedNodes = refreshed.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages
+    t.check('who-at-me resolves missing pictures without replacing good links with placeholders',
+      refreshedNodes?.[1].data.content[2]?.data.file === images[1] && refreshedNodes?.[3].data.content[2]?.data.file === images[0])
+  })
+}
+
+// 将回读上限调到测试最小值，验证额外图文不会令整群历史在重启后消失。
+async function runMentionSizeScenario(t) {
+  const previousLimit = process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES
+  process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES = String(512 * 1024)
+  try {
+    await withScenario({}, async ({ data }) => {
+      const { channelTodayCache, flushTodayCacheToDisk, loadTodayCacheFromDisk } = require('../../lib/conversation')
+      seedSnapshot(data, Date.now(), 2)
+      const cache = loadTodayCacheFromDisk('10001')
+      for (const row of cache.messages) {
+        row.mention = { segments: [{ type: 'text', data: { text: '字'.repeat(90000) } }] }
+      }
+      channelTodayCache.set('10001', cache)
+      flushTodayCacheToDisk('10001')
+      const saved = loadTodayCacheFromDisk('10001')
+      t.check('oversized mention snapshots keep both message IDs, newest rich content and intact live messages',
+        saved?.messages.map(row => row.messageId).join(',') === 'old-0,old-1'
+        && !saved.messages[0].mention && saved.messages[1].mention.segments[0].data.text.length === 90000
+        && cache.messages[0].mention.segments[0].data.text.length === 90000)
+    })
+  } finally {
+    if (previousLimit === undefined) delete process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES
+    else process.env.DONGXUELIAN_DAILY_STATS_MAX_BYTES = previousLimit
+  }
+}
+
 // 场景：today-cache 运行期回读（issue #11 依赖项，也是"详细日报只有最近几百条"的根因）。
 // 背景：群安静超过 CHANNEL_RUNTIME_CACHE_TTL_MS(6h) 后内存缓存被驱逐，下一条消息
 // 重建缓存。修复前直接建空缓存并把磁盘文件覆盖掉，当天历史全丢；修复后先回读磁盘。
@@ -210,6 +309,8 @@ async function run(t) {
   await runReportBoundaryScenario(t)
   await runStartupCacheScenario(t)
   await runFlushRetryScenario(t)
+  await runMentionCaptureScenario(t)
+  await runMentionSizeScenario(t)
 
   await withScenario({}, async ({ data, makeSession, run }) => {
     const { todayCst } = require('../../lib/core/utils')
@@ -252,11 +353,14 @@ async function run(t) {
     // 查询应为空；修复后早上 3 条 @ 记录必须完整出现。
     const whoAtMe = await run(makeSession({ content: '谁艾特我' }))
     const nodes = whoAtMe.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || []
-    const numbered = nodes.filter(node => /^\d+\. /.test(String(node?.data?.content || '')))
+    // 拼回节点文本，避免标题和正文分属不同文本段时漏掉已恢复的记录。
+    const numbered = nodes.filter(node => Array.isArray(node.data.content))
+      .map(node => node.data.content.map(segment => segment.data.text).join(''))
+      .filter(text => /^\d+\. /.test(text))
     t.check('scenario read-back keeps morning @ history after idle eviction', numbered.length === 3
-      && String(numbered[0].data.content).includes('早上第3条 @消息')
-      && String(numbered[2].data.content).includes('早上第1条 @消息'),
-      JSON.stringify({ nodes: nodes.length, numbered: numbered.map(n => n.data && n.data.content), sent: whoAtMe.sent }))
+      && numbered[0].startsWith('1. User3 ') && numbered[0].includes('早上第3条 @消息')
+      && numbered[2].startsWith('3. User1 ') && numbered[2].includes('早上第1条 @消息'),
+      JSON.stringify({ nodes: nodes.length, numbered, sent: whoAtMe.sent }))
 
     // 回读后的缓存再落盘时不能把新消息之前的记录丢掉（flush 是全量覆盖写）。
     // 对齐真实日报流程：先 flushTodayCacheToDisk 再 collectReportData 读盘。

@@ -66,22 +66,6 @@ interface HandlerRuntimeConfig {
     baseURL: string;
     searchEnabled: boolean;
 }
-interface HandlerTodayMessage {
-    time?: string;
-    ts?: number;
-    user?: string;
-    content?: string;
-    userId?: string;
-    messageId?: string;
-    realSeq?: string;
-    groupId?: string;
-    botId?: string;
-    mentionUserIds?: string[];
-}
-interface HandlerTodayCache {
-    date: string;
-    messages: HandlerTodayMessage[];
-}
 interface HandlerEmotionCacheItem {
     response?: unknown;
     text?: string;
@@ -106,7 +90,7 @@ interface HandlerState {
     getSkillsCount: () => number;
     channelMissCount: Map<string, unknown>;
     repeatEnabledCache: Record<string, boolean | undefined>;
-    channelTodayCache: Map<string, HandlerTodayCache>;
+    channelTodayCache: typeof import('./conversation').channelTodayCache;
     lastEmotionCache: Map<string, HandlerEmotionCacheItem>;
 }
 declare function handleOperationalCommandDomain(session: HandlerSession, ctx: HandlerContext, state: HandlerState): Promise<HandlerCommandResult>;

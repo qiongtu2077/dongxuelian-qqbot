@@ -84,6 +84,7 @@ async function runCoreContracts(context) {
     path.join(LIB, 'commands', 'agent-command.js'),
     path.join(LIB, 'commands', 'emotion-command.js'),
     path.join(LIB, 'commands', 'locate-command.js'),
+    path.join(LIB, 'commands', 'mention-command.js'),
     path.join(LIB, 'commands', 'essence-command.js'),
     path.join(LIB, 'core', 'api.js'),
     path.join(LIB, 'conversation.js'),
@@ -122,6 +123,7 @@ async function runCoreContracts(context) {
     path.join(LIB, 'daily-precompute', 'report-analysis.js'),
     path.join(LIB, 'lifecycle', 'plugin-lifecycle.js'),
     path.join(LIB, 'message', 'message-segment.js'),
+    path.join(LIB, 'message', 'mention-content.js'),
     path.join(LIB, 'message', 'incoming-message-flow.js'),
     path.join(LIB, 'diagnostics', 'shared-record-text.js'),
     path.join(LIB, 'behavior', 'runtime-settings.js'),
@@ -265,6 +267,7 @@ async function runCoreContracts(context) {
   duplicateScanFiles.push(...['models', 'input', 'settings', 'repositories', 'client', 'page-screenshot', 'renderer', 'body-content', 'issue-renderer', 'pull-card', 'themes', 'runtime'].map(name => 'github-preview/' + name + '.js'))
   duplicateScanFiles.push('core/request-diagnostics.js', 'reply/model-quota.js')
   duplicateScanFiles.push('commands/essence-command.js', '../../koishi-plugin-group-name-at/lib/scope-schema.js')
+  duplicateScanFiles.push('commands/mention-command.js', 'message/mention-content.js')
   duplicateScanFiles.push('daily-precompute/report-period.js', 'daily-precompute/report-records.js')
   duplicateScanFiles.push('daily-precompute/report-analysis.js')
   duplicateScanFiles.push('daily-precompute/precompute-index.js', 'daily-precompute/precompute-status.js', 'daily-precompute/daily-coverage.js')

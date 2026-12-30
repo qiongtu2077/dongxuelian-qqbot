@@ -1,3 +1,4 @@
+import type { MentionContent } from './message/mention-content';
 interface SessionLike {
     guildId?: string;
     channelId?: string;
@@ -107,6 +108,7 @@ interface TodayCacheMessage {
     groupId?: string;
     botId?: string;
     mentionUserIds: string[];
+    mention?: MentionContent;
 }
 interface TodayCacheSnapshot {
     date: string;
@@ -119,6 +121,7 @@ interface TodayCache extends TodayCacheSnapshot {
 }
 interface SharedTurnMetadata {
     mentionUserIds?: Array<string | number>;
+    mention?: MentionContent;
     personaName?: string;
     messageId?: string | number;
     replyToId?: string | number;
@@ -184,6 +187,12 @@ declare function normalizeUserMessageForPrompt(message: ConversationMessage): Co
 declare function getRecentUserMessages(session: SessionLike, limit?: number): string[];
 declare function getRecentUserMessageRecords(session: SessionLike, limit?: number): ConversationMessage[];
 declare function flushTodayCacheToDisk(channelKey: string): void;
+/**
+ * 运行期回读：today-cache 被 TTL 驱逐后，下一条消息到来时从磁盘恢复当日历史，
+ * 避免日报/谁艾特我/定位消息只看到驱逐后的尾部消息（issue #11 依赖项）。
+ * 磁盘文件缺失、超限或不可解析时返回 null，由调用方回退到空缓存。
+ */
+declare function loadTodayCacheFromDisk(channelKey: string): TodayCache | null;
 declare function saveSharedChannelTurn(session: SessionLike, speakerName: string, content: string, role?: string, metadata?: SharedTurnMetadata): void;
 declare function cleanupDailyStatsFiles(): Promise<{
     removed: number;
@@ -263,6 +272,7 @@ declare const _default: {
     readMemoryTimer: typeof readMemoryTimer;
     checkMemoryTimerExpired: typeof checkMemoryTimerExpired;
     flushTodayCacheToDisk: typeof flushTodayCacheToDisk;
+    loadTodayCacheFromDisk: typeof loadTodayCacheFromDisk;
     trimChannelRuntimeCaches: typeof trimChannelRuntimeCaches;
     trimConversationRuntimeCaches: typeof trimConversationRuntimeCaches;
     cleanupDailyStatsFiles: typeof cleanupDailyStatsFiles;

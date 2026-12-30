@@ -528,6 +528,23 @@ function normalizeRealSeqValue(value) {
     const raw = String(value ?? '').trim();
     return /^[1-9]\d*$/.test(raw) ? raw : '';
 }
+// 群快照超出回读上限时，先从最早的记录中省去可由 getMsg 补回的图文，保留定位字段。
+function serializeTodayCache(cache) {
+    const snapshot = { date: cache.date, messages: cache.messages };
+    const json = JSON.stringify(snapshot);
+    let excess = Buffer.byteLength(json) - MAX_DAILY_STATS_FILE_BYTES;
+    if (excess <= 0)
+        return json;
+    // 仅精简磁盘副本，内存中仍可查看未截断的消息。
+    const messages = cache.messages.map(row => {
+        if (excess <= 0 || !row.mention)
+            return row;
+        const { mention, ...basic } = row;
+        excess -= Buffer.byteLength(JSON.stringify(mention)) + ',"mention":'.length;
+        return basic;
+    });
+    return JSON.stringify({ date: cache.date, messages });
+}
 // 原子替换当天缓存快照；失败时保留待刷状态供后续消息重试。
 function flushTodayCacheToDisk(channelKey) {
     const cache = channelTodayCache.get(channelKey);
@@ -538,7 +555,7 @@ function flushTodayCacheToDisk(channelKey) {
     const tmp = TODAY_CACHE_PREFIX + safeKey + '.tmp';
     const dst = TODAY_CACHE_PREFIX + safeKey + '.json';
     try {
-        require('fs').writeFileSync(tmp, JSON.stringify({ date: cache.date, messages: cache.messages }), 'utf8');
+        require('fs').writeFileSync(tmp, serializeTodayCache(cache), 'utf8');
         require('fs').renameSync(tmp, dst);
         cache.pendingMessageCount = 0;
         cache.lastDiskWrite = Date.now();
@@ -609,6 +626,8 @@ function saveSharedChannelTurn(session, speakerName, content, role = 'user', met
                         ...(entryGroupId ? { groupId: entryGroupId } : {}),
                         ...(entryBotId ? { botId: entryBotId } : {}),
                         mentionUserIds: Array.isArray(metadata.mentionUserIds) ? metadata.mentionUserIds.map(String).filter(Boolean) : [],
+                        // 完整图文仅供群内提及查询，日报和模型上下文仍只使用原来的文本。
+                        ...(metadata.mention ? { mention: metadata.mention } : {}),
                     });
                     cache.pendingMessageCount += 1;
                     appendPrecomputeIndex({
@@ -1121,6 +1140,6 @@ module.exports = {
     saveUserProfile, saveSensitiveCache, analyzeChannelSensitive,
     writeMemory, deleteMemory, clearUserMemory, clearGroupMemory, getMemorySummary,
     readMemoryTimer, checkMemoryTimerExpired,
-    flushTodayCacheToDisk,
+    flushTodayCacheToDisk, loadTodayCacheFromDisk,
     trimChannelRuntimeCaches, trimConversationRuntimeCaches, cleanupDailyStatsFiles,
 };
