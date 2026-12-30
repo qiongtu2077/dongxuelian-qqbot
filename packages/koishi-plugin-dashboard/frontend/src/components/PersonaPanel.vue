@@ -1,15 +1,15 @@
 <template>
-  <div class="tab-panel-root">
+  <div class="tab-panel-root persona-panel">
   <div class="card">
-    <h2>人格诊断</h2>
+    <h2><PanelIcon name="pulse" tone="teal" />人格诊断</h2>
     <div v-if="personaDiagnosticsLoading" style="font-size:13px;color:var(--text2)">诊断中...</div>
     <div v-else-if="personaDiagnosticsError" style="font-size:13px;color:var(--error)">{{ personaDiagnosticsError }}</div>
     <div v-else>
-      <div style="font-size:13px;color:var(--text2);margin-bottom:8px">
-        文件 {{ personaDiagnosticsSummary.totalDocuments || 0 }} 个，
-        error {{ personaDiagnosticsSummary.totals?.error || 0 }}，
-        warning {{ personaDiagnosticsSummary.totals?.warning || 0 }}，
-        info {{ personaDiagnosticsSummary.totals?.info || 0 }}
+      <div class="diagnostic-totals">
+        <span>文件 <strong>{{ personaDiagnosticsSummary.totalDocuments || 0 }}</strong></span>
+        <span>错误 <strong>{{ personaDiagnosticsSummary.totals?.error || 0 }}</strong></span>
+        <span>警告 <strong>{{ personaDiagnosticsSummary.totals?.warning || 0 }}</strong></span>
+        <span>提示 <strong>{{ personaDiagnosticsSummary.totals?.info || 0 }}</strong></span>
       </div>
       <div v-if="!personaDiagnosticItems.length" style="font-size:13px;color:var(--success)">暂无诊断项</div>
       <div v-for="item in personaDiagnosticItems" :key="item.key" class="grp" style="display:grid;gap:4px">
@@ -24,8 +24,8 @@
     </div>
   </div>
 
-  <div v-if="corePersona" class="card">
-    <h2>核心规则 <span style="margin-left:6px;font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 5px;vertical-align:middle">核心</span></h2>
+  <div v-if="corePersona" class="card preset-card">
+    <h2><PanelIcon name="shield" tone="blue" />核心规则</h2>
     <div class="grp" style="display:flex;align-items:center;gap:8px">
       <div style="flex:1;min-width:0">
         <div class="grp-name">{{ corePersona.name }}</div>
@@ -36,8 +36,8 @@
     </div>
   </div>
 
-  <div v-if="defaultModes.length" class="card">
-    <h2>默认人格</h2>
+  <div v-if="defaultModes.length" class="card preset-card">
+    <h2><PanelIcon name="person" tone="blue" />默认人格</h2>
     <div v-for="p in defaultModes" :key="p.name" class="grp" style="display:flex;align-items:center;gap:8px">
       <div style="flex:1;min-width:0">
         <div class="grp-name">{{ p.name }}</div>
@@ -49,7 +49,7 @@
   </div>
 
   <div class="card">
-    <h2>自定义人格</h2>
+    <h2><PanelIcon name="spark" tone="pink" />自定义人格</h2>
     <div v-if="!regularPersonas.length" style="color:var(--text3);font-size:14px">无自定义人格</div>
     <div v-for="p in regularPersonas" :key="p.name" class="grp" style="display:flex;align-items:center;gap:8px">
       <div style="flex:1;min-width:0">
@@ -65,7 +65,7 @@
   </div>
 
   <div class="card" ref="personaEditSection">
-    <h2>创建/修改人格</h2>
+    <h2><PanelIcon name="edit" tone="orange" />创建/修改人格</h2>
     <div style="display:grid;gap:12px">
       <div>
           <div style="font-size:13px;color:var(--text2);margin-bottom:4px">名称</div>
@@ -103,7 +103,7 @@
   </div>
 
   <div class="card">
-    <h2>语音合成配置</h2>
+    <h2><PanelIcon name="mic" tone="pink" />语音合成配置</h2>
     <div style="display:grid;gap:12px">
       <div>
         <div style="font-size:13px;color:var(--text2);margin-bottom:4px">选择人格</div>
@@ -174,7 +174,7 @@
   </div>
 
   <div class="card">
-    <h2>世界观管理</h2>
+    <h2><PanelIcon name="book" tone="teal" />世界观管理</h2>
     <div v-if="!lores.length" style="color:var(--text3);font-size:14px">无世界观定义</div>
     <div v-for="l in lores" :key="l.name" class="grp" style="display:flex;align-items:center;gap:8px">
       <div style="flex:1;min-width:0">
@@ -213,6 +213,7 @@
 </template>
 
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { ref, computed, inject, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { fetchPersonas, fetchPersonaDetail, fetchPersonaDiagnostics, fetchLoreList, createPersona, updatePersona, deletePersona, fetchLores, createLore, updateLore, deleteLore, fetchTtsVoices, ttsPreview, ttsClone, updateTtsClone, deleteTtsClone, savePersonaVoice } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'

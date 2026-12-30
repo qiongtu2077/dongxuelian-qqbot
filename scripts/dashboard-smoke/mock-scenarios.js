@@ -418,6 +418,19 @@ async function verifyResourcePanel(page, options = {}) {
   await waitForTextInSelector(page, '.resource-task-card', '生成群聊日报')
 }
 
+/** 抽屉关闭后，当前页标题应完整显示在导航下方。 */
+async function verifyMobileTitle(page) {
+  await page.waitForFunction(() => {
+    const title = document.querySelector('.app .active-view-label')
+    const bar = document.querySelector('.dashboard-sidebar.collapsed')
+    if (!title || !bar || document.querySelector('.sidebar-nav .sidebar-item')) return false
+    const box = title.getBoundingClientRect()
+    return title.textContent.trim() === '功能与指令' && box.width > 0 && box.height > 0 &&
+      box.top >= bar.getBoundingClientRect().bottom && box.bottom <= innerHeight &&
+      title.contains(document.elementFromPoint(box.left + box.width/2, box.top + box.height/2))
+  }, { timeout: 8000 })
+}
+
 /** Verifies the responsive sidebar behavior on a mobile viewport. */
 async function verifyMobileSidebar(page) {
   await page.setViewport({ width: 390, height: 820, deviceScaleFactor: 1, isMobile: true })
@@ -431,19 +444,11 @@ async function verifyMobileSidebar(page) {
   await waitForVisibleSelector(page, '.sidebar-scrim')
   await clickSidebarTab(page, '功能与指令')
   await waitForText(page, '/help')
-  await page.waitForFunction(() => !document.querySelector('.sidebar-nav .sidebar-item'), { timeout: 8000 })
+  await verifyMobileTitle(page)
   await ensureSidebarExpanded(page)
   await waitForVisibleSelector(page, '.sidebar-scrim')
   await clickVisibleSelector(page, '.sidebar-scrim')
-  await page.waitForFunction(() => !document.querySelector('.sidebar-nav .sidebar-item'), { timeout: 8000 })
-  await page.waitForFunction(() => {
-    const app = document.querySelector('.app')
-    const head = document.querySelector('.app-head')
-    if (!app || !head) return false
-    const appBox = app.getBoundingClientRect()
-    const headBox = head.getBoundingClientRect()
-    return appBox.width > 0 && appBox.height > 0 && headBox.width > 0 && headBox.height > 0
-  }, { timeout: 8000 })
+  await verifyMobileTitle(page)
   await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 1 })
   await page.evaluate(() => localStorage.setItem('dashboard_sidebar_expanded', 'true'))
   await page.reload({ waitUntil: 'networkidle0' })

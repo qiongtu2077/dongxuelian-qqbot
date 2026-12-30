@@ -2,7 +2,7 @@
   <div class="gallery-panel">
     <div class="card gallery-toolbar">
       <div>
-        <h2>莲莲图集</h2>
+        <h2><PanelIcon name="picture" tone="pink" />莲莲图集</h2>
         <div class="grp-desc">{{ images.length ? `${images.length} 张图片` : '暂无图片' }}</div>
       </div>
       <div class="gallery-actions">
@@ -28,8 +28,17 @@
     <div v-if="message" class="msg" :class="message.type">{{ message.text }}</div>
 
     <div v-if="!loading && !images.length" class="card gallery-empty">
-      <button class="gallery-empty-add" type="button" title="上传图片" aria-label="上传图片" @click="openUpload" :disabled="uploading">+</button>
+      <svg class="empty-art" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+        <rect x="34" y="12" width="72" height="56" rx="9" transform="rotate(10 70 40)" fill="var(--accentDim)" stroke="currentColor" opacity=".55"/>
+        <g transform="rotate(-8 52 45)" stroke="currentColor" stroke-width="2.5">
+          <rect x="16" y="16" width="72" height="58" rx="9" fill="var(--card)"/>
+          <circle cx="36" cy="33" r="6" fill="var(--accentDim)"/>
+          <path d="m18 62 17-13 12 7 19-21 21 24" stroke-linejoin="round"/>
+        </g>
+        <path d="M96 45q1 14 14 16-13 2-14 16-2-14-14-16 12-2 14-16" fill="#ec82b6"/>
+      </svg>
       <strong>暂无图片</strong>
+      <button class="btn btn-primary" type="button" @click="openUpload" :disabled="uploading">上传图片</button>
     </div>
 
     <div v-else class="gallery-grid" :style="galleryStyle">
@@ -70,6 +79,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { computed, inject, onMounted, ref } from 'vue'
 import ConsoleDialog from './ConsoleDialog.vue'
 import { deleteGalleryImage, fetchGalleryImages, isAdminRequired, updateGalleryImageStyle, uploadGalleryImage } from '../api'
@@ -236,7 +246,7 @@ function preloadGalleryImage(url: string): Promise<boolean> {
 
 export default {
   name: 'GalleryPanel',
-  components: { ConsoleDialog },
+  components: { PanelIcon, ConsoleDialog },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const images = ref<GalleryImage[]>([])

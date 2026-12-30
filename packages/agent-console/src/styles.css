@@ -341,15 +341,10 @@ textarea {
   font-weight: 750;
 }
 
-.nav-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--control-border);
-}
-
-.active .nav-dot {
-  background: var(--accent);
+.nav-symbol {
+  width:18px; height:18px; flex:none;
+  fill:none; stroke:currentColor; stroke-width:1.75;
+  stroke-linecap:round; stroke-linejoin:round;
 }
 
 .workspace {

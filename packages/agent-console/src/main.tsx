@@ -24,11 +24,14 @@ import type {
   PendingToolListItem,
 } from './api/types'
 import { applyTheme, THEME_KEY } from '../../koishi-plugin-dashboard/frontend/src/shared/theme'
+import { symbols } from '../../koishi-plugin-dashboard/frontend/src/shared/icons'
 import '../../koishi-plugin-dashboard/frontend/src/shared/theme.css'
 import './styles.css'
+import '../../koishi-plugin-dashboard/frontend/src/shared/lian-frame.css'
+import './lianlian.css'
 
-applyTheme('light')
-window.addEventListener('storage', event => { if (event.key === THEME_KEY || event.key === null) applyTheme('light') })
+applyTheme('lianlian')
+window.addEventListener('storage', event => { if (event.key === THEME_KEY || event.key === null) applyTheme('lianlian') })
 
 type SelectOption = {
   value: string
@@ -88,6 +91,12 @@ const tabs: Array<{ id: TabId; label: string; group: string }> = [
   { id: 'env', label: '环境变量', group: '设置' },
   { id: 'security', label: '安全', group: '设置' },
 ]
+
+const tabIcons: Record<TabId, keyof typeof symbols> = {
+  chat: 'chat', inbox: 'inbox', plans: 'list', cron: 'clock', personas: 'person',
+  files: 'folder', skills: 'spark', tools: 'tool', stats: 'bars', runtime: 'sliders',
+  model: 'chip', env: 'key', security: 'shield',
+}
 
 type AgentConfigSetter = AgentData['setConfig']
 
@@ -187,7 +196,7 @@ function Sidebar({ active, setActive, version }: { active: TabId; setActive: (id
           <p>{group}</p>
           {tabs.filter(tab => tab.group === group).map(tab => (
             <button key={tab.id} className={active === tab.id ? 'active' : ''} aria-current={active === tab.id ? 'page' : undefined} onClick={() => { setActive(tab.id); setExpanded(false); if (expanded) toggle.current?.focus() }}>
-              <span className="nav-dot" />
+              <svg className="nav-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d={symbols[tabIcons[tab.id]]}/></svg>
               {tab.label}
             </button>
           ))}
@@ -202,7 +211,9 @@ function Sidebar({ active, setActive, version }: { active: TabId; setActive: (id
 function Topbar({ label, onRefresh, loading, canExport }: { label: string; onRefresh: () => void; loading: boolean; canExport: boolean }) {
   return (
     <header className="topbar">
-      <div>
+      <div className="agent-art" aria-hidden="true" style={{ backgroundImage: 'url(/dashboard/backgrounds/lian.webp)' }} />
+      <div className="agent-title">
+        <span aria-hidden="true">LIANBOARD · AGENT</span>
         <h1>{label}</h1>
       </div>
       <div className="top-actions">

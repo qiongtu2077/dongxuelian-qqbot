@@ -1,0 +1,58 @@
+.login-page {
+  display:grid; min-height:100dvh; place-items:center; padding:4vh 5vw;
+  background:
+    radial-gradient(ellipse at 86% 90%,#fb86c424,transparent 50%),
+    radial-gradient(ellipse at 10% 12%,color-mix(in srgb,var(--accent) 18%,transparent),transparent 58%),
+    radial-gradient(color-mix(in srgb,var(--accent) 13%,transparent) 1px, transparent 1px) 0 0/19px 19px var(--bg);
+}
+.login-frame {
+  display:grid; grid-template-columns:1.04fr 1fr; width:min(1090px,100%); min-width:0;
+  min-height:clamp(550px,80dvh,720px); padding:12px; overflow:hidden; border-radius:32px;
+  background:var(--card); box-shadow:0 28px 78px -18px rgb(52 43 112 / 19%),0 0 0 1px var(--border);
+}
+.login-art { position:relative; min-height:0; border-radius:23px; overflow:hidden; background:var(--accentDim); }
+.login-art picture,.login-art img { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:cover; }
+.login-art.portrait img { object-position:55% 18%; }
+.art-picker {
+  position:absolute; bottom:22px; left:50%; transform:translateX(-50%); display:flex; align-items:center;
+  padding:0 10px 0 14px; border-radius:24px; background:#1716369c; backdrop-filter:blur(14px);
+}
+.art-picker button { display:grid; place-items:center; height:40px; width:24px; padding:0; background:none; border:none; cursor:pointer; }
+.art-picker button:focus-visible { outline-color:white; outline-offset:-2px; }
+.art-picker i { height:6px; width:6px; border-radius:6px; background:#ffffff95; }
+.art-picker button:hover i,.art-picker button[aria-pressed=true] i { background:white; }
+.art-picker button[aria-pressed=true] i { width:20px; }
+.art-picker .play { width:34px; margin-left:6px; }
+.art-picker svg { fill:white; width:14px; }
+.login-page .login-sidebar { min-width:0; min-height:0; padding:40px clamp(28px,5vw,76px); display:grid; place-items:center; }
+.login-sidebar-inner { width:100%; max-width:370px; min-width:0; }
+.login-brand { display:flex; align-items:center; gap:9px; font:750 24px/1.2 "Segoe UI",sans-serif; letter-spacing:-.7px; margin-bottom:46px; }
+.login-page .gate-title { font-size:clamp(29px,3vw,36px); letter-spacing:.01em; margin-bottom:12px; }
+.login-page .gate-copy { color:var(--text3); margin-bottom:30px; }
+.login-label { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; font-weight:600; }
+.login-label button { border:0; background:none; color:var(--accent); padding:5px 0 5px 8px; font-weight:500; cursor:pointer; font-size:13px; }
+.login-label button:hover { text-decoration:underline; }
+.login-password { position:relative; }
+.login-password > svg,.gate-submit svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+.login-password > svg { position:absolute; z-index:1; top:16px; left:16px; pointer-events:none; color:var(--text3); }
+.login-page .login-password input { height:52px; border-radius:12px; padding-inline:46px; background:var(--surface); }
+.login-page .login-password input:focus-visible { border-color:var(--accent); outline-offset:0; outline-color:color-mix(in srgb,var(--accent) 25%,transparent); outline-width:3px; }
+.login-password .password-eye { right:8px; }
+.login-password .eye-slash { stroke:currentColor; }
+.login-page .gate-submit,.login-page .source-login { min-height:50px; border-radius:12px; width:100%; }
+.login-page .gate-submit { margin:13px 0 14px; gap:12px; font-size:16px; box-shadow:0 8px 18px -7px color-mix(in srgb,var(--accent) 48%,transparent); }
+.login-page .gate-submit:hover { background:color-mix(in srgb,var(--accent) 90%,var(--text)); }
+.login-page .source-login { border-color:var(--border); }
+.login-page .gate-error { margin:0 0 14px; }
+@media(max-width:760px) {
+  .login-page { padding:18px 12px; }
+  .login-frame { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(174px,31dvh,285px) auto; width:min(460px,100%); min-height:0; padding:8px; border-radius:24px; }
+  .login-art { border-radius:18px; }
+  .login-art.portrait img { object-position:55% 15%; }
+  .art-picker { bottom:10px; }
+  .login-page .login-sidebar { padding:22px clamp(10px,4vw,25px); }
+  .login-brand { font-size:20px; margin-bottom:19px; }
+  .login-brand .lian-mark { width:33px; height:33px; }
+  .login-page .gate-title { font-size:25px; margin-bottom:6px; }
+  .login-page .gate-copy { margin-bottom:16px; }
+}

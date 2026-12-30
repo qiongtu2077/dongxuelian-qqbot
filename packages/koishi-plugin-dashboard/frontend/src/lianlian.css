@@ -1,0 +1,219 @@
+/* 面板插画与标题。嵌入手机应用的工具保留宿主标题栏。 */
+.panel-icon { display:none; }
+[data-theme="lianlian"] .app {
+  --field-edge:#c8c9de;
+  --tile-shadow:var(--frame-shadow);
+  --button-fill:linear-gradient(112deg,#6854e4,#5943cc);
+}
+[data-theme="lianlian"] .dashboard-shell:not(.embedded-tool) .app-head {
+  container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr);
+  padding:0; gap:16px; margin-bottom:18px;
+}
+.app-head .page-cover {
+  padding:clamp(24px,3cqw,38px) clamp(28px,3.8cqw,50px);
+  display:grid; align-content:center; min-height:144px;
+}
+.page-cover .cover-art { width:min(51%,425px); background-position:center 19%; }
+.page-cover .cover-stars { left:auto; right:min(43%,390px); top:17%; width:clamp(45px,7cqw,75px); }
+.page-cover h1 { margin:9px 0 0; font-size:clamp(28px,3.6cqw,38px); }
+@container (max-width:740px) {
+  .app-head .page-cover { padding:24px; min-height:129px; border-radius:19px; }
+  .page-cover .cover-byline { font-size:10px; letter-spacing:.12em; }
+  .page-cover .cover-stars { display:none; }
+  .page-cover .cover-art { width:48%; }
+}
+@media (max-width:760px) {
+  [data-theme="lianlian"] .dashboard-shell:not(.embedded-tool) .app-head { gap:12px; margin-bottom:12px; }
+  .app-head .page-cover { min-height:124px; padding:47px 16px 21px; }
+  .page-cover .cover-art { width:56%; background-position:50% 13%; }
+  .page-cover .cover-byline { font-size:9px; gap:6px; letter-spacing:.06em; }
+  .page-cover h1 { margin-top:6px; font-size:clamp(19px,5.45vw,26px); max-width:64%; }
+}
+@media (max-width:380px) {
+  .page-cover .cover-byline { font-size:8px; }
+  .page-cover .cover-art { width:52%; mask-image:linear-gradient(90deg,transparent 3%,#000 55%); }
+  .page-cover h1 { font-size:17px; }
+}
+
+/* 通用内容与表单 */
+[data-theme="lianlian"] .login-page { background:transparent; }
+[data-theme="lianlian"] .app .card {
+  box-shadow:var(--tile-shadow);
+}
+[data-theme="lianlian"] .app .card:not(.deploy-hero,.gallery-empty) {
+  border-color:#fff; background-image:linear-gradient(123deg,#ffffff00 50%,#f3f1ff88);
+}
+[data-theme="lianlian"] .app .feature-card:is(:hover,:focus-within,.expanded) {
+  border-color:#b1a2fc; box-shadow:0 6px 21px -5px #644dc431;
+}
+[data-theme="lianlian"] .app :is(h2,h3):has(> .panel-icon) {
+  display:flex; align-items:center; gap:11px; font-size:17px; font-weight:700; line-height:1.45;
+}
+[data-theme="lianlian"] .panel-icon {
+  display:inline-grid; place-items:center; flex:none; width:36px; height:36px; border-radius:11px;
+  color:var(--tone,var(--accent)); background:color-mix(in srgb,currentColor 10%,white);
+}
+.panel-icon svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.panel-icon[data-tone=teal] { --tone:#0d9589; }
+.panel-icon[data-tone=blue] { --tone:#427ae6; }
+.panel-icon[data-tone=pink] { --tone:#d94f95; }
+.panel-icon[data-tone=orange] { --tone:#ce721d; }
+[data-theme="lianlian"] .app :is(.grp-desc,.page-head p,.section-head p) { color:var(--text3); font-size:13px; line-height:1.65; }
+[data-theme="lianlian"] .app .grp-name { font-weight:650; }
+[data-theme="lianlian"] .app :is(.btn,.icon-btn,.sb-trigger,.primary,.primary-btn,.secondary-btn,.refresh-btn,.range-trigger) {
+  transition:background-color .16s,border-color .16s,box-shadow .16s;
+}
+[data-theme="lianlian"] .app :is(.btn,.secondary-btn,.refresh-btn,.range-trigger) {
+  border-radius:10px; border-color:var(--field-edge);
+}
+[data-theme="lianlian"] .app :is(.btn,.secondary-btn,.refresh-btn,.range-trigger):not(:disabled):hover {
+  border-color:var(--accent); background:var(--accentDim); color:var(--accent);
+}
+[data-theme="lianlian"] .app :is(.btn-primary,.security-forms>.card:not(.devices)>.btn,.connections .primary,.section-card .primary-btn,.deploy-hero .btn,.gallery-add) {
+  background:var(--button-fill); color:white; border-color:transparent; border-radius:11px;
+  box-shadow:0 4px 10px -4px rgb(90 70 202 / 32%);
+}
+[data-theme="lianlian"] .app :is(.btn-primary,.security-forms>.card:not(.devices)>.btn,.connections .primary,.section-card .primary-btn,.deploy-hero .btn,.gallery-add):not(:disabled):hover {
+  background:#513cc4; color:white; box-shadow:0 6px 15px -4px rgb(90 70 202 / 40%);
+}
+[data-theme="lianlian"] .app :is(.btn-danger,.btn-danger-solid,.btn-danger:hover,.btn-danger-solid:hover) {
+  background:#fff1f5; color:var(--danger); border-color:#f6cbdb;
+}
+[data-theme="lianlian"] .app :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),textarea,select,.sb-trigger) {
+  border-color:var(--field-edge); background-color:#fbfbff; border-radius:10px;
+}
+[data-theme="lianlian"] .app :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select,.sb-trigger):focus-visible {
+  outline:3px solid #e6e2fc; outline-offset:0; border-color:var(--accent);
+}
+[data-theme="lianlian"] .app .directory-cover input[type=search] { border-radius:14px; background:white; border-color:transparent; }
+[data-theme="lianlian"] .app .password-field input { padding-right:45px; }
+[data-theme="lianlian"] .app .password-eye { background:transparent; }
+[data-theme="lianlian"] .password-eye .eye-slash { stroke:currentColor; }
+[data-theme="lianlian"] .app :is(.segmented,.ability-tabs,.resource-segmented,.log-tabs) {
+  border:1px solid var(--border); background:var(--bg); padding:4px; gap:4px; border-radius:12px;
+}
+[data-theme="lianlian"] .app :is(.segmented,.ability-tabs,.resource-segmented,.log-tabs) button {
+  background:none; border:none; color:var(--text2); border-radius:8px; font-weight:600;
+}
+[data-theme="lianlian"] .app :is(.segmented,.ability-tabs,.resource-segmented,.log-tabs) button:is(.active,[aria-pressed=true]) {
+  color:var(--accent); background:white; box-shadow:0 2px 6px #28245717;
+}
+[data-theme="lianlian"] .app :is(.segmented,.ability-tabs,.resource-segmented,.log-tabs) button:hover { color:var(--accent); }
+
+/* 部署、终端 */
+[data-theme="lianlian"] .deploy-options { display:flex; flex-wrap:wrap; align-items:center; gap:12px 30px; }
+[data-theme="lianlian"] .deploy-options h2 { margin:0; }
+[data-theme="lianlian"] .local-wizard-head { margin-bottom:16px; }
+[data-theme="lianlian"] .local-warning { background:#fff5f8; border-color:#f2d6e2; padding:16px; }
+[data-theme="lianlian"] .local-blocked-panel .btn { background:white; }
+[data-theme="lianlian"] .status-item { padding:14px; border-radius:12px; }
+[data-theme="lianlian"] .app-head .protocol-switcher {
+  padding:14px 20px; border:1px solid white; background:#ffffffee; border-radius:16px; box-shadow:var(--tile-shadow);
+  gap:10px 14px; min-width:0;
+}
+[data-theme="lianlian"] .protocol-switcher label { color:var(--text); font-weight:650; font-size:15px; }
+[data-theme="lianlian"] .protocol-switcher .protocol-hint { flex:1 1 270px; }
+[data-theme="lianlian"] .protocol-switcher .btn { color:var(--accent); min-height:38px; }
+[data-theme="lianlian"] .terminal-node { flex-wrap:wrap; }
+[data-theme="lianlian"] .terminal-layout .badge.running { background:#e6f8f2; color:#116b59; border-color:#cbece1; }
+[data-theme="lianlian"] .connection-step { border-top:1px solid var(--border); padding-top:18px; }
+[data-theme="lianlian"] .terminal-layout .terminal-block { border-radius:12px; border-color:#e4e3f7; }
+[data-theme="lianlian"] .terminal-layout .terminal-block code { min-width:0; }
+.account-change { flex-wrap:wrap; }
+@media (min-width:1210px) {
+  [data-theme="lianlian"] .terminal-summary { grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+  [data-theme="lianlian"] .terminal-summary .engine-card { grid-column:auto; }
+  [data-theme="lianlian"] .terminal-node { align-items:flex-start; flex-direction:column; gap:8px; }
+  [data-theme="lianlian"] .engine-card .btn { padding-inline:10px; }
+}
+@media (max-width:540px) {
+  [data-theme="lianlian"] .app-head .protocol-switcher { padding:12px; gap:10px; }
+  [data-theme="lianlian"] .protocol-switcher .protocol-hint { flex-basis:100%; }
+  [data-theme="lianlian"] .protocol-switcher #qq-protocol { flex:1 1 100px; min-width:90px; max-width:100%; padding-inline:5px; }
+  [data-theme="lianlian"] .protocol-switcher .btn { padding-inline:7px; }
+}
+
+/* 同一行展示可比较的统计数据 */
+.diagnostic-totals { display:flex; gap:12px; flex-wrap:wrap; margin:12px 0; font-size:13px; color:var(--text2); }
+[data-theme="lianlian"] :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px;
+}
+[data-theme="lianlian"] .app :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) > * {
+  --tint:#674dd9;
+  background:color-mix(in srgb,var(--tint) 6%,white);
+  border:1px solid color-mix(in srgb,var(--tint) 11%,white); border-radius:13px;
+  padding:13px 15px; color:var(--text2); min-width:0;
+}
+[data-theme="lianlian"] .app :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) > :nth-child(2) { --tint:#258fbe; }
+[data-theme="lianlian"] .app :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) > :nth-child(3) { --tint:#d64e8e; }
+[data-theme="lianlian"] .app :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) > :nth-child(4) { --tint:#0f988b; }
+[data-theme="lianlian"] .app .log-metrics button:hover { border-color:var(--tint); }
+[data-theme="lianlian"] .app :is(.diagnostic-totals,.log-metrics,.usage-metrics) strong { display:block; font-size:23px; margin-top:4px; color:var(--text); }
+[data-theme="lianlian"] .app .log-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); width:min(100%,520px); margin-bottom:16px; background:#e9e9f8; }
+[data-theme="lianlian"] .app .log-tabs button { padding:9px 4px; font-size:14px; }
+[data-theme="lianlian"] .log-result .log-state { padding:3px 9px; border-radius:9px; background:var(--surface); }
+[data-theme="lianlian"] .log-result .log-state.replied { background:#e4f8ef; }
+[data-theme="lianlian"] .resource-toolbar { gap:12px; flex-wrap:wrap; }
+[data-theme="lianlian"] .resource-summary-main { row-gap:12px; }
+[data-theme="lianlian"] .resource-kpis { margin-bottom:14px; }
+[data-theme="lianlian"] .ai-model-api > .card { margin:0; }
+[data-theme="lianlian"] .ai-model-api :is(.page-head,.section-head) { align-items:center; }
+[data-theme="lianlian"] .ai-model-api .table-scroll { border-radius:13px; }
+[data-theme="lianlian"] .ai-model-api th { background:var(--bg); }
+[data-theme="lianlian"] .ai-model-api tbody tr:hover { background:#f9f9ff; }
+[data-theme="lianlian"] .ai-model-api .priority-list li { border-radius:12px; }
+@media(max-width:1000px) {
+  [data-theme="lianlian"] :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+}
+@media(max-width:480px) {
+  [data-theme="lianlian"] .app .log-tabs button { font-size:12px; padding-inline:1px; }
+  [data-theme="lianlian"] .app :is(.resource-kpis,.usage-metrics,.diagnostic-totals,.log-metrics) > * { padding:10px; }
+  [data-theme="lianlian"] .app .ai-model-api :is(.page-head,.section-head) { align-items:stretch; }
+}
+
+/* 人格、名单和设备 */
+[data-theme="lianlian"] :is(.persona-panel,.access-panel,.security-forms) { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+[data-theme="lianlian"] :is(.persona-panel,.access-panel,.security-forms) > .card { margin:0; }
+[data-theme="lianlian"] :is(.persona-panel,.access-panel) .grp { gap:10px; padding:13px 0; }
+[data-theme="lianlian"] .persona-panel .grp .btn-sm { border-radius:9px; cursor:pointer; padding-inline:12px; }
+[data-theme="lianlian"] .persona-panel .grp .btn-sm:hover { box-shadow:0 3px 8px #2c24551f; }
+[data-theme="lianlian"] .persona-panel .grp-name { overflow-wrap:anywhere; }
+[data-theme="lianlian"] .persona-panel .grp-desc { margin-top:3px; overflow-wrap:anywhere; }
+[data-theme="lianlian"] .access-list { display:flex; flex-direction:column; }
+[data-theme="lianlian"] .access-list .tag { flex:none; border-radius:9px; }
+.access-add { display:flex; gap:8px; margin-top:12px; }
+[data-theme="lianlian"] .access-add { padding-top:16px; margin-top:auto; }
+[data-theme="lianlian"] .access-add button.btn { padding-inline:15px; }
+[data-theme="lianlian"] .security-forms .password-field input { min-height:44px; }
+[data-theme="lianlian"] .security-forms > .card:not(.devices) > .btn { padding:9px 16px; margin-top:5px; }
+[data-theme="lianlian"] .device-limit { padding:14px; background:var(--bg); border-radius:12px; }
+@media(min-width:920px) {
+  [data-theme="lianlian"] :is(.persona-panel,.access-panel,.security-forms) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  [data-theme="lianlian"] :is(.persona-panel,.access-panel) > .card { grid-column:1/-1; }
+  [data-theme="lianlian"] .persona-panel:has(.preset-card + .preset-card) > .preset-card,
+  [data-theme="lianlian"] .access-panel > .access-list:not(.mixed-list) { grid-column:auto; }
+}
+@media(max-width:440px) {
+  .access-add { flex-wrap:wrap; }
+  .app .access-add input { min-width:100px; }
+  .access-add .sb-wrap { max-width:76px; }
+  [data-theme="lianlian"] .app :is(h2,h3):has(> .panel-icon) { font-size:16px; gap:8px; }
+  [data-theme="lianlian"] .panel-icon { width:32px; height:32px; border-radius:10px; }
+}
+
+/* 图集 */
+.gallery-panel .gallery-add { color:var(--on-accent); }
+.gallery-panel .gallery-empty { align-content:center; min-height:300px; border:1px dashed var(--control-border); }
+.gallery-empty .empty-art { width:112px; color:var(--accent); }
+[data-theme="lianlian"] .gallery-empty { border-color:#c5bfe8; background:linear-gradient(180deg,#ffffffb3,#fcfaff70); }
+[data-theme="lianlian"] .gallery-add { font-weight:500; }
+[data-theme="lianlian"] .gallery-remove-toggle { border-radius:11px; box-shadow:none; }
+[data-theme="lianlian"] .gallery-card { border-radius:16px; }
+@media(max-width:760px) {
+  .gallery-panel .gallery-toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; }
+  .gallery-panel .gallery-actions { display:contents; }
+  .gallery-panel .gallery-aspect-tabs { grid-row:2; grid-column:1/-1; display:grid; grid-template-columns:repeat(4,1fr); width:100%; }
+  .gallery-panel .gallery-aspect-tabs button { padding:9px 0; font-size:13px; }
+  .gallery-panel .gallery-add,.gallery-panel .gallery-remove-toggle { width:38px; height:38px; }
+  .access-panel .whitelist-search { flex:1 1 144px; }
+}

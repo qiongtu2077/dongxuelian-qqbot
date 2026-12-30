@@ -820,8 +820,7 @@ label.uninstall-row { cursor: pointer }
 
 .gallery-aspect-tabs { margin: 0; max-width: 100% }
 
-.gallery-add,
-.gallery-empty-add {
+.gallery-add {
   width: 42px;
   height: 42px;
   border: 1px solid var(--border);
@@ -868,11 +867,9 @@ label.uninstall-row { cursor: pointer }
 }
 
 .gallery-add:hover,
-.gallery-remove-toggle:hover,
-.gallery-empty-add:hover { transform: translateY(-1px); box-shadow: 0 14px 34px var(--shadow) }
+.gallery-remove-toggle:hover { transform: translateY(-1px); box-shadow: 0 14px 34px var(--shadow) }
 .gallery-add:disabled,
-.gallery-remove-toggle:disabled,
-.gallery-empty-add:disabled { opacity: .58; cursor: wait; transform: none }
+.gallery-remove-toggle:disabled { opacity: .58; cursor: wait; transform: none }
 
 .gallery-bulk-bar {
   display: flex;
@@ -896,12 +893,6 @@ label.uninstall-row { cursor: pointer }
   place-items: center;
   gap: 12px;
   color: var(--text2);
-}
-
-.gallery-empty-add {
-  width: 78px;
-  height: 78px;
-  font-size: 48px;
 }
 
 .gallery-grid {

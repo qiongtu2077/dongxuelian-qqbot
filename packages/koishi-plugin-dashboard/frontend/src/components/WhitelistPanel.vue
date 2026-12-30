@@ -1,8 +1,8 @@
 <template>
-  <div class="tab-panel-root">
+  <div class="tab-panel-root access-panel">
   <div class="card whitelist-head">
     <div>
-      <h2 style="margin:0">黑白名单管理</h2>
+      <h2 style="margin:0"><PanelIcon name="shield" tone="blue" />黑白名单管理</h2>
       <div style="font-size:13px;color:var(--text3);margin-top:4px">每 3 秒自动同步，QQ 指令修改也会实时反映</div>
     </div>
     <div class="whitelist-toolbar">
@@ -21,10 +21,10 @@
 
   <div v-if="loadError" class="card" style="color:var(--error);font-size:13px">加载失败：{{ loadError }}</div>
 
-  <div v-for="(wl, key) in lists" :key="key" class="card">
+  <div v-for="(wl, key) in lists" :key="key" class="card access-list" :class="{ 'mixed-list': isObjectList(wl) }">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h2 style="margin:0">{{ wl.label }}</h2>
-      <span style="font-size:12px;color:var(--text3)">{{ getVisibleCount(wl) }} / {{ getCount(wl) }} 条</span>
+      <h2 style="margin:0"><PanelIcon :name="key === 'userBlacklist' ? 'person' : 'people'" :tone="key === 'userBlacklist' ? 'pink' : isObjectList(wl) ? 'blue' : 'teal'" />{{ wl.label }}</h2>
+      <span class="tag">{{ getVisibleCount(wl) }} / {{ getCount(wl) }} 条</span>
     </div>
 
     <!-- 空状态 -->
@@ -34,14 +34,14 @@
     <!-- 列表 -->
     <div v-for="item in getVisibleItems(wl)" :key="item.key" class="grp" style="display:flex;justify-content:space-between;align-items:center">
       <span style="font-family:monospace;font-size:14px;min-width:0;overflow-wrap:anywhere">{{ item.label }}</span>
-      <button class="btn btn-sm" style="background:color-mix(in srgb, var(--error) 20%, transparent);color:var(--error)" @click="removeDisplayItem(key, item)">删除</button>
+      <button class="btn btn-sm btn-danger" @click="removeDisplayItem(key, item)">删除</button>
     </div>
 
     <!-- 添加 -->
-    <div style="display:flex;gap:8px;margin-top:12px">
+    <div class="access-add">
       <SelectBox v-if="isObjectList(wl)" v-model="newTypes[key]" :options="typeOptions" style="flex:0 0 96px" />
       <input v-model="newValues[key]" :placeholder="inputPlaceholder(wl)" style="flex:1;font-family:monospace" @keyup.enter="addItem(key)" />
-      <button class="btn btn-sm" @click="addItem(key)">添加</button>
+      <button class="btn btn-sm btn-primary" @click="addItem(key)">添加</button>
     </div>
 
     <div v-if="msgs[key]" style="margin-top:8px;font-size:12px" :style="{color: msgs[key]?.type === 'ok' ? 'var(--success)' : 'var(--error)'}">{{ msgs[key]?.text }}</div>
@@ -50,6 +50,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { ref, reactive, inject, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { fetchWhitelist, updateWhitelist } from '../api'
 import type { MessageState, ShowAdminDialog, WhitelistBuckets, WhitelistData, WhitelistEntry, WhitelistMap } from '../types'
@@ -67,7 +68,7 @@ interface WhitelistDisplayItem {
 
 export default {
   name: 'WhitelistPanel',
-  components: { SelectBox },
+  components: { PanelIcon, SelectBox },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const lists = ref<WhitelistMap>({})

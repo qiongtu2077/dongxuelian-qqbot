@@ -1,32 +1,37 @@
 <template>
-  <div class="login-page">
+  <main class="login-page">
+    <div class="login-frame">
     <LoginBackdrop />
     <div class="login-sidebar themed-scrollbar">
       <div class="login-sidebar-inner">
-        <div class="login-brand"><span aria-hidden="true">莲</span> LianBoard</div>
+        <div class="login-brand"><LianMark /> LianBoard</div>
         <h1 class="gate-title">登录控制台</h1>
         <template v-if="!electronDeployer">
         <p class="gate-copy">使用访问密码进入莲莲控制台。</p>
         <div v-if="notice" class="gate-error" style="color:var(--success)">{{ notice }}</div>
 
-        <PasswordField
-          v-model="password"
-          placeholder="密码"
-          autocomplete="current-password"
-          autofocus
-          @enter="doLogin"
-        />
+        <div class="login-label">
+          <span>访问密码</span>
+          <button type="button" :aria-expanded="showReset" @click="showReset = !showReset">忘记密码？</button>
+        </div>
+        <div class="login-password">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>
+          <PasswordField
+            v-model="password"
+            placeholder="请输入访问密码"
+            autocomplete="current-password"
+            autofocus
+            @enter="doLogin"
+          />
+        </div>
 
         <button class="btn gate-submit" @click="doLogin" :disabled="loading">
           {{ loading ? '验证中...' : '登录' }}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
         </button>
 
-        <button v-if="allowSource" class="btn btn-ghost" type="button" @click="$emit('source-login')">重新验证当前来源</button>
+        <button v-if="allowSource" class="btn btn-ghost source-login" type="button" @click="$emit('source-login')">重新验证当前来源</button>
         <div v-if="error" class="gate-error" role="alert">{{ error }}</div>
-
-        <div style="text-align:center;margin-top:14px">
-          <a href="#" style="color:var(--text3);font-size:12px;text-decoration:none" @click.prevent="showReset = !showReset">忘记密码?</a>
-        </div>
 
         <Transition name="fade">
           <div v-if="showReset" style="margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--input)">
@@ -48,7 +53,8 @@
         <div v-if="electronDeployer && loading" style="margin-top:12px;color:var(--text3);font-size:13px;text-align:center">正在登录…</div>
       </div>
     </div>
-  </div>
+    </div>
+  </main>
 </template>
 
 <script lang="ts">
@@ -58,11 +64,12 @@ import { isElectronDeployerEnv } from '../electron-deployer'
 import type { MessageState } from '../types'
 import { errorMessage, messageFromData } from '../types'
 import LoginBackdrop from './LoginBackdrop.vue'
+import LianMark from './LianMark.vue'
 import PasswordField from './PasswordField.vue'
 
 export default {
   name: 'LoginPage',
-  components: { LoginBackdrop, PasswordField },
+  components: { LoginBackdrop, PasswordField, LianMark },
   props: {
     notice: { type: String, default: '' },
     allowSource: { type: Boolean, default: false },

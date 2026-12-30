@@ -1,0 +1,143 @@
+.agent-art,.agent-title span { display:none; }
+:root[data-theme=lianlian] {
+  --border:#e5e5f1;
+  --control-border:#c8c9de;
+  --text2:#51536e;
+  --accentDim:#efedff;
+  --raised:#f5f4ff;
+  --font-ui:"Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+}
+[data-theme=lianlian] .shell {
+  font-size:14px; padding:var(--frame-gap); gap:var(--frame-gap);
+  grid-template-columns:var(--nav-size) minmax(0,1fr);
+}
+[data-theme=lianlian] .sidebar {
+  top:var(--frame-gap); height:calc(100dvh - 2 * var(--frame-gap));
+  scrollbar-width:thin;
+}
+[data-theme=lianlian] .brand-mark {
+  background:linear-gradient(135deg,#8275ef,#6244cd); border-radius:13px;
+  box-shadow:0 4px 12px #695be136;
+}
+[data-theme=lianlian] .sidebar-brand strong { font-size:18px; }
+[data-theme=lianlian] .nav-group p {
+  color:#726a99; font-size:12px; display:flex; align-items:center; gap:10px;
+}
+[data-theme=lianlian] .nav-group p::after {
+  content:""; height:1px; flex:1; background:linear-gradient(90deg,#dcd4fa,transparent);
+}
+[data-theme=lianlian] .nav-group button { border:0; }
+@media(min-width:761px) and (max-height:960px) {
+  [data-theme=lianlian] .sidebar { padding-block:12px; }
+  [data-theme=lianlian] .sidebar-brand { padding-block:2px 6px; }
+  [data-theme=lianlian] .nav-group { margin-top:9px; }
+  [data-theme=lianlian] .nav-group p { margin-bottom:3px; }
+  [data-theme=lianlian] .sidebar .nav-group button { min-height:40px; margin-block:2px; padding-block:4px; }
+}
+@media(min-width:761px) and (max-height:820px) and (pointer:fine) {
+  [data-theme=lianlian] .sidebar .nav-group button { min-height:36px; margin-block:1px; padding-block:3px; }
+  [data-theme=lianlian] .nav-group { margin-top:6px; }
+}
+[data-theme=lianlian] .workspace { margin-inline:auto; padding:0; }
+[data-theme=lianlian] .topbar {
+  position:relative; isolation:isolate; display:grid; overflow:hidden; align-content:center; justify-content:stretch;
+  gap:10px; min-height:132px; border-radius:21px; padding:16px 26px;
+  background:linear-gradient(112deg,#e1ddfb,#f0ecff 45%,#ffe8f8 73%);
+}
+[data-theme=lianlian] .topbar::before {
+  position:absolute; inset:0; z-index:-1; content:"";
+  background:radial-gradient(#6551bf38 1px,transparent 1.4px) 0 0/10px 10px;
+  mask-image:linear-gradient(120deg,black,transparent 13%,transparent 40%,black 70%);
+}
+[data-theme=lianlian] .agent-art {
+  display:block; position:absolute; z-index:-1; inset:0 0 0 auto; width:min(48%,405px);
+  mask-image:linear-gradient(95deg,transparent 2%,#000 40%); background-size:cover; background-position:50% 19%;
+}
+[data-theme=lianlian] .agent-title { display:flex; flex-direction:column; gap:3px; }
+[data-theme=lianlian] .agent-title span { display:block; letter-spacing:.16em; font-size:10px; font-weight:700; color:var(--accent); }
+[data-theme=lianlian] .top-actions :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center;
+  padding:6px 13px; font-size:13px; border-radius:10px; font-weight:600; min-height:34px;
+}
+[data-theme=lianlian] .top-actions :is(a,.secondary) { background:var(--card); border:1px solid var(--border); }
+[data-theme=lianlian] :is(button.secondary,.top-actions a):hover { color:var(--accent); border-color:var(--accent); }
+[data-theme=lianlian] :is(.panel,.chat-layout) { box-shadow:var(--frame-shadow); border:1px solid white; border-radius:18px; }
+[data-theme=lianlian] :is(.panel,.chat-layout) h2 { font-size:18px; }
+/* 输入区由附件撑高，聊天记录只占剩余空间。短屏允许整页向下滚动。 */
+[data-theme=lianlian] .workspace:has(> .chat-layout) { display:flex; flex-direction:column; }
+[data-theme=lianlian] .chat-layout {
+  flex:1 0 auto; height:auto; grid-template-rows:auto minmax(152px,1fr) auto;
+}
+[data-theme=lianlian] .messages { contain:size; }
+[data-theme=lianlian] .chat-meta { font-size:12px; }
+[data-theme=lianlian] .chat-meta span { padding:5px 9px; background:var(--bg); border-radius:8px; }
+[data-theme=lianlian] .messages > .empty {
+  margin:auto; align-content:center; gap:14px; border:0; font-size:15px;
+}
+[data-theme=lianlian] .messages > .empty::before {
+  content:"✦"; font-size:40px; color:var(--accent); background:var(--accentDim);
+  width:74px; line-height:74px; border-radius:26px; text-align:center; transform:rotate(12deg);
+}
+[data-theme=lianlian] .composer { border-radius:18px; padding:15px; border-color:#dfdef1; box-shadow:0 5px 23px #4935930f; }
+[data-theme=lianlian] .composer:focus-within { border-color:var(--accent); }
+[data-theme=lianlian] .composer-left { flex-wrap:wrap; }
+[data-theme=lianlian] .composer textarea { box-shadow:none; padding:12px; }
+[data-theme=lianlian] .composer-actions button { padding-inline:20px; border-radius:11px; }
+[data-theme=lianlian] :is(.empty,.skill-card,.tool-card,.persona-card,.plan-card,.approval-card,.metric,.setting-grid > *) { border-radius:13px; }
+[data-theme=lianlian] input { accent-color:var(--accent); }
+[data-theme=lianlian] .panel .metric {
+  --tint:#674dd9;
+  background:color-mix(in srgb,var(--tint) 6%,white);
+  border-color:color-mix(in srgb,var(--tint) 11%,white); overflow-wrap:anywhere;
+}
+[data-theme=lianlian] .panel .metric:nth-child(4n+2) { --tint:#258fbe; }
+[data-theme=lianlian] .panel .metric:nth-child(4n+3) { --tint:#d64e8e; }
+[data-theme=lianlian] .panel .metric:nth-child(4n) { --tint:#0f988b; }
+[data-theme=lianlian] .setting-grid label:has(input[type=checkbox]) {
+  display:flex; align-items:center; justify-content:space-between;
+  min-height:58px; padding:14px; cursor:pointer;
+}
+[data-theme=lianlian] .setting-grid input[type=checkbox] {
+  appearance:none; width:39px; height:23px; flex:none; margin:0; padding:3px; border:0;
+  border-radius:20px; background:#9496b0; box-shadow:none; cursor:pointer;
+}
+[data-theme=lianlian] .setting-grid input[type=checkbox]::before {
+  content:""; display:block; width:17px; height:17px; border-radius:50%;
+  background:white; box-shadow:0 2px 4px #19164230; transition:transform .18s;
+}
+[data-theme=lianlian] .setting-grid input[type=checkbox]:checked { background:var(--accent); }
+[data-theme=lianlian] .setting-grid input[type=checkbox]:checked::before { transform:translateX(16px); }
+[data-theme=lianlian] .setting-grid input:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+[data-theme=lianlian] .setting-grid input[type=number] { width:100%; min-width:0; background:white; box-shadow:none; }
+@media(forced-colors:active) {
+  [data-theme=lianlian] .setting-grid input[type=checkbox] { appearance:auto; }
+  [data-theme=lianlian] .setting-grid input[type=checkbox]::before { display:none; }
+}
+@media(min-width:1101px) {
+  [data-theme=lianlian] .metric-grid:has(> :nth-child(3):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:760px) {
+  [data-theme=lianlian] .shell .sidebar { top:0; height:auto; border-radius:18px; margin-bottom:12px; }
+  [data-theme=lianlian] .sidebar .mobile-nav-trigger { background:var(--nav-glow); border:0; color:white; border-radius:12px; }
+  [data-theme=lianlian] .sidebar.menu-open #agent-navigation { gap:0 8px; padding:4px; }
+  [data-theme=lianlian] .nav-group button.active::after { display:none; }
+  [data-theme=lianlian] .metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  [data-theme=lianlian] .metric-grid strong { font-size:18px; }
+  [data-theme=lianlian] .metric-grid .metric { padding:11px; }
+  [data-theme=lianlian] .metric-grid .metric:last-child:nth-child(odd) { grid-column:1/-1; }
+  [data-theme=lianlian] .topbar { min-height:110px; gap:8px; padding:12px; border-radius:16px; }
+  [data-theme=lianlian] .agent-art { width:52%; background-position:50% 7%; }
+  [data-theme=lianlian] .top-actions :is(a,button) { font-size:12px; padding:5px 9px; min-height:31px; }
+  [data-theme=lianlian] .shell:has(.chat-layout) {
+    display:flex; flex-direction:column; gap:0;
+    padding-bottom:max(var(--frame-gap),env(safe-area-inset-bottom));
+  }
+  [data-theme=lianlian] .workspace:has(> .chat-layout) { flex:1 0 auto; }
+  [data-theme=lianlian] .composer { padding:9px; }
+  [data-theme=lianlian] .chat-meta { font-size:11px; }
+  [data-theme=lianlian] .chat-meta span { padding:3px 6px; }
+}
+@media(max-width:400px) {
+  [data-theme=lianlian] .nav-group button { gap:6px; padding-inline:5px; font-size:13px; }
+  [data-theme=lianlian] .top-actions :is(a,button) { padding-inline:6px; }
+}

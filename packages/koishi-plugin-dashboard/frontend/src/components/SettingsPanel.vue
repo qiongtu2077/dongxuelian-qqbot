@@ -1,7 +1,7 @@
 <template>
   <div v-if="!isElectronDeployer" class="security-forms">
     <div class="card">
-      <h2>访问密码</h2>
+      <h2><PanelIcon name="lock" />访问密码</h2>
       <div style="color:var(--text2);font-size:13px;margin-bottom:8px">登录 Dashboard 所需的密码</div>
       <div style="color:var(--text3);font-size:11px;margin-bottom:12px">支持大小写字母、数字、下划线及特殊字符，最少 3 位</div>
       <PasswordField v-model="accessNew" placeholder="新访问密码" autocomplete="new-password" @enter="changeAccess" />
@@ -9,7 +9,7 @@
       <div v-if="accessMsg" style="margin-top:8px;font-size:12px" :style="{color: accessMsg.type === 'ok' ? 'var(--success)' : 'var(--error)'}">{{ accessMsg.text }}</div>
     </div>
     <div class="card">
-      <h2>管理员密码</h2>
+      <h2><PanelIcon name="shield" tone="blue" />管理员密码</h2>
       <div style="color:var(--text2);font-size:13px;margin-bottom:8px">用于网页控制台的管理员验证。已配对手机使用设备身份访问工具。</div>
       <div style="color:var(--text3);font-size:11px;margin-bottom:12px">支持大小写字母、数字、下划线及特殊字符，最少 3 位</div>
       <PasswordField v-model="adminOld" placeholder="当前管理员密码" autocomplete="current-password" @enter="changeAdmin" />
@@ -22,6 +22,7 @@
 </template>
 
 <script lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { inject, ref } from 'vue'
 import { changePassword, clearDashboardSession } from '../api'
 import type { MessageState, ShowAdminDialog } from '../types'
@@ -31,7 +32,7 @@ import DeviceManager from './DeviceManager.vue'
 
 export default {
   name: 'SettingsPanel',
-  components: { PasswordField, DeviceManager },
+  components: { PanelIcon, PasswordField, DeviceManager },
   setup() {
     const showAdminDialog = inject<ShowAdminDialog>('showAdminDialog')
     const isElectronDeployer = inject('isElectronDeployer', false)

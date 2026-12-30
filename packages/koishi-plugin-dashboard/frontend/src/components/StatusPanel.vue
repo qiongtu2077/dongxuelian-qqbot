@@ -1,6 +1,6 @@
 <template>
   <section id="system-status" class="card model-status" tabindex="-1" aria-labelledby="system-status-title">
-    <h2 id="system-status-title">系统状态</h2>
+    <h2 id="system-status-title"><PanelIcon name="pulse" tone="teal" />系统状态</h2>
     <p v-if="loading" role="status">正在读取模型配置…</p>
     <p v-else-if="failed" class="msg err" role="alert">模型状态暂不可用 <button class="btn btn-sm" @click="load">重试</button></p>
     <dl v-else class="model-status-fields">
@@ -11,6 +11,7 @@
 </template>
 
 <script setup lang="ts">
+import PanelIcon from './PanelIcon.vue'
 import { onMounted, ref } from 'vue'
 import { fetchStatus } from '../api'
 import type { StatusData } from '../types'

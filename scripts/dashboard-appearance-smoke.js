@@ -9,7 +9,7 @@ const { apiMock, jsonResponse } = require('./dashboard-smoke/mock-api')
 
 const output = path.join(ROOT, 'tmp', 'dashboard-appearance')
 const origin = 'http://127.0.0.1:15151'
-const themes = ['dark-gold', 'light', 'forest-green', 'monet-purple', 'ocean-cyan', 'graphite-blue', 'clear-water', 'crimson-red', 'sakura-pink']
+const themes = ['lianlian', 'dark-gold', 'light', 'forest-green', 'monet-purple', 'ocean-cyan', 'graphite-blue', 'clear-water', 'crimson-red', 'sakura-pink']
 const menu = ['部署', '终端控制', 'AI模型与API配置', '人格实验室', '功能与指令', '黑白名单', '安全设置', 'Agent 控制台', '资源中心', '日志中心', '莲莲图集']
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png' }
 const builds = { dashboard: path.join(ROOT, 'packages/koishi-plugin-dashboard/frontend/dist'), agent: path.join(ROOT, 'packages/agent-console/dist') }
@@ -89,13 +89,17 @@ async function captureTheme(page, state, theme) {
   await page.goto(origin + '/dashboard/', {waitUntil:'load'})
   await page.waitForFunction(() => document.querySelector('.login-art img')?.naturalWidth > 0)
   assert.equal(state.images.length, 1, 'cold login image count')
+  assert.equal(state.images[0][0], 'lian.webp')
   assert.ok(state.images[0][1] <= 400000)
   await measure(page, theme + '-login', true)
   const ratios = { login:await contrast(page,'.gate-copy'), field:await contrast(page,'.login-page input','borderTopColor',3) }
+  state.images = []
   state.trusted = true
   await dashboard(page,'ai-model-api')
   await page.waitForSelector('.usage-metrics')
   await measure(page,theme + '-models',true)
+  assert.equal(!!await page.$('.page-cover .cover-art'), theme === 'lianlian')
+  assert.deepEqual(state.images.map(([name]) => name), theme === 'lianlian' ? ['lian.webp'] : [])
   ratios.navigation = await contrast(page,'.sidebar-item.active')
   await page.click('.range-trigger')
   await page.waitForSelector('.calendar-grid .endpoint')
@@ -103,6 +107,9 @@ async function captureTheme(page, state, theme) {
   await page.click('.range-popover .actions button')
   await page.click('.sidebar-action[aria-haspopup="dialog"]')
   await page.waitForSelector('dialog[open] .theme-card.active')
+  assert.equal(await page.$$eval('.theme-card',items => items.length), themes.length)
+  assert.equal(await page.$eval('.theme-featured',item => item.getAttribute('aria-label')), '莲莲')
+  assert.equal(await page.$eval('.theme-featured',item => item.getAttribute('aria-pressed')), String(theme === 'lianlian'))
   assert.equal(await page.evaluate(() => document.activeElement.matches('.theme-card.active')),true)
   await measure(page,theme + '-dialog',true)
   for (let i=0; i<12; i++) await page.keyboard.press('Tab')
@@ -113,6 +120,8 @@ async function captureTheme(page, state, theme) {
   await page.waitForSelector('.resource-task-row')
   await measure(page,theme + '-resource',true)
   ratios.content = await contrast(page,'.resource-task-content b')
+  assert.ok(state.images.every(([name]) => name === 'lian.webp'), '主题面板不应预载其他轮播插画')
+  state.images = []
   await page.goto(origin + '/agent/')
   await page.waitForSelector('.composer-input-wrapper textarea')
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme),theme)
@@ -120,8 +129,31 @@ async function captureTheme(page, state, theme) {
   assert.equal(await page.$$eval('.nav-group button',items => items.length),13)
   await measure(page,theme + '-agent',true)
   ratios.chat = await contrast(page,'.topbar h1','color',3)
-  assert.equal(state.images.length,1,'workspace should not download login artwork')
+  assert.deepEqual(state.images.map(([name]) => name), theme === 'lianlian' ? ['lian.webp'] : [])
+  if (theme === 'lianlian') {
+    await page.locator('button::-p-text(运行配置)').click()
+    await page.waitForSelector('.setting-grid input[type="checkbox"]')
+    await measure(page, 'lianlian-runtime')
+  }
   return ratios
+}
+
+/** 从原有风格选中莲莲，验证即时切换和再次进入页面时的持久化。 */
+async function selectLianlian(page) {
+  await dashboard(page, 'control')
+  await page.click('.sidebar-action[aria-haspopup="dialog"]')
+  await page.click('.theme-featured')
+  await page.waitForSelector('.page-cover .cover-art')
+  assert.equal(await page.evaluate(() => localStorage.getItem('dashboard_theme')), 'lianlian')
+  await dashboard(page, 'logs')
+  await page.waitForSelector('.page-cover .cover-art')
+  assert.equal(await page.$eval('.sidebar-action',el => el.title), '界面风格：莲莲')
+  const coverWidth = await page.$eval('.page-cover', el => el.clientWidth)
+  await page.click('.sidebar-toggle')
+  await page.waitForSelector('.dashboard-sidebar.collapsed')
+  assert.equal(await page.$eval('.page-cover', el => el.clientWidth), coverWidth)
+  assert.equal(await page.$eval('.sidebar-item.active', el => el.getAttribute('aria-label')), '日志中心')
+  await page.click('.sidebar-toggle')
 }
 
 /** 在六个宽度走遍主菜单、键盘抽屉和 Agent 编辑框。 */
@@ -132,7 +164,24 @@ async function checkWidths(page) {
       await dashboard(page,tab)
       await measure(page,width + '-' + tab)
       if (tab === 'features') {
-        if (width <= 760) await page.click('.sidebar-toggle')
+        await page.waitForSelector('.directory-cover .active-view-label')
+        await page.click('.feature-toggle')
+        await page.waitForSelector('.feature-card.expanded .feature-details')
+        await page.click('.jump-link')
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'command-directory')
+        await page.evaluate(() => window.scrollTo(0,0))
+        if (width <= 760) {
+          if (await page.evaluate(() => document.documentElement.dataset.theme === 'lianlian')) {
+            assert.ok(await page.evaluate(() => document.querySelector('.dashboard-sidebar').getBoundingClientRect().bottom <
+              document.querySelector('.directory-cover').getBoundingClientRect().top))
+            await page.click('.mobile-theme')
+            await page.waitForSelector('dialog[open] .theme-featured.active')
+            await page.keyboard.press('Escape')
+            await page.waitForSelector('dialog:not([open])')
+            assert.equal(await page.evaluate(() => document.activeElement.matches('.mobile-theme')),true)
+          }
+          await page.click('.sidebar-toggle')
+        }
         assert.deepEqual(await page.$$eval('.sidebar-nav button',items => items.map(b => b.getAttribute('aria-label'))), menu)
         if (width <= 760) { await page.keyboard.press('Escape'); await page.waitForSelector('.sidebar-toggle[aria-expanded="false"]') }
       }
@@ -147,6 +196,41 @@ async function checkWidths(page) {
     await measure(page,width + '-agent')
     if (width===900) assert.ok(await page.$eval('.nav-group button', b=>parseFloat(getComputedStyle(b).fontSize))>=12)
   }
+}
+
+/** 走真实粘贴处理和触屏发送路径，请求只交给本机的模拟接口。 */
+async function checkShortChat(page) {
+  const send = '.composer-actions button'
+  for (const [width,height,count] of [[320,568,1],[360,640,4]]) {
+    await page.setViewport({width,height,isMobile:true,hasTouch:true})
+    await page.goto(origin + '/agent/')
+    const field = await page.waitForSelector('[data-theme=lianlian] .composer textarea')
+    await field.evaluate(async (input,n) => {
+      const data = new DataTransfer()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 12
+      const png = await new Promise(resolve => canvas.toBlob(resolve,'image/png'))
+      for (let i=0; i<n; i++) data.items.add(new File([png], i+'.png', {type:png.type}))
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    },count)
+    await page.waitForFunction(n => document.querySelectorAll('.composer-image img').length === n,{},count)
+    await page.waitForSelector(send + ':enabled')
+    await page.evaluate(() => window.scrollTo(0,document.documentElement.scrollHeight))
+    await measure(page,'chat-'+width+'-'+count,true)
+    const reachable = await page.$eval(send, button => {
+      const box = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.left + box.width/2,box.top + box.height/2)
+      return box.top >= 0 && box.bottom <= innerHeight && box.height >= 44 && button.contains(hit)
+    })
+    assert.ok(reachable, width+'×'+height+' 粘贴 '+count+' 张图后应能点到发送按钮')
+    assert.ok(await page.$eval('.messages', el => el.clientHeight > 0), '消息区不能被挤掉')
+    const [request] = await Promise.all([
+      page.waitForRequest(req => req.method()==='POST' && req.url().endsWith('/agent/chat')),
+      page.tap(send)
+    ])
+    assert.equal(JSON.parse(request.postData()).images.length,count)
+  }
+  await page.setViewport({width:1440,height:900,isMobile:false,hasTouch:false})
 }
 
 /** 在截图对应的中宽窗口和宽屏核对部署标题、面板及菜单收放的位置。 */
@@ -223,10 +307,13 @@ async function main() {
     for (const theme of themes) report[theme]=await captureTheme(page,state,theme)
     await checkDeployAlignment(page)
     await checkWidths(page)
+    await selectLianlian(page)
+    await checkWidths(page)
+    await checkShortChat(page)
     await checkSession(page,state)
     assert.deepEqual(errors,[])
     fs.writeFileSync(path.join(output,'contrast.json'),JSON.stringify(report,null,2))
-    console.log('Dashboard and Agent appearance passed: 9 themes, 47 screenshots, six responsive widths and two desktop menu alignment checks')
+    console.log('Dashboard and Agent appearance passed: 10 themes, 54 screenshots, six responsive widths, two short touch screens and two desktop menu alignment checks')
   } finally { await browser.close() }
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
