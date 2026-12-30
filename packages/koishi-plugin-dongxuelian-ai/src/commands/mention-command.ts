@@ -84,8 +84,9 @@ export async function handleMentionCommand(session: MentionSession, groupId: str
     const body = bodies[index]
     const ts = body?.sentAt ?? row.ts
     const nickname = body?.nickname || row.user || '群友'
-    // 真实 uin 用于显示群友头像。标题只写入原生昵称栏，即使客户端覆盖昵称也不在正文重复。
-    const name = `${index + 1}. ${nickname} ${todayCst(new Date(ts))} ${formatShanghaiTime24h(ts)}`
+    const name = `${index + 1}. ${nickname}`
+    // OneBot 的节点时间用 Unix 秒。只将展示时间取整到分钟，排序和定位继续用原始时间戳。
+    const time = Math.floor(ts / 60000) * 60
     const content: MentionSegment[] = []
     if (body) {
       for (const segment of body.segments) {
@@ -94,15 +95,16 @@ export async function handleMentionCommand(session: MentionSession, groupId: str
     } else {
       content.push({ type: 'text', data: { text: row.content || '@' + userId } })
     }
-    return { type: 'node', data: { name, uin: String(row.userId || '10000'), content } }
+    return { type: 'node', data: { name, uin: String(row.userId || '10000'), time, content } }
   })
   const bot = { name: '东雪莲pro', uin: String(session.selfId || session.bot?.selfId || '10000') }
   const summary = `近5天有 ${matches.length} 条消息 @了你，显示最近 ${rows.length} 条，1 为最新。`
   const footer = '发送「定位消息 1」可跳转到第 1 条，其他消息请替换编号。'
+  // 首尾提示沿用相邻消息的时间，避免在历史记录中插入本次查询时间。
   const nodes = [
-    { type: 'node', data: { ...bot, content: summary } },
+    { type: 'node', data: { ...bot, time: entries[0].data.time, content: summary } },
     ...entries,
-    { type: 'node', data: { ...bot, content: footer } },
+    { type: 'node', data: { ...bot, time: entries[entries.length - 1].data.time, content: footer } },
   ]
   saveLocateSnapshot(groupId, userId, rows)
 
@@ -115,7 +117,10 @@ export async function handleMentionCommand(session: MentionSession, groupId: str
   try {
     if (await observeSend(() => sendForwardMsg(groupId, nodes), 'command', 1, true)) return handled()
   } catch { /* 两个转发通道均不可用。 */ }
-  // 纯文本没有独立的昵称栏，需把标题补在正文上方。
-  const lines = entries.map(({ data }) => `${data.name}\n${mentionPlainText(data.content)}`)
+  // 纯文本没有原生时间栏，按北京时间补上日期和时分。
+  const lines = entries.map(({ data }) => {
+    const ts = data.time * 1000
+    return `${data.name} ${todayCst(new Date(ts))} ${formatShanghaiTime24h(ts).slice(0, 5)}\n${mentionPlainText(data.content)}`
+  })
   return handled(h.text([summary, ...lines, footer].join('\n\n')))
 }

@@ -239,7 +239,8 @@ async function runMentionCaptureScenario(t) {
     const body = nodes[1]?.data.content || []
     t.check('live who-at-me preserves the original time, name, long lines and ordered pictures before flush',
       data.readJson(SNAPSHOT_FILE)?.messages?.length === 1 && nodes.length === 5
-      && nodes[1].data.name === `1. ${nickname} ${yesterday} 12:34:56` && nodes[1].data.uin === '12001'
+      && nodes[1].data.name === `1. ${nickname}` && nodes[1].data.uin === '12001'
+      && nodes.every(node => node.data.time === time - 56)
       && body.map(part => part.type).join(',') === 'text,image,at,image,text'
       && body[0].data.text === text && body[1].data.file === images[0]
       && body[2].data.qq === '100000000' && body[3].data.file === images[1] && body[4].data.text === '末尾',
@@ -356,8 +357,8 @@ async function run(t) {
     // 分别校验节点昵称和正文，确保回读后也不重复标题。
     const numbered = nodes.filter(node => /^\d+\. /.test(node.data.name)).map(node => node.data)
     t.check('scenario read-back keeps morning @ history after idle eviction', numbered.length === 3
-      && numbered[0].name.startsWith('1. User3 ') && numbered[0].content[0].data.text === '早上第3条 @消息'
-      && numbered[2].name.startsWith('3. User1 ') && numbered[2].content[0].data.text === '早上第1条 @消息',
+      && numbered[0].name === '1. User3' && numbered[0].content[0].data.text === '早上第3条 @消息'
+      && numbered[2].name === '3. User1' && numbered[2].content[0].data.text === '早上第1条 @消息',
       JSON.stringify({ nodes: nodes.length, numbered, sent: whoAtMe.sent }))
 
     // 回读后的缓存再落盘时不能把新消息之前的记录丢掉（flush 是全量覆盖写）。

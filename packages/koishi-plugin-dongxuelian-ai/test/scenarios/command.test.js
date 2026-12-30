@@ -393,19 +393,20 @@ async function run(t) {
     const findQuoteCall = result => result.internalCalls.find(call => call.method === 'sendGroupMsg')
     // 从发送消息的段数组中找到原生引用。
     const quoteSegmentOf = call => (Array.isArray(call?.message) ? call.message.find(segment => segment.type === 'reply') : null)
-    // 仅从头像旁的节点昵称识别编号，正文自身可能也以数字开头。
-    const mentionNodes = result => (result.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || [])
-      .filter(node => /^\d+\. /.test(node.data.name))
+    // 取出完整转发记录，连同首尾说明一起检查原生时间。
+    const forwardNodes = result => result.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || []
 
     const rows = Array.from({ length: 31 }, (_, index) => mentionRow(index))
     data.writeJson('today-cache-10001.json', buildMentionCache(rows))
     const whoAtMe = await run(makeSession({ content: '谁@我' }))
-    const entries = mentionNodes(whoAtMe).map(node => node.data)
+    const nodes = forwardNodes(whoAtMe)
+    const entries = nodes.slice(1, -1).map(node => node.data)
+    const midnight = Date.parse(`${nextDate}T00:00:00+08:00`) / 1000
     t.check('scenario who-at-me shows the latest 30 mentions across Shanghai midnight', entries.length === 30
-      && entries.every(({ name, uin, content }, index) => name.startsWith(`${index + 1}. User${31 - index} `)
+      && entries.every(({ name, uin, time, content }, index) => name === `${index + 1}. User${31 - index}`
+        && time === (index < 16 ? midnight : midnight - 60)
         && uin === rows[30 - index].userId && content.length === 1 && content[0].data.text === rows[30 - index].content)
-      && entries[0].name === `1. User31 ${nextDate} 00:00:15`
-      && entries[29].name === `30. User2 ${previousDate} 23:59:46`,
+      && nodes[0].data.time === midnight && nodes.at(-1).data.time === midnight - 60,
       JSON.stringify(entries))
     const locateLast = await run(makeSession({
       content: '定位消息 30',
@@ -436,11 +437,12 @@ async function run(t) {
       ] },
     ]
     const richResult = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages } }))
-    const [first, second] = mentionNodes(richResult)
+    const [, first, second] = forwardNodes(richResult)
     const segments = first?.data.content || []
-    const expectedHeader = `1. 至高无上🙂 ${previousDate} 23:59:46`
+    const expectedName = '1. 至高无上🙂'
     t.check('scenario who-at-me restores complete ordered OneBot content for old records', first?.data.uin === rich.userId
-      && first.data.name === expectedHeader && segments.map(segment => segment.type).join(',') === 'at,text,image,face,text'
+      && first.data.name === expectedName && first.data.time === midnight - 60
+      && segments.map(segment => segment.type).join(',') === 'at,text,image,face,text'
       && String(segments[0].data.qq) === '100000000'
       && segments[1].data.text === longBody && segments[2].data.file === imageUrl
       && String(segments[3].data.id) === '14' && segments[4].data.text === '图片后面的文字',
@@ -448,12 +450,12 @@ async function run(t) {
     t.check('scenario who-at-me rejects cross-group message lookup', second?.data.content.map(segment => segment.data.text).join('').includes(cached.content)
       && !JSON.stringify(richResult.internalCalls).includes('其他群消息'), JSON.stringify(second))
 
-    // 转发不可用时保留相同的标题与完整正文。
+    // 纯文本降级显示完整日期及时分，不显示秒。
     const whoAtMeFallback = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages, forwardShouldFail: true } }))
     const plainResult = whoAtMeFallback.sent.join('\n')
-    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(expectedHeader + '\n@100000000')
+    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(`${expectedName} ${previousDate} 23:59\n@100000000`)
       && plainResult.includes(longBody) && plainResult.includes('图片后面的文字')
-      && plainResult.includes(`2. User1 ${previousDate} 23:59:45\n`) && plainResult.includes(cached.content)
+      && plainResult.includes(`2. User1 ${previousDate} 23:59\n`) && plainResult.includes(cached.content)
       && !plainResult.includes('其他群消息'), plainResult)
 
     // 编号快照按「群号+用户」保存；没查过「谁艾特我」时不再实时重算编号，直接提示先查询。
