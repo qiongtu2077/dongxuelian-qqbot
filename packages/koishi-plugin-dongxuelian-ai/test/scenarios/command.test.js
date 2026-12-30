@@ -403,9 +403,11 @@ async function run(t) {
     const entries = nodes.slice(1, -1).map(node => node.data)
     const midnight = Date.parse(`${nextDate}T00:00:00+08:00`) / 1000
     t.check('scenario who-at-me shows the latest 30 mentions across Shanghai midnight', entries.length === 30
-      && entries.every(({ name, uin, time, content }, index) => name === `${index + 1}. User${31 - index}`
+      && entries.every(({ name, uin, time, content }, index) => name === rows[30 - index].user
         && time === (index < 16 ? midnight : midnight - 60)
-        && uin === rows[30 - index].userId && content.length === 1 && content[0].data.text === rows[30 - index].content)
+        && uin === rows[30 - index].userId && content.length === 2
+        && content[0].type === 'text' && content[0].data.text === `${index + 1}.\n`
+        && content[1].data.text === rows[30 - index].content)
       && nodes[0].data.time === midnight && nodes.at(-1).data.time === midnight - 60,
       JSON.stringify(entries))
     const locateLast = await run(makeSession({
@@ -439,13 +441,12 @@ async function run(t) {
     const richResult = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages } }))
     const [, first, second] = forwardNodes(richResult)
     const segments = first?.data.content || []
-    const expectedName = '1. 至高无上🙂'
     t.check('scenario who-at-me restores complete ordered OneBot content for old records', first?.data.uin === rich.userId
-      && first.data.name === expectedName && first.data.time === midnight - 60
-      && segments.map(segment => segment.type).join(',') === 'at,text,image,face,text'
-      && String(segments[0].data.qq) === '100000000'
-      && segments[1].data.text === longBody && segments[2].data.file === imageUrl
-      && String(segments[3].data.id) === '14' && segments[4].data.text === '图片后面的文字',
+      && first.data.name === rich.user && first.data.time === midnight - 60
+      && segments.map(segment => segment.type).join(',') === 'text,at,text,image,face,text'
+      && segments[0].data.text === '1.\n' && String(segments[1].data.qq) === '100000000'
+      && segments[2].data.text === longBody && segments[3].data.file === imageUrl
+      && String(segments[4].data.id) === '14' && segments[5].data.text === '图片后面的文字',
       JSON.stringify(segments))
     t.check('scenario who-at-me rejects cross-group message lookup', second?.data.content.map(segment => segment.data.text).join('').includes(cached.content)
       && !JSON.stringify(richResult.internalCalls).includes('其他群消息'), JSON.stringify(second))
@@ -453,9 +454,9 @@ async function run(t) {
     // 纯文本降级显示完整日期及时分，不显示秒。
     const whoAtMeFallback = await run(makeSession({ content: WHO_AT_ME, internal: { seedMessages, forwardShouldFail: true } }))
     const plainResult = whoAtMeFallback.sent.join('\n')
-    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(`${expectedName} ${previousDate} 23:59\n@100000000`)
+    t.check('scenario who-at-me falls back to full numbered plain text', plainResult.includes(`${rich.user} ${previousDate} 23:59\n1.\n@100000000`)
       && plainResult.includes(longBody) && plainResult.includes('图片后面的文字')
-      && plainResult.includes(`2. User1 ${previousDate} 23:59\n`) && plainResult.includes(cached.content)
+      && plainResult.includes(`User1 ${previousDate} 23:59\n2.\n${cached.content}`)
       && !plainResult.includes('其他群消息'), plainResult)
 
     // 编号快照按「群号+用户」保存；没查过「谁艾特我」时不再实时重算编号，直接提示先查询。

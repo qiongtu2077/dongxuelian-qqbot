@@ -239,14 +239,16 @@ async function runMentionCaptureScenario(t) {
     const body = nodes[1]?.data.content || []
     t.check('live who-at-me preserves the original time, name, long lines and ordered pictures before flush',
       data.readJson(SNAPSHOT_FILE)?.messages?.length === 1 && nodes.length === 5
-      && nodes[1].data.name === `1. ${nickname}` && nodes[1].data.uin === '12001'
+      && nodes[1].data.name === nickname && nodes[1].data.uin === '12001'
       && nodes.every(node => node.data.time === time - 56)
-      && body.map(part => part.type).join(',') === 'text,image,at,image,text'
-      && body[0].data.text === text && body[1].data.file === images[0]
-      && body[2].data.qq === '100000000' && body[3].data.file === images[1] && body[4].data.text === '末尾',
+      && body.map(part => part.type).join(',') === 'text,text,image,at,image,text'
+      && body[0].data.text === '1.\n' && body[1].data.text === text && body[2].data.file === images[0]
+      && body[3].data.qq === '100000000' && body[4].data.file === images[1] && body[5].data.text === '末尾',
       JSON.stringify({ nodes, sent: query.sent }))
-    t.check('live who-at-me keeps image-only and bare mentions', nodes[2]?.data.content[1]?.data.file === images[0]
-      && nodes[3]?.data.content.length === 1 && nodes[3].data.content[0].data.qq === '100000000')
+    t.check('live who-at-me keeps image-only and bare mentions below their numbers',
+      nodes[2]?.data.content[0]?.data.text === '2.\n' && nodes[2].data.content[2]?.data.file === images[0]
+      && nodes[3]?.data.content.length === 2 && nodes[3].data.content[0].data.text === '3.\n'
+      && nodes[3].data.content[1].data.qq === '100000000')
     const locate = await run(makeSession({ content: '定位消息 1', internal: { replySeqMap: { 802: '102' } } }))
     t.check('locate uses the same unflushed message as who-at-me', locate.internalCalls[0]?.message?.[0]?.data.seq === 802 && !locate.sent.length)
     flushTodayCacheToDisk('10001')
@@ -270,7 +272,7 @@ async function runMentionCaptureScenario(t) {
     ] } }))
     const refreshedNodes = refreshed.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages
     t.check('who-at-me resolves missing pictures without replacing good links with placeholders',
-      refreshedNodes?.[1].data.content[1]?.data.file === images[1] && refreshedNodes?.[3].data.content[1]?.data.file === images[0])
+      refreshedNodes?.[1].data.content[2]?.data.file === images[1] && refreshedNodes?.[3].data.content[2]?.data.file === images[0])
   })
 }
 
@@ -354,11 +356,11 @@ async function run(t) {
     // 查询应为空；修复后早上 3 条 @ 记录必须完整出现。
     const whoAtMe = await run(makeSession({ content: '谁艾特我' }))
     const nodes = whoAtMe.internalCalls.find(call => call.method === 'sendGroupForwardMsg')?.messages || []
-    // 分别校验节点昵称和正文，确保回读后也不重复标题。
-    const numbered = nodes.filter(node => /^\d+\. /.test(node.data.name)).map(node => node.data)
+    // 重新加载后编号仍独占正文首行，昵称不带编号。
+    const numbered = nodes.slice(1, -1).map(node => node.data)
     t.check('scenario read-back keeps morning @ history after idle eviction', numbered.length === 3
-      && numbered[0].name === '1. User3' && numbered[0].content[0].data.text === '早上第3条 @消息'
-      && numbered[2].name === '3. User1' && numbered[2].content[0].data.text === '早上第1条 @消息',
+      && numbered[0].name === 'User3' && numbered[0].content.map(part => part.data.text).join('') === '1.\n早上第3条 @消息'
+      && numbered[2].name === 'User1' && numbered[2].content.map(part => part.data.text).join('') === '3.\n早上第1条 @消息',
       JSON.stringify({ nodes: nodes.length, numbered, sent: whoAtMe.sent }))
 
     // 回读后的缓存再落盘时不能把新消息之前的记录丢掉（flush 是全量覆盖写）。

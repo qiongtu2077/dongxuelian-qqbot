@@ -70,11 +70,11 @@ async function handleMentionCommand(session, groupId, userId, messages) {
     const entries = rows.map((row, index) => {
         const body = bodies[index];
         const ts = body?.sentAt ?? row.ts;
-        const nickname = body?.nickname || row.user || '群友';
-        const name = `${index + 1}. ${nickname}`;
+        const name = body?.nickname || row.user || '群友';
         // OneBot 的节点时间用 Unix 秒。只将展示时间取整到分钟，排序和定位继续用原始时间戳。
         const time = Math.floor(ts / 60000) * 60;
-        const content = [];
+        // QQ 可能用真实昵称覆盖节点名称。编号独占气泡首行，原消息各段从下一行开始。
+        const content = [{ type: 'text', data: { text: `${index + 1}.\n` } }];
         if (body) {
             for (const segment of body.segments) {
                 content.push(segment.type === 'image' && !segment.data.file ? { type: 'text', data: { text: '[图片]' } } : segment);
