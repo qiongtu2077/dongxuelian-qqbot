@@ -42,6 +42,7 @@ private fun identityBody(target: Target): JSONObject = JSONObject().put("protoco
 /** 一个对象只对应一台服务器和当前手机，禁止跨实例复用凭据。 */
 class DeviceClient(private val target: Target, private val signer: DeviceSigner, private val transport: Transport) {
     private var session: Session? = null
+    private var settingsSession: Session? = null
 
     init {
         require(target.origin == transport.origin && target.pin == transport.pin)
@@ -71,7 +72,24 @@ class DeviceClient(private val target: Target, private val signer: DeviceSigner,
     }
 
     /** 仅在用户打开工具后使用设备密钥另签短期挑战，不向页面提供登录材料。 */
-    internal fun tools() = ToolSession(target, signer.id, transport.toolNetwork()) { authenticate("tools") }
+    internal fun tools(): ToolSession {
+        // 同一设备只保留一个工具会话，进入网页时丢弃之前的管理凭据。
+        settingsSession = null
+        return ToolSession(target, signer.id, transport.toolNetwork()) { authenticate("tools") }
+    }
+
+    /** 仅为原生群详情和私聊名单签发短期工具权限，写入失败不重放。 */
+    internal fun participation(path: String, body: JSONObject?, method: String): JSONObject {
+        if ((settingsSession?.expires ?: 0L) <= System.currentTimeMillis() + 30_000L) {
+            settingsSession = authenticate("tools")
+        }
+        return try {
+            transport.request(path, body, checkNotNull(settingsSession).token, method)
+        } catch (failure: ServiceFailure) {
+            if (failure.status == 401) settingsSession = null
+            throw failure
+        }
+    }
 
     /** 挑战的用途必须和本地发起的操作一致。 */
     private fun authenticate(purpose: String): Session {

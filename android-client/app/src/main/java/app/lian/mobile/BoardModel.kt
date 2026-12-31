@@ -27,10 +27,13 @@ enum class Page(val label: String) {
     Welcome("莲莲控制台"), Paste("粘贴配对信息"), Manual("手动配对"), Verify("核对证书指纹"),
     Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"), Tools("控制台工具"),
     About("关于与更新"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
-    Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件")
+    Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件"),
+    GroupDetail("群详情"), PrivateDetail("私聊详细设置"), Today("运行概览")
 }
 
-enum class Appearance(val text: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
+enum class Appearance(val text: String) {
+    System("跟随系统"), Light("浅色"), Dark("深色"), Lian("莲莲"), Endfield("终末地")
+}
 enum class Prompt { Command, Unbind, Clear, Revoke, Debug }
 
 val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.More)
@@ -94,6 +97,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         private set
     var appearance by mutableStateOf(Appearance.entries.first { it.name == prefs.getString("theme", "System") })
         private set
+    var stationMotion by mutableStateOf(prefs.getBoolean("stationMotion", true))
+        private set
     var profile by mutableStateOf<StoredConnection?>(null)
         private set
     var candidate by mutableStateOf<Target?>(null)
@@ -111,6 +116,13 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         private set
     var resources by mutableStateOf<ResourceSummary?>(null)
         private set
+    var homeResources by mutableStateOf<ResourceSummary?>(null)
+        private set
+    var groupDetail by mutableStateOf<GroupProfile?>(null)
+        private set
+    var privateAccounts by mutableStateOf<List<String>?>(null)
+        private set
+    private var editingGroup = ""
     var selected by mutableStateOf<TraceLine?>(null)
         private set
     var steps by mutableStateOf<List<Step>>(emptyList())
@@ -147,12 +159,15 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         notice = ""
         if (destination in mainPages) root(destination)
         else { stack.add(Destination(page,query)); page = destination }
-        if (online && destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage, Page.Home, Page.Control)) refresh()
+        if (online && destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage,
+                Page.Home, Page.Control, Page.Today, Page.GroupDetail, Page.PrivateDetail)) refresh()
     }
 
     /** 离开确认页时销毁未提交配对信息。 */
     fun back() {
         if (busy) return
+        if (page == Page.GroupDetail) groupDetail = null
+        if (page == Page.PrivateDetail) privateAccounts = null
         if (page == Page.Verify) clearChallenge()
         notice = ""
         val previous = stack.removeLastOrNull()
@@ -163,13 +178,24 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             traces = null
         }
         if (online && page == Page.Logs && traces == null) refresh()
-        if (online && page == Page.Home && dashboard == null) refresh()
+        if (online && page == Page.Home && (dashboard == null || appearance == Appearance.Endfield)) refresh()
+        if (online && page == Page.Groups) refresh()
     }
 
     /** 存储纯界面偏好，不存放任何身份材料。 */
     fun chooseAppearance(value: Appearance) {
+        if (busy || value == appearance) return
         appearance = value
         prefs.edit().putString("theme", value.name).apply()
+        if (value == Appearance.Endfield || value == Appearance.Lian) {
+            navigate(if (profile == null) Page.Welcome else Page.Home)
+        }
+    }
+
+    /** 只在本机保存终末地的动态视差偏好。 */
+    fun chooseStationMotion(enabled: Boolean) {
+        stationMotion = enabled
+        prefs.edit().putBoolean("stationMotion", enabled).apply()
     }
 
     /** 只在进入前台或网络切换后重试读取，不自动提交控制命令。 */
@@ -204,6 +230,10 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 会话或实例变化时清空管理员界面、筛选条件与待确认命令。 */
     private fun clearProtected() {
+        homeResources = null
+        groupDetail = null
+        privateAccounts = null
+        editingGroup = ""
         botStatus = null
         traces = null
         dashboard = null
@@ -295,7 +325,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         } else if (online) {
             // 签名登录后直接展示概览，更新检查仍只读取清单。
             updates.checkNow(false)
-            dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+            loadOverview()
         }
     }
 
@@ -303,6 +333,14 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun retry() = runAction { connect() }
 
     // --- 页面数据和管理操作 --- //
+
+    /** 横屏首页只取资源摘要，不为仪表下载任务详情。 */
+    private suspend fun loadOverview() {
+        if (appearance == Appearance.Endfield && page == Page.Home) {
+            homeResources = withContext(Dispatchers.IO) { repo.resources(includeTasks = false) }
+        }
+        dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+    }
 
     /** 使用当前设备会话加载所在页面。 */
     private suspend fun loadPage() {
@@ -315,11 +353,16 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             Page.Detail -> selected?.let { steps = withContext(Dispatchers.IO) { repo.timeline(it.id) } }
             Page.Incident -> incident = withContext(Dispatchers.IO) { repo.incident(incidentId, 1) }
             Page.Groups -> readControls()
+            Page.GroupDetail -> groupDetail = withContext(Dispatchers.IO) { repo.participation().group(editingGroup) }
+            Page.PrivateDetail -> {
+                readControls()
+                privateAccounts = withContext(Dispatchers.IO) { repo.participation().accounts() }
+            }
             Page.Devices -> devices = withContext(Dispatchers.IO) { repo.devices() }
             Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability,usagePeriod) }
-            Page.Control, Page.Home -> {
+            Page.Control, Page.Home, Page.Today -> {
                 botStatus = withContext(Dispatchers.IO) { repo.refresh() }
-                if (page == Page.Home) dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+                if (page != Page.Control) loadOverview()
                 if (page == Page.Control) readControls()
             }
             else -> Unit
@@ -333,7 +376,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun tick() {
         if (!online || busy || prompt != null || !Alerts.foreground) return
         val reload = page == Page.Home || page == Page.Control || (page == Page.Logs && query.section == Section.Raw && rawAuto)
-        val checking = operationId.isNotBlank() && page in listOf(Page.Control, Page.Groups)
+        val checking = operationId.isNotBlank() && page in listOf(Page.Control, Page.Groups, Page.PrivateDetail)
         if (!reload && !checking && !alertsEnabled) return
         polling = true
         runAction {
@@ -419,6 +462,41 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- 控制命令与断线回查 --- //
+
+    /** 从管理列表进入单群编辑，首次成功读取前不展示可写表单。 */
+    fun editGroup(id: String) {
+        if (!online || busy || prompt != null || operationId.isNotEmpty() || !validGroupId(id)) return
+        editingGroup = id
+        groupDetail = null
+        navigate(Page.GroupDetail)
+    }
+
+    /** 提交明确确认的管理操作，界面只展示服务端重新读取的开关。 */
+    fun changeGroup(id: String, draft: GroupDraft? = null, remove: Boolean = false) = runAction {
+        if (!online || operationId.isNotEmpty() || !validGroupId(id)) return@runAction
+        val original = groupDetail?.saved
+        if (page == Page.GroupDetail && original?.id != id) return@runAction
+        if (page != Page.GroupDetail && (page != Page.Groups || draft != null || remove)) return@runAction
+        withContext(Dispatchers.IO) {
+            val api = repo.participation()
+            if (draft != null) api.save(checkNotNull(original), draft) else api.manage(id, remove)
+        }
+        // 直接回到管理列表；本次写入不因回读失败而重发。
+        if (page == Page.GroupDetail) {
+            groupDetail = null
+            page = stack.removeLast().page
+        }
+        controls = null
+        readControls()
+        notice = when { remove -> "已移除群 $id"; draft == null -> "已添加群 $id"; else -> "群 $id 设置已保存" }
+    }
+
+    /** 只在私聊详情前台执行授权变更，保留全局私聊开关。 */
+    fun changeAccount(id: String, remove: Boolean) = runAction {
+        if (!online || page != Page.PrivateDetail || privateAccounts == null || operationId.isNotEmpty()) return@runAction
+        privateAccounts = withContext(Dispatchers.IO) { repo.participation().accounts(id, remove) }
+        notice = if (remove) "已移除私聊提取权限" else "已添加私聊提取权限"
+    }
 
     /** 只查询当前设备的命令编号，配置冲突后必须由用户重新选择。 */
     private suspend fun readControls() {
@@ -568,7 +646,12 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             "CLIENT_UPGRADE_REQUIRED" -> { offline(); notice = "请先升级莲莲控制台客户端" }
             else -> notice = when (error.status) {
                 401 -> { offline(); "登录已过期，请重新连接" }
-                404 -> if (page in listOf(Page.Incident, Page.Detail)) "记录已清理或不存在" else "服务端缺少当前功能，请升级控制台"
+                400 -> "设置无效，请核对账号、群号、人格或概率后再试"
+                404 -> when (page) {
+                    Page.Incident, Page.Detail -> "记录已清理或不存在"
+                    Page.GroupDetail -> "群已移除或服务端不支持群详情，请返回列表核对"
+                    else -> "服务端缺少当前功能，请升级控制台"
+                }
                 429 -> "验证失败次数过多，请稍后再试"
                 else -> "服务暂不可用，请稍后再试"
             }

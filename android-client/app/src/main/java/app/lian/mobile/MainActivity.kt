@@ -2,6 +2,7 @@ package app.lian.mobile
 
 import android.net.ConnectivityManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
 import app.lian.mobile.ui.Board
 import app.lian.mobile.ui.BoardTheme
 
@@ -61,8 +63,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
+            // 方向由已保存的主题决定，旋转后沿用同一个 ViewModel。
+            DisposableEffect(model.appearance) {
+                val direction = if (model.appearance == Appearance.Endfield)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                if (requestedOrientation != direction) requestedOrientation = direction
+                onDispose {}
+            }
             val sensitive = model.page in listOf(Page.Paste, Page.Manual, Page.Verify, Page.Logs, Page.Detail, Page.Incident, Page.Devices, Page.Groups, Page.Usage) ||
-                model.prompt != null
+                model.page == Page.GroupDetail || model.page == Page.PrivateDetail || model.prompt != null
             DisposableEffect(sensitive) {
                 if (sensitive) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -70,6 +79,22 @@ class MainActivity : ComponentActivity() {
             }
             BoardTheme(model.appearance) {
                 val colors = MaterialTheme.colorScheme
+                // 仅圆盘主页沉浸显示，从屏幕边缘滑动仍可调出系统栏。
+                val immersive = model.appearance == Appearance.Endfield && model.page == Page.Home
+                DisposableEffect(immersive) {
+                    val bars = WindowInsetsControllerCompat(window, window.decorView)
+                    val previous = bars.systemBarsBehavior
+                    if (immersive) {
+                        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        bars.hide(WindowInsetsCompat.Type.systemBars())
+                    }
+                    onDispose {
+                        if (immersive) {
+                            bars.systemBarsBehavior = previous
+                            bars.show(WindowInsetsCompat.Type.systemBars())
+                        }
+                    }
+                }
                 DisposableEffect(colors.background) {
                     // 手动指定主题时，系统状态栏和导航栏的图标也跟随应用底色。
                     val bars = WindowInsetsControllerCompat(window, window.decorView)

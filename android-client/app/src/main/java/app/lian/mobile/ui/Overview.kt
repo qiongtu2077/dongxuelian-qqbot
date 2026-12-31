@@ -43,12 +43,15 @@ private fun BotCard(model: BoardModel) {
         adapter == "连接中" -> adapter
         else -> account
     }
+    if (model.appearance == Appearance.Lian) BlossomStatus(title, model.botStatus?.onlineQq)
     Panel(MaterialTheme.colorScheme.primaryContainer) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Portrait(56.dp)
-            Column(Modifier.weight(1f)) {
-                Text(title,style = MaterialTheme.typography.headlineSmall,fontWeight = FontWeight.Bold)
-                model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Text(it) }
+        if (model.appearance != Appearance.Lian) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Portrait(56.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(title,style = MaterialTheme.typography.headlineSmall,fontWeight = FontWeight.Bold)
+                    model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                }
             }
         }
         if (!model.online) Text("离线快照 · 禁止远程写入")
@@ -100,7 +103,7 @@ fun Overview(model: BoardModel) {
                 pair.forEach { (key,label) ->
                     Surface(onClick = {
                         model.search(Query(filters=mapOf("metric" to key,"range" to "today"),snapshot=info.getLong("now")))
-                    },modifier=Modifier.weight(1f).fillMaxHeight(),shape=RoundedCornerShape(18.dp)) {
+                    },modifier=Modifier.weight(1f).fillMaxHeight(),shape=boardShape(18.dp)) {
                         Column(Modifier.padding(15.dp)) {
                             Hint(label)
                             val value = if (key != "latency") today.label(key) else if (today.isNull("averageMs")) "—" else today.label("averageMs")+" ms"
@@ -137,7 +140,7 @@ fun Overview(model: BoardModel) {
 
 /** 一次仅显示当前设备最后一条回执，未确认时保留查询入口。 */
 @Composable
-private fun Receipt(model: BoardModel) {
+internal fun Receipt(model: BoardModel) {
     val receipt = model.controls?.optJSONObject("operation")
     if (receipt == null && model.operationId.isBlank()) return
     Panel {
@@ -190,7 +193,7 @@ fun Control(model: BoardModel) {
                 enabled=enabled && managed && (key!="start" || model.profile?.snapshot?.running==false)) { Text(text+"机器人") }
         }
     }
-    MenuRow(Icons.Outlined.Person,"群聊与私聊","管理群聊参与和私聊回复") { model.navigate(Page.Groups) }
+    MenuRow(Icons.Outlined.Person,"群聊与私聊","单群功能、人格、回复概率与私聊权限") { model.navigate(Page.Groups) }
     Panel {
         Heading("回复频率")
         val current=state.getInt("maxPerMinute")
@@ -223,17 +226,24 @@ fun Groups(model: BoardModel) {
     Panel {
         Fact("全局私聊",if(privateOn) "已开启" else "已关闭")
         OutlinedButton({model.requestControl("private",if(privateOn) "关闭所有私聊" else "开启所有私聊",!privateOn)},enabled=active){Text(if(privateOn) "关闭私聊" else "开启私聊")}
+        OutlinedButton({ model.navigate(Page.PrivateDetail) }, enabled = active) { Text("私聊详细设置") }
     }
     val groups=policy.getJSONObject("groups")
     val names=state.getJSONObject("groups")
-    Heading("群聊参与 · "+groups.length())
-    if(groups.length()==0) Hint("暂无已配置的群聊")
-    groups.keys().asSequence().sorted().forEach { id ->
+    val ids = (groups.keys().asSequence() + policy.getJSONObject("abusiveGroups").keys().asSequence())
+        .distinct().sortedWith(compareBy<String> { it.length }.thenBy { it }).toList()
+    Heading("群聊参与 · "+ids.size)
+    AddGroup(model, ids)
+    if(ids.isEmpty()) Hint("暂无已配置的群聊")
+    ids.forEach { id ->
         val title=names.optString(id).ifBlank { "群聊" }+" · "+id
-        val on=groups.getBoolean(id)
+        val on=groups.optBoolean(id)
         Panel {
             Text(title)
-            OutlinedButton({model.requestControl("group",(if(on) "关闭 " else "开启 ")+title,!on,id)},enabled=active){Text(if(on) "关闭参与" else "开启参与")}
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ model.editGroup(id) }, enabled = active) { Text("详细设置") }
+                if (groups.has(id)) OutlinedButton({model.requestControl("group",(if(on) "关闭 " else "开启 ")+title,!on,id)},enabled=active){Text(if(on) "关闭参与" else "开启参与")}
+            }
         }
     }
 }

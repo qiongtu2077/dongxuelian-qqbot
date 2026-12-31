@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lian.mobile.BoardModel
+import app.lian.mobile.Appearance
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +78,11 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
     // --- 视图生命周期与权限 --- //
 
     val session = remember { model.toolSession() }
+    val webTheme = when (model.appearance) {
+        Appearance.Lian -> "lianlian"
+        Appearance.Endfield -> "graphite-blue"
+        else -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) "clear-water" else "light"
+    }
     val bridge = remember {
         ToolBridge(session, { name, data ->
             scope.launch(Dispatchers.Main) {
@@ -105,7 +112,10 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
             isSaveEnabled = false
             addJavascriptInterface(bridge,"LianPanel")
-            val script = activity.assets.open("tool-panel.js").bufferedReader().use { it.readText() }
+            // 在网页模块启动前同步本机偏好，不写入扫码桌面或 QQ 登录页。
+            val themeScript = "if (location.pathname === '/dashboard/' || location.pathname === '/agent/') " +
+                "localStorage.setItem('dashboard_theme', '$webTheme');\n"
+            val script = themeScript + activity.assets.open("tool-panel.js").bufferedReader().use { it.readText() }
             webViewClient = ToolBrowser(session,bridge,script) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
             webChromeClient = object : WebChromeClient() {
                 /** 加载进度始终可见，子窗口返回优先回到控制面板。 */

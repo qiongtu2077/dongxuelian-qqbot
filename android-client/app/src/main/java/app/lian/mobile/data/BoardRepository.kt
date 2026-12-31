@@ -124,6 +124,9 @@ class BoardRepository(private val context: Context) {
     /** 每次打开工具都绑定当前已验证的设备和服务器。 */
     internal fun tools() = api().tools()
 
+    /** 只允许当前已验证实例管理群和私聊名单。 */
+    internal fun participation() = ParticipationApi(api()::participation)
+
     /** 进程与协议选择分开读取，进程存在不能证明账号在线。 */
     fun refresh(): BotStatus {
         val service = api()
@@ -147,13 +150,13 @@ class BoardRepository(private val context: Context) {
     }
 
     /** 按真实接口读取内存和排队数，不使用原型占位数字。 */
-    fun resources(): ResourceSummary {
+    fun resources(includeTasks: Boolean = true): ResourceSummary {
         val data = api().call("resource/status")
         // 控制台在尚未采到内存数据时返回 null，队列仍可独立显示。
         val available = if (data.isNull("memAvailableMb")) null else data.getLong("memAvailableMb")
         val total = if (data.isNull("memTotalMb")) null else data.getLong("memTotalMb")
-        return ResourceSummary(available, total,
-            data.getInt("queueLength"), data.getString("serverMode"), data, api().call("resource/tasks?limit=60").rows("tasks"))
+        val tasks = if (includeTasks) api().call("resource/tasks?limit=60").rows("tasks") else emptyList()
+        return ResourceSummary(available, total, data.getInt("queueLength"), data.getString("serverMode"), data, tasks)
     }
 
     // --- 控制、查询和提醒 --- //

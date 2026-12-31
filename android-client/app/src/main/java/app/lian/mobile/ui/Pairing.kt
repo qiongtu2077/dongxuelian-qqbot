@@ -55,6 +55,7 @@ fun Welcome(model: BoardModel) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { model.navigate(Page.Appearance) }, enabled = !model.busy) { Text("外观与主题") }
         TextButton(onClick = { model.navigate(Page.About) }, enabled = !model.busy) { Text("关于") }
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,

@@ -64,10 +64,7 @@ private fun About(model: BoardModel) {
 fun Settings(model: BoardModel) {
     when (model.page) {
         Page.About -> About(model)
-        Page.Appearance -> Appearance.entries.forEach { mode ->
-            MenuRow(if (model.appearance == mode) Icons.Outlined.CheckCircle else Icons.Outlined.Settings,
-                mode.text, if (model.appearance == mode) "当前使用" else "") { model.chooseAppearance(mode) }
-        }
+        Page.Appearance -> AppearancePicker(model)
         Page.Server -> model.profile?.connection?.let { saved ->
             Panel {
                 Text(saved.target.name, fontWeight = FontWeight.Bold)

@@ -10,6 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,12 +42,42 @@ private val dark = darkColorScheme(
     onSurfaceVariant = Color(0xFFB7BAD6), outlineVariant = Color(0xFF414667), outline = Color(0xFFAAACCB)
 )
 
-/** 根据设置切换莲莲浅色与深色主题，保留用户系统字号。 */
+// --- 主题色和组件形状 --- //
+
+internal val LocalAppearance = staticCompositionLocalOf { Appearance.System }
+private val blossom = light.copy(
+    primary = Color(0xFF604AD3), primaryContainer = Color(0xFFEDE9FF),
+    secondaryContainer = Color(0xFFECE7FF), onSecondaryContainer = Color(0xFF5435BB),
+    background = Color(0xFFF6F7FE), onBackground = Color(0xFF232443), onSurface = Color(0xFF232443),
+    surface = Color(0xFFFFFEFF), surfaceVariant = Color(0xFFF4F1FF), onSurfaceVariant = Color(0xFF555576)
+)
+internal val signal = Color(0xFFE2F44C)
+private val terminal = darkColorScheme(
+    primary = signal, onPrimary = Color(0xFF181D09), primaryContainer = Color(0xFF373E22),
+    onPrimaryContainer = Color(0xFFEDF6B4), secondaryContainer = Color(0xFF414933),
+    onSecondaryContainer = Color(0xFFE9F7AD), background = Color(0xFF101417), onBackground = Color(0xFFF2F4F1),
+    surface = Color(0xFF202629), onSurface = Color(0xFFF2F4F1), surfaceVariant = Color(0xFF30383B),
+    onSurfaceVariant = Color(0xFFBBC6C6), outline = Color(0xFF879392), outlineVariant = Color(0xFF3A4346)
+)
+
+/** 旧模式仍使用独立的明暗色板，只有终末地采用硬边框。 */
 @Composable
 fun BoardTheme(appearance: Appearance, content: @Composable () -> Unit) {
-    val useDark = appearance == Appearance.Dark || (appearance == Appearance.System && isSystemInDarkTheme())
-    MaterialTheme(colorScheme = if (useDark) dark else light, content = content)
+    val scheme = when (appearance) {
+        Appearance.Endfield -> terminal
+        Appearance.Lian -> blossom
+        Appearance.System -> if (isSystemInDarkTheme()) dark else light
+        Appearance.Light -> light
+        Appearance.Dark -> dark
+    }
+    CompositionLocalProvider(LocalAppearance provides appearance) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
+
+/** 主题切换时保持内容布局，只调整共用面板的圆角。 */
+@Composable
+internal fun boardShape(radius: Dp) = RoundedCornerShape(if (LocalAppearance.current == Appearance.Endfield) 4.dp else radius)
 
 // --- 原生通用组件 --- //
 
@@ -58,7 +90,7 @@ fun Portrait(size: Dp) {
 /** 窄屏信息卡允许文案换行，不固定容器高度。 */
 @Composable
 fun Panel(tint: Color = MaterialTheme.colorScheme.surface, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(22.dp), color = tint, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = boardShape(22.dp), color = tint, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -72,7 +104,7 @@ fun Hint(text: String) {
 /** 图标入口使用整行点击，辅助说明随宽度折行。 */
 @Composable
 fun MenuRow(icon: ImageVector, title: String, hint: String = "", onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
+    Row(Modifier.fillMaxWidth().clip(boardShape(18.dp)).background(MaterialTheme.colorScheme.surface)
         .clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)

@@ -262,6 +262,139 @@ class DeviceFlowTest {
         assertEquals(fixture.getString("alternate"), settled().profile?.connection?.target?.origin)
     }
 
+    // --- 主题、群聊和私聊 --- //
+
+    /** 用仪器注入鼠标移动，验证整个按钮层的实际坐标与触摸命中。 */
+    @OptIn(ExperimentalTestApi::class)
+    private fun stationClicks() {
+        val root = ui.onRoot()
+        val resource = ui.onNodeWithText("主机资源")
+        val start = resource.fetchSemanticsNode().boundsInRoot.center.x
+        root.performMouseInput { moveTo(centerRight - androidx.compose.ui.geometry.Offset(5f, 0f)) }
+        ui.waitForIdle()
+        assertTrue(resource.fetchSemanticsNode().boundsInRoot.center.x > start + 1f)
+        resource.performTouchInput { click() }
+        assertEquals(Page.Resources, settled().page)
+        ui.onNodeWithContentDescription("返回").performClick()
+        checkHome()
+
+        // 两侧菜单、账号和底部金色按钮分别进行真实触摸命中测试。
+        for ((label, destination) in listOf("群聊与私聊" to Page.Groups, "其他设置" to Page.More,
+            "账号 · 运行概览" to Page.Today, "◈  今日概览" to Page.Today, "▥  模型用量" to Page.Usage)) {
+            val item = ui.onNodeWithText(label)
+            // 双向滚动容器用真实滑动，验证拖动没有被视差监听拦截。
+            if (label == "其他设置" && ui.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
+                val startX = item.fetchSemanticsNode().boundsInRoot.center.x
+                root.performTouchInput { swipeLeft() }
+                ui.waitForIdle()
+                assertTrue(item.fetchSemanticsNode().boundsInRoot.center.x < startX)
+            }
+            item.assertIsDisplayed().performTouchInput { click() }
+            assertEquals(label, destination, settled().page)
+            ui.onNodeWithContentDescription("返回").performClick()
+            checkHome()
+        }
+    }
+
+    /** 真正切换屏幕方向后检查四个区域，并从横屏入口切回竖屏。 */
+    @Test fun themeModes() {
+        checkHome()
+        click("其他")
+        click("外观与主题")
+        click("莲莲")
+        checkHome()
+        snapshot("blossom")
+        click("其他")
+        click("外观与主题")
+        if (!settled().stationMotion) click("终末地动态视差")
+        click("终末地动态视差")
+        assertFalse(settled().stationMotion)
+        val prefs = ui.activity.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        assertFalse(prefs.getBoolean("stationMotion", true))
+        click("终末地动态视差")
+        assertTrue(settled().stationMotion)
+        assertTrue(prefs.getBoolean("stationMotion", false))
+        click("终末地")
+        ui.waitUntil(15000) {
+            ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        }
+        checkHome()
+        assertEquals(Appearance.Endfield, settled().appearance)
+        assertNotNull(settled().homeResources)
+        ui.onNodeWithText("62.5%").assertIsDisplayed()
+        snapshot("station")
+        for (label in listOf("终端控制", "主机资源", "模型接口", "账号 · 运行概览")) {
+            ui.onNodeWithText(label).assertIsDisplayed()
+        }
+        stationClicks()
+        ui.onNodeWithContentDescription("外观与主题").performTouchInput { click() }
+        assertEquals(Page.Appearance, settled().page)
+        click("莲莲")
+        ui.waitUntil(15000) {
+            ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        }
+        checkHome()
+        click("其他")
+        click("外观与主题")
+        click("跟随系统")
+        assertEquals(Appearance.System, settled().appearance)
+    }
+
+    /** 在独立设备会话验证新增、详情保存回读、移除和私聊授权增删。 */
+    @Test fun channelSettings() {
+        checkHome()
+        click("控制")
+        settled()
+        click("群聊与私聊")
+        val model = settled()
+        ui.onNode(hasSetTextAction()).performTextReplacement("679001")
+        click("添加群")
+        click("确认")
+        settled()
+        assertFalse(model.controls!!.getJSONObject("policy").getJSONObject("groups").getBoolean("679001"))
+        click("详细设置")
+        settled()
+        assertNotNull(model.notice, model.groupDetail)
+        val fields = ui.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("隔离群")
+        click("主动回复")
+        fields[1].performScrollTo().performTextReplacement("0")
+        fields[2].performScrollTo().performTextReplacement("12.5")
+        click("保存群设置")
+        click("确认")
+        assertEquals(model.notice, Page.Groups, settled().page)
+        click("详细设置")
+        val saved = checkNotNull(settled().groupDetail).saved
+        assertEquals("隔离群", saved.name)
+        assertEquals("0", saved.randomPercent)
+        assertEquals("12.5", saved.voicePercent)
+        assertTrue(saved.flags.getValue(app.lian.mobile.data.GroupOption.Random))
+        click("移出管理列表")
+        click("确认")
+        assertFalse(settled().controls!!.getJSONObject("policy").getJSONObject("groups").has("679001"))
+        click("私聊详细设置")
+        settled()
+        assertEquals(emptyList<String>(), model.privateAccounts)
+        ui.onNode(hasSetTextAction()).performTextReplacement("12000345")
+        click("添加账号")
+        click("确认")
+        assertEquals(listOf("12000345"), settled().privateAccounts)
+        // 全局开关走设备控制命令，往返切换后专项名单仍应存在。
+        val original = model.controls!!.getJSONObject("policy").getBoolean("privateEnabled")
+        for (enabled in listOf(!original, original)) {
+            click(if (enabled) "开启私聊" else "关闭私聊")
+            click("确认")
+            assertEquals(enabled, settled().controls!!.getJSONObject("policy").getBoolean("privateEnabled"))
+        }
+        ui.onNodeWithContentDescription("返回").performClick()
+        settled()
+        click("私聊详细设置")
+        assertEquals(listOf("12000345"), settled().privateAccounts)
+        click("移除")
+        click("确认")
+        assertEquals(emptyList<String>(), settled().privateAccounts)
+    }
+
     // --- 原生页面与异常提醒 --- //
 
     /** 在隔离服务上对照统计、日志、控制回执和授权页面。 */

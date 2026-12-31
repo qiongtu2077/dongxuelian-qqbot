@@ -1,7 +1,6 @@
 package app.lian.mobile.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,16 +31,20 @@ private fun tabIcon(page: Page): ImageVector = when (page) {
 fun Board(model: BoardModel) {
     val page = model.page
     val tab = page in mainPages
+    val station = model.appearance == Appearance.Endfield
+    val hub = station && page == Page.Home
     val canBack = page != Page.Welcome && page != Page.Home
     BackHandler(enabled = canBack || model.busy) { model.back() }
     // 切换日志栏目回到顶部，同一栏目查看详情后保留浏览位置。
     val logsScroll = key(model.query.section) { rememberScrollState() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        if (page != Page.Welcome) Header(model, canBack && (!tab || model.nestedLogs))
+    Column(Modifier.fillMaxSize().boardBackground(model.appearance)
+        .windowInsetsPadding(if (hub) WindowInsets.displayCutout else WindowInsets.safeDrawing).imePadding()) {
+        if (page != Page.Welcome && !hub) Header(model, canBack && (!tab || model.nestedLogs || station))
         if (page == Page.Logs) LogSections(model)
-        if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (page == Page.Tools && model.online) {
+        if (model.busy && !hub) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (hub) {
+            StationHome(model, Modifier.weight(1f).fillMaxWidth())
+        } else if (page == Page.Tools && model.online) {
             ToolScreen(model, Modifier.weight(1f).fillMaxWidth())
         } else key(page) {
             val scroll = if (page == Page.Logs) logsScroll else rememberScrollState()
@@ -64,7 +67,9 @@ fun Board(model: BoardModel) {
                     Page.Welcome -> Welcome(model)
                     Page.Paste, Page.Manual, Page.Address -> PairForm(model)
                     Page.Verify -> ConfirmServer(model)
-                    Page.Home -> Overview(model)
+                    Page.Home, Page.Today -> Overview(model)
+                    Page.GroupDetail -> GroupDetail(model)
+                    Page.PrivateDetail -> PrivateDetail(model)
                     Page.Control -> Control(model)
                     Page.Resources -> Resources(model)
                     Page.Logs, Page.Detail, Page.Incident -> Logs(model)
@@ -78,7 +83,7 @@ fun Board(model: BoardModel) {
                 Spacer(Modifier.height(10.dp))
             }
         }
-        if (tab) NavigationBar(containerColor = MaterialTheme.colorScheme.surface,
+        if (tab && !station) NavigationBar(containerColor = MaterialTheme.colorScheme.surface,
             windowInsets = WindowInsets(0,0,0,0)) {
             mainPages.forEach { item ->
                 NavigationBarItem(selected = page == item, onClick = { model.navigate(item) },
@@ -105,7 +110,7 @@ private fun Header(model: BoardModel, showBack: Boolean) {
             }
         }
         if (model.online && (model.page in mainPages && model.page != Page.More ||
-                model.page in listOf(Page.Groups, Page.Devices, Page.Incident, Page.Usage, Page.Detail))) {
+                model.page in listOf(Page.Groups, Page.PrivateDetail, Page.Today, Page.Devices, Page.Incident, Page.Usage, Page.Detail))) {
             IconButton(onClick = model::refresh, enabled = !model.busy) { Icon(Icons.Outlined.Refresh, "刷新") }
         }
     }

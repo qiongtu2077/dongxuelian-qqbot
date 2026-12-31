@@ -21,7 +21,7 @@ const permission='android.permission.POST_NOTIFICATIONS'
 const runner = app + '.test/androidx.test.runner.AndroidJUnitRunner'
 const fixtureFile = 'files/fixture.json'
 const profile = 'no_backup/lianboard/connection.v1'
-const screens = ['start','home','control','resources','usage','offline']
+const screens = ['start','home','control','resources','usage','offline','blossom','station']
 
 // --- 指定模拟器内的临时测试资料 --- //
 
@@ -91,6 +91,9 @@ async function localServer(root) {
   const data = join(root,'data')
   Object.assign(process.env,{KOISHI_DIR:root,KOISHI_APP_DIR:root,DONGXUELIAN_AI_DATA_DIR:data,GLOBAL_LOCAL_MODE:'0',
     DASHBOARD_MOBILE_PUBLIC_ORIGIN:'https://127.0.0.1',DASHBOARD_LEGACY_MOBILE_DIR:'',DASHBOARD_LEGACY_AUTHORIZED_KEYS:''})
+  // 仅在隔离实例提供可复现的内存样本，跨平台验证 62.5% 占用显示。
+  process.env.RESOURCE_SCHEDULER_MEM_TOTAL_MB_OVERRIDE = '4096'
+  process.env.RESOURCE_SCHEDULER_MEM_AVAILABLE_MB_OVERRIDE = '1536'
   fs.mkdirSync(data)
   // 隔离服务器只使用虚构的机器人号码，验证手机端不误用心跳尾号。
   fs.writeFileSync(join(root,'koishi.yml'),"selfId: '230165468'\n")
@@ -256,12 +259,15 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   // 只在验证在线界面时写入本进程的模拟心跳，移除后仍有配置号但不再展示。
   const heartbeat=join(root,'data','bot-connection.json')
   const startedAt=Date.now()
-  for(const name of ['resumeAndNavigate','consoleFlow']) {
+  for(const name of ['themeModes','channelSettings','resumeAndNavigate','consoleFlow']) {
     fs.writeFileSync(heartbeat,JSON.stringify({pid:process.pid,adapter:'connected',account:'online',
       at:Date.now(),startedAt,masked:'••••468'}))
     await scenario(name)
   }
   fs.unlinkSync(heartbeat)
+  // 服务端真实落盘，单群设置与私聊允许名单互不干扰。
+  assert.equal(JSON.parse(fs.readFileSync(join(root,'data','ai-random-voice-rate.json'),'utf8'))['679001'],0.125)
+  assert.deepEqual(JSON.parse(fs.readFileSync(join(root,'data','jm-private-allowlist.json'),'utf8')).accounts,[])
   const accepted=state.readMobileRegistry().controls.length
   faults.loseControl=true
   await scenario('controlRecovery')
