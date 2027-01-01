@@ -108,8 +108,7 @@ fun AppearancePicker(model: BoardModel) {
                     contentAlignment = Alignment.Center) {
                     if (isLian) BlossomArtwork(Modifier.matchParentSize())
                     else {
-                        Image(painterResource(R.drawable.station_terrain), null,
-                            Modifier.fillMaxSize(), contentScale = ContentScale.FillHeight)
+                        StationDial(Modifier.fillMaxSize())
                         StationHardware(0.28.dp, 64.0, 41.0)
                     }
                 }

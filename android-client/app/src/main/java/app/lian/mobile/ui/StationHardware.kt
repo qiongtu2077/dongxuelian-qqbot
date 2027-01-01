@@ -40,8 +40,8 @@ private fun HardwareLevel(drawable: Int, percent: Double?, tint: Color, modifier
         val matrix = ColorMatrix().apply { setToSaturation(0f) }
         val channels = floatArrayOf(tint.red, tint.green, tint.blue)
         for (i in channels.indices) {
-            for (j in channels.indices) matrix[i, j] *= 1.22f
-            matrix[i, 4] = channels[i] * 148f - 98f
+            for (j in channels.indices) matrix[i, j] *= .77f + channels[i] * .21f
+            matrix[i, 4] = channels[i] * 120f - 78f
         }
         ColorFilter.colorMatrix(matrix)
     }
@@ -58,7 +58,7 @@ private fun HardwareLevel(drawable: Int, percent: Double?, tint: Color, modifier
             val surface = Path()
             val body = Path()
             val liquid = Brush.verticalGradient(
-                listOf(tint.copy(alpha = .14f), tint.copy(alpha = .22f), tint.copy(alpha = .34f)))
+                listOf(tint.copy(alpha = .16f), tint.copy(alpha = .18f), Color(0x38101821)))
             val line = Stroke(width = h * .012f)
             onDrawWithContent {
                 drawContent()

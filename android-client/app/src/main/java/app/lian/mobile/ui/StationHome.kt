@@ -2,6 +2,8 @@ package app.lian.mobile.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -12,21 +14,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lian.mobile.*
 import app.lian.mobile.R
-import app.lian.mobile.data.label
 import java.util.Locale
 
 internal val amber = Color(0xFFFFDF21)
@@ -55,21 +63,25 @@ fun StationHome(model: BoardModel, modifier: Modifier) {
         } else Modifier
         Box(overflow.requiredSize(u * 760, u * 360)) {
             // 底图向画板两侧延伸，极宽屏和视差移动时仍保留连续纹理。
-            Image(painterResource(R.drawable.station_terrain), null,
-                Modifier.requiredSize(u * 1040, u * 372).parallax(shift, -u * 3),
-                contentScale = ContentScale.FillBounds)
+            StationDial(Modifier.requiredSize(u * 1040, u * 372).parallax(shift, -u * 3))
             StationWires(u, shift)
-            StationHardware(u, readings?.get(0)?.percent, readings?.get(3)?.percent,
-                Modifier.offset(u * 261, u * 55).parallax(shift, u * 2))
+            StationHardware(u * .92f, readings?.get(0)?.percent, readings?.get(3)?.percent,
+                Modifier.offset(u * 269, u * 59).parallax(shift, u * 2))
             Box(Modifier.fillMaxSize().parallax(shift, u * 4)) { StationMetrics(model, u, readings) }
             Box(Modifier.fillMaxSize().parallax(shift, u * 6)) {
                 StationWings(model, u)
                 StationHeader(model, u)
                 AccountPlate(model, u)
             }
-            Text("LIANBOARD", Modifier.align(Alignment.BottomCenter).padding(bottom = u * 10).rotate(-2.5f).parallax(shift, u * 2),
-                color = Color.White, style = TextStyle(fontSize = with(LocalDensity.current) { (u * 13).toSp() },
-                    fontWeight = FontWeight.Black, letterSpacing = with(LocalDensity.current) { (u * 1.1f).toSp() }, shadow = shade))
+            Text("LIANBOARD", Modifier.offset(u * 354, u * 330).rotate(-3f).parallax(shift, u * 2)
+                .drawBehind {
+                    // 让穿过字标的刻度渐隐，保留圆盘外缘的连贯性。
+                    val fade = Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF101113),
+                        Color(0xFF101113), Color.Transparent), -size.width * .25f, size.width * 1.25f)
+                    drawRect(fade, Offset(-size.width * .25f, 0f), Size(size.width * 1.5f, size.height))
+                },
+                color = Color.White, style = TextStyle(fontSize = with(LocalDensity.current) { (u * 12).toSp() },
+                    fontWeight = FontWeight.Black, letterSpacing = with(LocalDensity.current) { (u * .7f).toSp() }, shadow = shade))
         }
         if (model.busy) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp), color = amber)
     }
@@ -112,15 +124,20 @@ private fun StationHeader(model: BoardModel, u: Dp) {
             }
         }
     }
-    Box(Modifier.offset(u * 501, u * 13).size(u * 140, u * 40).rotate(-3f)
-        .clip(RoundedCornerShape(u * 4)).background(blackGlass).clickable { model.navigate(Page.About) }
-        .border(u, amber, RoundedCornerShape(u * 4))) {
+    // 版本横幅与右侧工具列共用倾角，底边短线把图像同菜单隔开。
+    Box(Modifier.offset(u * 506, u * 14).size(u * 137, u * 39).rotate(-3f)
+        .drawBehind {
+            val k = u.toPx()
+            drawLine(amber, Offset(7f, 42f) * k, Offset(49f, 42f) * k, k)
+            drawLine(Color.White.copy(.5f), Offset(52f, 42f) * k, Offset(131f, 42f) * k, k * .55f)
+        }.clip(CutCornerShape(u * 4)).background(blackGlass).clickable { model.navigate(Page.About) }
+        .border(u * .75f, Brush.horizontalGradient(listOf(amber, Color(0x44FFFFFF))), CutCornerShape(u * 4))) {
         Image(painterResource(R.drawable.lian_cover), null, Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.63f))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF8A1828), Color(0xB1580C22),Color.Transparent))))
-        Column(Modifier.padding(start = u * 7).align(Alignment.CenterStart)) {
-            BoardText("版本动态   /   " + BuildConfig.VERSION_NAME.substringBefore('-'), u * 8, amber)
-            BoardText("莲莲控制台", u * 12)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF521224), Color(0xBC821329),Color.Transparent))))
+        Column(Modifier.padding(start = u * 9).align(Alignment.CenterStart)) {
+            BoardText("版本动态   /   " + BuildConfig.VERSION_NAME.substringBefore('-'), u * 7.5f, amber)
+            BoardText("莲莲控制台", u * 11)
         }
     }
     IconButton(if (model.online) model::refresh else model::retry,
@@ -131,7 +148,7 @@ private fun StationHeader(model: BoardModel, u: Dp) {
 
 // --- 资源状态和快捷下钻 --- //
 
-/** 读数与底座等比缩放，文字阴影与地形分离。 */
+/** 读数与底座等比缩放，文字阴影与电路底纹分离。 */
 @Composable
 private fun BoardText(value: String, size: Dp, color: Color = Color.White, modifier: Modifier = Modifier) {
     // 全屏盘面的文字与触控区域一起等比缩放，避免继承普通页较大的行高。
@@ -143,16 +160,86 @@ private fun BoardText(value: String, size: Dp, color: Color = Color.White, modif
 /** 资源数据缺失时显示破折号，零值是有效采样。 */
 private fun percentLabel(value: Double?) = value?.let { String.format(Locale.ROOT, "%.1f%%", it) } ?: "—"
 
-/** 资源快捷指示条可进入对应详情。 */
+/** 两个等宽的入口共用水平基线。计数位数改变时，图标、标题和加号保持原位。 */
 @Composable
-private fun Tag(u: Dp, x: Int, y: Int, text: String, click: () -> Unit) {
-    Box(Modifier.offset(u*x,u*y).height(u*32).rotate(-3f).clickable(role = Role.Button, onClick = click),
-        contentAlignment = Alignment.Center) {
-        Row(Modifier.background(blackGlass, RoundedCornerShape(u*11)).padding(horizontal = u*7, vertical = u*3),
-            verticalAlignment = Alignment.CenterVertically) {
-            BoardText(text, u*10)
-            Spacer(Modifier.width(u*6))
-            BoardText("⊕", u*12, amber)
+private fun StationCounters(model: BoardModel, u: Dp) {
+    val pending = model.homeResources?.takeIf { model.online }?.waiting
+    val received = model.homeToday?.getJSONObject("today")?.getLong("received")
+    Row(Modifier.offset(u * 276, u * 11).size(u * 220, u * 36),
+        verticalAlignment = Alignment.CenterVertically) {
+        for (queue in listOf(true, false)) {
+            val count = if (queue) pending?.toLong() else received
+            // 超过六位时按万显示，详细页保留精确计数。
+            val value = when {
+                count == null -> "—"
+                count >= 1_000_000 -> "${count / 10_000}万"
+                else -> count.toString()
+            }
+            val tone = if (queue) amber else Color(0xFFFACBAD)
+            val outline = CutCornerShape(u * 4)
+            Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button) {
+                model.navigate(if (queue) Page.Resources else Page.Today)
+            }, contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().height(u * 23).background(
+                    Brush.verticalGradient(listOf(Color(0xEF333538), Color(0xF419191B))), outline)
+                    .border(u * .5f, Color(0x559FA2A4), outline).padding(horizontal = u * 5),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (queue) Icons.AutoMirrored.Filled.List else Icons.Filled.Email, null, Modifier.size(u * 14), tint = tone)
+                    Spacer(Modifier.width(u * 3))
+                    BoardText(if (queue) "排队任务" else "今日接收", u * 8.4f, Color(0xFFEBEBE8))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        BoardText(value, u * when {
+                            value.length <= 4 -> 12f
+                            value.length == 5 -> 10f
+                            else -> 8f
+                        })
+                    }
+                    Icon(Icons.Filled.Add, null, Modifier.size(u * 11).background(Color(0xFFE8E7E4), CircleShape),
+                        tint = Color(0xFF17181B))
+                }
+            }
+            if (queue) Spacer(Modifier.width(u * 4))
+        }
+    }
+}
+
+/** 两块读数用同一字号与刻度，数值靠近硬件，单位和容量退到第二层。 */
+@Composable
+private fun HardwareReading(u: Dp, memory: Boolean, reading: GaugeReading?, missing: String, onClick: () -> Unit) {
+    val tint = if (memory) amber else diskTint
+    val label = percentLabel(reading?.percent)
+    val percentSize = with(LocalDensity.current) { (u * 14).toSp() }
+    val large = with(LocalDensity.current) { (u * 26).toSp() }
+    Column(Modifier.offset(u * (if (memory) 420 else 248), u * (if (memory) 75 else 164))
+        .size(u * 116, u * 70).rotate(-3f).clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = if (memory) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 4)) {
+            if (memory) Box(Modifier.size(u * 10, u * 2).background(tint))
+            BoardText(if (memory) "内存占用" else "磁盘占用", u * 10, tint)
+            if (!memory) Box(Modifier.size(u * 10, u * 2).background(tint))
+        }
+        Text(buildAnnotatedString {
+            append(label.removeSuffix("%"))
+            if (label.endsWith('%')) withStyle(SpanStyle(fontSize = percentSize)) { append("%") }
+        }, color = Color.White, maxLines = 1,
+            style = TextStyle(fontSize = large, lineHeight = large * 1.13f, fontWeight = FontWeight.Black, shadow = shade))
+        BoardText(reading?.detail ?: missing, u * 9, Color(0xFFE1E2E2))
+    }
+}
+
+/** CPU 读数与资源入口共用底座，避开圆盘左缘的排线。 */
+@Composable
+private fun HostLink(u: Dp, cpu: Double?, onClick: () -> Unit) {
+    Row(Modifier.offset(u * 220, u * 239).size(u * 146, u * 36).rotate(-3f)
+        .clickable(role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.height(u * 22).background(Brush.horizontalGradient(listOf(Color(0xF41C1D21), Color(0xD6393A3D))),
+            RoundedCornerShape(u * 3, u * 12, u * 12, u * 3)).padding(start = u * 5, end = u * 6),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 4)) {
+            Box(Modifier.size(u * 1.5f, u * 10).background(amber))
+            BoardText("主机资源", u * 9)
+            Box(Modifier.size(u * .5f, u * 10).background(Color.White.copy(.35f)))
+            BoardText("CPU", u * 8, Color(0xFFCCCCCB))
+            BoardText(percentLabel(cpu), u * 12, amber)
         }
     }
 }
@@ -160,66 +247,66 @@ private fun Tag(u: Dp, x: Int, y: Int, text: String, click: () -> Unit) {
 /** 内存和磁盘读数与水位共用采样，缺失时仍保留各自的名称和入口。 */
 @Composable
 private fun StationMetrics(model: BoardModel, u: Dp, readings: List<GaugeReading>?) {
-    val sample = model.homeResources?.takeIf { model.online }
-    val memory = readings?.get(0)
-    val cpu = readings?.get(1)
-    val disk = readings?.get(3)
     val missing = if (model.resourceLoading) "采样中…" else "暂无采样"
-    Tag(u, 257, 41, "主机资源") { model.navigate(Page.Resources) }
-    Tag(u, 341, 8, "队列  " + (sample?.waiting ?: "—")) { model.navigate(Page.Resources) }
-    Tag(u, 418, 6, "接收  " + (model.homeToday?.getJSONObject("today")?.label("received") ?: "—")) {
-        model.navigate(Page.Today)
-    }
-    Column(Modifier.offset(u*425,u*72).size(u*121,u*79).rotate(-3f).clickable { model.navigate(Page.Resources) },
-        verticalArrangement = Arrangement.Center) {
-        BoardText("内存占用", u*12, amber)
-        BoardText(percentLabel(memory?.percent), u*27)
-        BoardText(memory?.detail ?: missing, u*10)
-    }
-    Column(Modifier.offset(u*252,u*174).size(u*118,u*66).rotate(-3f).clickable { model.navigate(Page.Resources) },
-        horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-        BoardText("磁盘使用", u*12, diskTint)
-        BoardText(percentLabel(disk?.percent), u*25)
-        BoardText(disk?.detail ?: missing, u*10)
-    }
-    Tag(u, 222, 248, "CPU  " + percentLabel(cpu?.percent)) { model.navigate(Page.Resources) }
+    StationCounters(model, u)
+    HardwareReading(u, true, readings?.get(0), missing) { model.navigate(Page.Resources) }
+    HardwareReading(u, false, readings?.get(3), missing) { model.navigate(Page.Resources) }
+    HostLink(u, readings?.get(1)?.percent) { model.navigate(Page.Resources) }
     if (!model.busy && (!model.online || model.notice.isNotBlank() || model.homeFailed)) {
         val message = model.notice.ifBlank { if (model.online) "部分数据未更新，点击重试" else "已离线，点击重新连接" }
-        Tag(u, 304, 141, message.take(19)) {
+        Box(Modifier.offset(u * 265, u * 136).size(u * 245, u * 38).clickable {
             if (model.online) model.refresh() else model.retry()
+        }, contentAlignment = Alignment.Center) {
+            BoardText(message.take(19), u * 10, amber, Modifier.background(blackGlass, CutCornerShape(u * 4))
+                .padding(horizontal = u * 9, vertical = u * 5))
         }
     }
-    // 两边共享同一旋转中心，内缝两侧的上下边始终齐平。
+    // 两边共享同一旋转中心，分缝两侧的上下边始终齐平。
     Row(Modifier.offset(u * 287, u * 277).rotate(-3f), horizontalArrangement = Arrangement.spacedBy(u * 4)) {
         for (destination in listOf(Page.Today, Page.Usage)) {
             val left = destination == Page.Today
-            Box(Modifier.size(u * 100,u * 45).clickable { model.navigate(destination) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(u * 100,u * 45).clickable(role = Role.Button) { model.navigate(destination) },
+                contentAlignment = Alignment.Center) {
                 GoldWing(left)
                 Row(Modifier.offset(u * (if (left) 7 else -7), -u * 7),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 4)) {
-                    Icon(if (left) Icons.Filled.DateRange else Icons.AutoMirrored.Filled.List, null, Modifier.size(u * 15), tint = Color.White)
-                    BoardText(if (left) "今日概览" else "模型用量", u*12)
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 5)) {
+                    if (left) Icon(Icons.Filled.DateRange, null, Modifier.size(u * 15), tint = Color.White)
+                    BoardText(if (left) "今日概览" else "模型用量", u*11)
+                    if (!left) Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(u * 15), tint = Color.White)
                 }
             }
         }
     }
 }
 
-/** 底部两枚快捷键共用弧形外缘和分离的点击区域。 */
+/** 共用一条弧面，金色下沿、暗色内描和短刻线都裁到同一轮廓，右侧只镜像底板。 */
 @Composable
 private fun GoldWing(left: Boolean) {
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = if (left) 1f else -1f }) {
         val w = size.width
         val h = size.height
+        val k = w / 100
         val panel = Path().apply {
             moveTo(0f, 0f)
-            lineTo(w, 0f)
-            lineTo(w, if (left) h else h * 0.32f)
-            quadraticTo(if (left) w * 0.4f else w * 0.6f, h * 0.96f, 0f, if (left) h * 0.32f else h)
+            lineTo(w * .78f, 0f)
+            lineTo(w * .96f, k * 2)
+            quadraticTo(w, k * 2, w, k * 5)
+            lineTo(w, h - k * 3)
+            quadraticTo(w, h, w - k * 3, h)
+            quadraticTo(w * .41f, h * .96f, 0f, h * .32f)
             close()
         }
-        drawPath(panel, Brush.verticalGradient(listOf(Color(0xD0856916),Color(0xD4C99F16),amber)))
-        drawPath(panel, amber, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        drawPath(panel, Brush.verticalGradient(listOf(Color(0xD890751C), Color(0xCCB79928), Color(0xDDFFD726))))
+        clipPath(panel) {
+            // 斜纹只在上半部露出，给白色标题留出明暗对比。
+            for (i in 0..35) {
+                drawLine(Color(0x0DFFFFD7), Offset(i * 3.5f * k, 0f), Offset((i * 3.5f - 19) * k, h), k)
+            }
+            drawRect(amber, Offset(0f, h * .64f), Size(w, h * .36f))
+            drawPath(panel, Color(0xA94B3E1F), style = Stroke(k * 3))
+            drawRect(Color(0xFF433C28), Offset(w * .925f, h * .79f), Size(k * 2.5f, k * 2.5f))
+        }
+        drawPath(panel, Color(0xE8FFE558), style = Stroke(k * .85f))
     }
 }
 
@@ -231,26 +318,40 @@ private fun AccountPlate(model: BoardModel, u: Dp) {
     val replied = today?.getLong("replied") ?: 0
     val bot = model.botStatus?.takeIf { model.online && it.onlineQq.isNotBlank() }
     val nickname = bot?.onlineNickname?.takeIf { it.isNotBlank() }
-    val shape = RoundedCornerShape(u * 6)
+    val shape = RoundedCornerShape(u * 5)
+    val border = Brush.horizontalGradient(listOf(Color(0x2BBEBEBE), Color(0x66D9D8C2), Color(0xCCF8DE42)))
     Row(Modifier.offset(u*101,u*285).size(u*178,u*56).rotate(-3f)
-        .background(blackGlass,shape).border(u*0.8f,amber.copy(alpha = 0.7f),shape)
-        .clickable { model.navigate(Page.Today) }.padding(horizontal = u*6, vertical = u*3), verticalAlignment = Alignment.CenterVertically) {
-        Portrait(u*40)
-        Spacer(Modifier.width(u*7))
-        // 预留中文字体上下边距，昵称与 QQ 同时显示时不能截掉末行的回复数。
+        .background(Brush.horizontalGradient(listOf(Color(0xF3161719), Color(0xF7383738))), shape)
+        .border(u * .7f, border, shape).clip(shape)
+        .clickable { model.navigate(Page.Today) }.padding(start = u*7, end = u*10, top = u*3, bottom = u*3),
+        verticalAlignment = Alignment.CenterVertically) {
+        val frame = CutCornerShape(u * 3)
+        Image(painterResource(R.drawable.lianlian), null, Modifier.size(u * 40).clip(frame)
+            .border(u * .7f, border, frame), contentScale = ContentScale.Crop)
+        Spacer(Modifier.width(u*8))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u)) {
-            BoardText(nickname ?: bot?.onlineQq ?: "未核对在线", u*13, amber)
-            if (nickname != null) BoardText(bot.onlineQq, u*9)
-            Box(Modifier.fillMaxWidth().height(u*2).background(Color.Gray)) {
+            BoardText(nickname ?: bot?.onlineQq ?: "未核对在线", u * 12.5f)
+            if (nickname != null) BoardText(bot.onlineQq, u * 9, Color(0xFFD2D2D2))
+            Box(Modifier.fillMaxWidth().height(u*1.6f).background(Color(0xFF68696B))) {
                 if (received > 0) Box(Modifier.fillMaxWidth((replied.toFloat()/received).coerceIn(0f,1f)).fillMaxHeight().background(amber))
             }
-            BoardText(if (today == null) "今日暂无统计" else "确认回复   $replied / $received",u*8)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                BoardText(if (today == null) "今日暂无统计" else "确认回复", u * 8)
+                if (today != null) BoardText("$replied / $received", u * 8, amber)
+            }
         }
     }
-    val connection = when {
-        model.online -> "▰  已连接"
-        model.busy -> "▱  连接中"
-        else -> "▱  离线"
+    Row(Modifier.offset(u * 49, u * 334), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(u * 3)) {
+        Row(Modifier.height(u * 8), verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(u * .8f)) {
+            for (i in 1..3) Box(Modifier.size(u * 1.7f, u * (i * 2.4f))
+                .background(if (model.online) Color.White else Color.Gray))
+        }
+        BoardText(when {
+            model.online -> "已连接"
+            model.busy -> "连接中"
+            else -> "离线"
+        }, u * 8)
     }
-    BoardText(connection, u*9, modifier = Modifier.offset(u*53,u*335))
 }

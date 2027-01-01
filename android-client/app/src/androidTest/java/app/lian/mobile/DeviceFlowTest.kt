@@ -289,7 +289,7 @@ class DeviceFlowTest {
 
         // 两侧菜单、账号和底部金色按钮分别进行真实触摸命中测试。
         for ((label, destination) in listOf("群聊与私聊" to Page.Groups, "其他设置" to Page.More,
-            "莲莲测试号" to Page.Today, "今日概览" to Page.Today, "模型用量" to Page.Usage)) {
+            "莲莲测试号" to Page.Today, "今日接收" to Page.Today, "今日概览" to Page.Today, "模型用量" to Page.Usage)) {
             val item = ui.onNodeWithText(label)
             // 双向滚动容器用真实滑动，验证拖动没有被视差监听拦截。
             if (label == "其他设置" && ui.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
@@ -342,6 +342,12 @@ class DeviceFlowTest {
         assertFalse(model.homeResources!!.data.has("workers"))
         assertFalse(model.homeResources!!.data.getJSONObject("disk").has("entries"))
         ui.onNodeWithText("62.5%").assertIsDisplayed()
+        // 两个计数入口等高并排，不能因数字宽度或各自的旋转中心出现高低差。
+        val queue = ui.onNodeWithText("排队任务").assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val received = ui.onNodeWithText("今日接收").assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        assertEquals(queue.center.y, received.center.y, 1f)
+        assertEquals(queue.width, received.width, 1f)
+        assertTrue(queue.right < received.left)
         snapshot("station")
         for (label in listOf("终端控制", "主机资源", "模型接口", "莲莲测试号", "230165468")) {
             ui.onNodeWithText(label).assertIsDisplayed()
