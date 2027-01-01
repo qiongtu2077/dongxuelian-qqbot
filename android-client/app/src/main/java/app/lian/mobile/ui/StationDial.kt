@@ -25,10 +25,10 @@ private val hub = Offset(390f, 177f)
 private val face = Rect(212f, 19f, 568f, 335f)
 private val frost = Color(0xFFE8E8DE)
 
-/** 首页与主题缩略图共用电路板和外壳。画板向两边延伸，视差只平移已绘制的背景层。 */
+/** 只有首页表镜绘制电路；资源仪表和主题缩略图使用同一外壳及纯色磨砂内衬。 */
 @Composable
-internal fun StationDial(modifier: Modifier) {
-    val board = painterResource(R.drawable.station_circuit)
+internal fun StationDial(modifier: Modifier, homeLens: Boolean = false) {
+    val board = if (homeLens) painterResource(R.drawable.station_circuit) else null
     Canvas(modifier) {
         val k = size.height / 372f
         val originX = (size.width / k - 760f) / 2
@@ -38,7 +38,12 @@ internal fun StationDial(modifier: Modifier) {
                 // 走线只出现在表镜内部，用周边暗角和左上柔光分开玻璃与下方基板。
                 val lens = Path().apply { addOval(face) }
                 clipPath(lens) {
-                    translate(face.left, face.top) { with(board) { draw(face.size) } }
+                    if (board != null) {
+                        translate(face.left, face.top) { with(board) { draw(face.size) } }
+                    } else {
+                        drawOval(Brush.linearGradient(listOf(Color(0xFF464B4D), Color(0xFF25292A),
+                            Color(0xFF181B1D)), face.topLeft, face.bottomRight), face.topLeft, face.size)
+                    }
                     drawOval(Brush.radialGradient(listOf(Color(0x98121417), Color(0x42171C21),
                         Color(0x33141719), Color(0xCD010203)), hub, 179f), face.topLeft, face.size)
                     drawOval(Brush.linearGradient(listOf(Color(0x2ECFD5DC), Color(0x0AC9D0D6), Color.Transparent),

@@ -11,6 +11,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,7 +35,8 @@ fun ToolScreen(model: BoardModel, modifier: Modifier) {
     Box(modifier) {
         if (error.isEmpty()) key(retry) {
             ToolWindow(model) { error = it }
-        } else Column(Modifier.align(Alignment.Center).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        } else Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment=Alignment.CenterHorizontally) {
             Text(error)
             Spacer(Modifier.height(14.dp))
             Button({ retry++; error = "" }) { Text("重新打开") }
@@ -51,7 +54,6 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
     var download by remember { mutableStateOf<((OutputStream) -> Unit)?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var browser by remember { mutableStateOf<WebView?>(null) }
-    var nested by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         val selected = if (result.resultCode == Activity.RESULT_OK && data != null) {
@@ -83,6 +85,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
         Appearance.Endfield -> "graphite-blue"
         else -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) "clear-water" else "light"
     }
+    val stationSizing = model.stationDisplay.takeIf { model.appearance == Appearance.Endfield }
     val bridge = remember {
         ToolBridge(session, { name, data ->
             scope.launch(Dispatchers.Main) {
@@ -96,10 +99,15 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             scope.launch(Dispatchers.Main) { browser?.evaluateJavascript("window.dispatchEvent(new CustomEvent('lian-desktop',{detail:['$id','$type','$bytes']}))",null) }
         })
     }
-    BackHandler(nested) { browser?.goBack() }
+    // history.pushState 和扫码窗口的返回栈变化不一定伴随加载进度，按下返回时直接读取当前栈。
+    BackHandler {
+        val view = browser
+        if (view != null && view.canGoBack()) view.goBack() else model.back()
+    }
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { activity ->
         WebView(activity).apply {
             browser = this
+            if (stationSizing != null) setBackgroundColor(0xFF121517.toInt())
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -108,6 +116,8 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 javaScriptCanOpenWindowsAutomatically = false
+                // WebView 不继承 Compose 的字体缩放，网页已有的像素字号由内核统一调整。
+                if (stationSizing != null) textZoom = (textZoom * stationSizing.fontPercent + 50) / 100
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
             isSaveEnabled = false
@@ -116,12 +126,16 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             val themeScript = "if (location.pathname === '/dashboard/' || location.pathname === '/agent/') " +
                 "localStorage.setItem('dashboard_theme', '$webTheme');\n"
             val script = themeScript + activity.assets.open("tool-panel.js").bufferedReader().use { it.readText() }
-            webViewClient = ToolBrowser(session,bridge,script) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
+            // 只注入本机设置中的数字和 APK 内置样式，旧控制台不需要重新构建。
+            val stationStyle = stationSizing?.let {
+                val variables = ":root{--station-ui:${it.uiPercent / 100f};--station-split:${it.splitOffset}%;}"
+                variables + activity.assets.open("station-tools.css").bufferedReader().use { sheet -> sheet.readText() }
+            }
+            webViewClient = ToolBrowser(session,bridge,script,stationStyle) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
             webChromeClient = object : WebChromeClient() {
-                /** 加载进度始终可见，子窗口返回优先回到控制面板。 */
+                /** 加载期间在顶栏下方显示进度。 */
                 override fun onProgressChanged(view: WebView, newProgress: Int) {
                     progress = newProgress
-                    nested = view.canGoBack()
                 }
                 /** 仅用系统文档选择器处理页面主动发起的上传。 */
                 override fun onShowFileChooser(view: WebView, result: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {

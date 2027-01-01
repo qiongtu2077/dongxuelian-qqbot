@@ -3,13 +3,11 @@ package app.lian.mobile.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -17,10 +15,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.lian.mobile.*
-import app.lian.mobile.auth.displayPin
-import app.lian.mobile.data.Snapshot
-
-// --- 核心页面 --- //
 
 // --- 服务器、主题与发行信息 --- //
 
@@ -28,10 +22,15 @@ import app.lian.mobile.data.Snapshot
 @Composable
 fun ReleaseLink(label: String, url: String) {
     val context = LocalContext.current
-    var unavailable by remember { mutableStateOf(false) }
-    MenuRow(Icons.Outlined.Info, label, if (unavailable) "请复制网址到浏览器 · $url" else Uri.parse(url).host.orEmpty()) {
+    var unavailable by remember(url) { mutableStateOf(false) }
+    MenuRow(Icons.Outlined.Info, label, Uri.parse(url).host.orEmpty()) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         catch (_: android.content.ActivityNotFoundException) { unavailable = true }
+    }
+    if (unavailable) Panel {
+        Hint("当前设备没有可打开此链接的浏览器，可复制网址后访问。")
+        SelectionContainer { Text(url, style = MaterialTheme.typography.bodyMedium) }
+        OutlinedButton({ copyText(context, url, "已复制网址") }) { Text("复制网址") }
     }
 }
 
@@ -39,24 +38,34 @@ fun ReleaseLink(label: String, url: String) {
 @Composable
 private fun About(model: BoardModel) {
     val context = LocalContext.current
-    Panel {
-        Portrait(68.dp)
-        Text(context.applicationInfo.loadLabel(context.packageManager).toString(),
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Fact("应用版本", BuildConfig.VERSION_NAME)
-        Fact("构建编号", BuildConfig.VERSION_CODE.toString())
-        Fact("服务端版本", model.profile?.snapshot?.version?.takeIf { it.isNotEmpty() } ?: "暂不可用")
-        Fact("构建时间", BuildConfig.BUILD_TIME)
-    }
+    val name = context.applicationInfo.loadLabel(context.packageManager).toString()
+    val station = LocalAppearance.current == Appearance.Endfield
     val versionInfo = "莲莲控制台 " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" +
         "构建 " + BuildConfig.BUILD_TIME + "\n服务端 " + (model.profile?.snapshot?.version?.takeIf { it.isNotBlank() } ?: "未知")
-    UpdateSettings(model.updates)
-    OutlinedButton({ copyText(context,versionInfo) }) { Text("复制脱敏版本信息") }
-    MenuRow(Icons.Outlined.Info,"许可与第三方组件") { model.navigate(Page.Licenses) }
-    ReleaseLink("项目仓库", BuildConfig.REPOSITORY)
-    if (BuildConfig.REPOSITORY != BuildConfig.ORIGINAL_REPO) ReleaseLink("原始项目", BuildConfig.ORIGINAL_REPO)
-    ReleaseLink("更新日志", BuildConfig.UPDATES)
-    ReleaseLink("问题反馈", BuildConfig.FEEDBACK)
+    AdaptiveSections(.45f, left = {
+        if (station) StationProductBanner(name)
+        Panel {
+            if (!station) {
+                Portrait(68.dp)
+                Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Fact("应用版本", BuildConfig.VERSION_NAME)
+            }
+            Fact("构建编号", BuildConfig.VERSION_CODE.toString())
+            Fact("服务端版本", model.profile?.snapshot?.version?.takeIf { it.isNotEmpty() } ?: "暂不可用")
+            Fact("构建时间", BuildConfig.BUILD_TIME)
+        }
+        if (!station) UpdateSettings(model.updates)
+        OutlinedButton({ copyText(context, versionInfo) }, if (station) Modifier.fillMaxWidth() else Modifier) {
+            Text("复制脱敏版本信息")
+        }
+    }, right = {
+        if (station) UpdateSettings(model.updates)
+        MenuRow(Icons.Outlined.Info, "许可与第三方组件") { model.navigate(Page.Licenses) }
+        ReleaseLink("项目仓库", BuildConfig.REPOSITORY)
+        if (BuildConfig.REPOSITORY != BuildConfig.ORIGINAL_REPO) ReleaseLink("原始项目", BuildConfig.ORIGINAL_REPO)
+        ReleaseLink("更新日志", BuildConfig.UPDATES)
+        ReleaseLink("问题反馈", BuildConfig.FEEDBACK)
+    })
 }
 
 /** 展示当前绑定、常用配置和本地主题入口。 */
@@ -65,24 +74,47 @@ fun Settings(model: BoardModel) {
     when (model.page) {
         Page.About -> About(model)
         Page.Appearance -> AppearancePicker(model)
-        Page.Server -> model.profile?.connection?.let { saved ->
-            Panel {
-                Text(saved.target.name, fontWeight = FontWeight.Bold)
-                Text(saved.target.origin)
-                Hint("完整证书指纹 · SHA-256")
-                Text(displayPin(saved.target.pin))
-                Fact("设备编号", saved.deviceId.take(12))
-                Fact("连接状态", if (saved.pending) "待恢复绑定" else if (model.online) "已连接" else "离线")
-            }
-            MenuRow(Icons.Outlined.Edit, "修改地址", "同一实例可改址，换证需重新核对") { model.navigate(Page.Address) }
-            OutlinedButton(onClick = { model.prompt = Prompt.Unbind }, enabled = !model.busy && model.online,
-                modifier = Modifier.fillMaxWidth()) { Text("解除本机绑定", color = MaterialTheme.colorScheme.error) }
-            if (!model.online) TextButton(onClick = { model.prompt = Prompt.Clear }, enabled = !model.busy) {
-                Text("仅清除本机资料")
-            }
-        }
+        Page.Server -> ServerSettings(model)
         else -> MoreMenu(model)
     }
+}
+
+/** 将绑定身份和修改操作分栏，指纹始终完整显示，解绑和离线清除仍需单独确认。 */
+@Composable
+private fun ServerSettings(model: BoardModel) {
+    val saved = model.profile?.connection ?: return
+    val station = LocalAppearance.current == Appearance.Endfield
+    AdaptiveSections(.51f, left = {
+        Panel {
+            if (station) Heading(saved.target.name) else Text(saved.target.name, fontWeight = FontWeight.Bold)
+            Text(saved.target.origin)
+            Hint("完整证书指纹 · SHA-256")
+            CertificateFingerprint(saved.target.pin)
+            if (station) HorizontalDivider()
+            Fact("设备编号", saved.deviceId.take(12))
+            Fact("连接状态", if (saved.pending) "待恢复绑定" else if (model.online) "已连接" else "离线")
+        }
+    }, right = {
+        if (station) Heading("连接管理")
+        MenuRow(Icons.Outlined.Edit, "修改地址", "同一实例可改址，换证需重新核对") { model.navigate(Page.Address) }
+        if (station) {
+            HorizontalDivider()
+            Hint(if (model.online) "解除绑定会撤销本机授权，其他设备不受影响。" else "离线清除仅删除本机资料，仍需在服务器撤销授权。")
+        }
+        OutlinedButton(onClick = { model.prompt = Prompt.Unbind }, enabled = !model.busy && model.online,
+            modifier = Modifier.fillMaxWidth()) { Text("解除本机绑定", color = MaterialTheme.colorScheme.error) }
+        if (!model.online) TextButton(onClick = { model.prompt = Prompt.Clear }, enabled = !model.busy) {
+            Text("仅清除本机资料")
+        }
+    })
+}
+
+// --- 操作确认 --- //
+
+/** 首行明确本次动作，目标服务器和已核对账号随后显示，避免长名称掩盖操作。 */
+internal fun commandConfirmation(action: String, server: String, qq: String): String {
+    val account = if (qq.isBlank()) "" else " · $qq"
+    return "$action\n$server$account\n操作将影响这台服务器的消息处理，断线后请查看回执。"
 }
 
 /** 使用已配对的设备身份，提交操作前明确展示影响范围。 */
@@ -96,17 +128,19 @@ fun ActionPrompt(model: BoardModel, prompt: Prompt) {
         Prompt.Revoke -> "撤销设备授权？"
         Prompt.Debug -> "切换调试日志？"
     }
+    val message = when (prompt) {
+        Prompt.Command -> commandConfirmation(model.confirmation, name, model.botStatus?.onlineQq.orEmpty())
+        Prompt.Revoke -> "撤销设备授权 · ${model.confirmation}\n服务器 · $name\n该设备将停止接收提醒并需要重新配对。"
+        Prompt.Debug -> "更改服务器调试日志采集，可能增加磁盘占用。消息追踪开关保持不变。"
+        Prompt.Unbind -> "将在「$name」撤销本机授权并删除本机连接资料，其他设备保持不变。"
+        Prompt.Clear -> "这不会撤销服务器上的授权。请在受信控制台中单独撤销旧设备。"
+    }
+    if (LocalAppearance.current == Appearance.Endfield) {
+        StationConfirmDialog(title, message, model::dismissPrompt, model::acceptPrompt)
+        return
+    }
     AlertDialog(onDismissRequest = model::dismissPrompt, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(title) }, text = {
-        when (prompt) {
-            Prompt.Command -> Text(name + model.botStatus?.onlineQq.orEmpty().let { if (it.isBlank()) "" else " · $it" } +
-                "\n" + model.confirmation + "\n操作将影响这台服务器的消息处理，断线后请查看回执。")
-            Prompt.Revoke -> Text("撤销 $name 上的 " + model.confirmation + "，该设备将停止接收提醒并需要重新配对。")
-            Prompt.Debug -> Text("更改服务器调试日志采集，可能增加磁盘占用。消息追踪开关保持不变。")
-            Prompt.Unbind -> Text("将在「$name」撤销本机授权并删除本机连接资料，其他设备保持不变。")
-            Prompt.Clear -> Text("这不会撤销服务器上的授权。请在受信控制台中单独撤销旧设备。")
-        }
-    }, confirmButton = {
+        title = { Text(title) }, text = { Text(message) }, confirmButton = {
         TextButton(onClick = model::acceptPrompt) { Text("确认") }
     }, dismissButton = { TextButton(onClick = model::dismissPrompt) { Text("取消") } })
 }

@@ -50,13 +50,7 @@ internal fun Modifier.boardBackground(mode: Appearance): Modifier = when (mode) 
                 drawLine(Color.White, center - Offset(0f, arm), center + Offset(0f, arm), 1.dp.toPx())
             }
         }
-    Appearance.Endfield -> background(Brush.linearGradient(listOf(Color(0xFF222B2D), Color(0xFF101417), Color(0xFF191F20))))
-        .drawBehind {
-            val grid = 28.dp.toPx()
-            val line = Color.White.copy(alpha = 0.043f)
-            for (x in 0..(size.width / grid).toInt()) drawLine(line, Offset(x * grid, 0f), Offset(x * grid, size.height))
-            for (y in 0..(size.height / grid).toInt()) drawLine(line, Offset(0f, y * grid), Offset(size.width, y * grid))
-        }
+    Appearance.Endfield -> stationBackdrop()
     else -> this
 }
 
@@ -95,16 +89,44 @@ fun BlossomStatus(title: String, qq: String?) {
 /** 新主题的预览并排显示，原有跟随系统、浅色与深色偏好仍可选。 */
 @Composable
 fun AppearancePicker(model: BoardModel) {
+    val station = LocalAppearance.current == Appearance.Endfield
+    AdaptiveSections(.55f, left = {
+        if (station) Heading("主题预览")
+        ThemePreviews(model)
+        Row(Modifier.fillMaxWidth().toggleable(model.stationMotion, role = Role.Switch,
+            onValueChange = model::chooseStationMotion).padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("终末地动态视差", fontWeight = FontWeight.Bold)
+                Text("轻倾手机或移动鼠标，首页图层随之移动。", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(model.stationMotion, onCheckedChange = null)
+        }
+    }, right = {
+        if (station) StationDisplayEntry(model)
+        Heading("基础外观")
+        for (mode in listOf(Appearance.System, Appearance.Light, Appearance.Dark)) {
+            val selected = model.appearance == mode
+            MenuRow(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.Settings,
+                mode.text, if (selected) "当前使用" else "") { model.chooseAppearance(mode) }
+        }
+    })
+}
+
+/** 缩略图直接复用两个主题的首页画面，选中状态不依赖颜色区分。 */
+@Composable
+private fun ThemePreviews(model: BoardModel) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (mode in listOf(Appearance.Lian, Appearance.Endfield)) {
             val selected = model.appearance == mode
             val isLian = mode == Appearance.Lian
-            val shape = RoundedCornerShape(16.dp)
+            val shape = boardShape(16.dp)
             Column(Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.surface)
                 .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
                 .selectable(selected, enabled = model.canChooseAppearance, role = Role.RadioButton) { model.chooseAppearance(mode) }
                 .padding(8.dp)) {
-                Box(Modifier.fillMaxWidth().height(94.dp).clip(RoundedCornerShape(11.dp)).boardBackground(mode),
+                Box(Modifier.fillMaxWidth().height(94.dp).clip(boardShape(11.dp)).boardBackground(mode),
                     contentAlignment = Alignment.Center) {
                     if (isLian) BlossomArtwork(Modifier.matchParentSize())
                     else {
@@ -120,21 +142,5 @@ fun AppearancePicker(model: BoardModel) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
-    Row(Modifier.fillMaxWidth().toggleable(model.stationMotion, role = Role.Switch,
-        onValueChange = model::chooseStationMotion).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("终末地动态视差", fontWeight = FontWeight.Bold)
-            Text("轻倾手机或移动鼠标，首页图层随之移动。", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(model.stationMotion, onCheckedChange = null)
-    }
-    Heading("基础外观")
-    for (mode in listOf(Appearance.System, Appearance.Light, Appearance.Dark)) {
-        val selected = model.appearance == mode
-        MenuRow(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.Settings,
-            mode.text, if (selected) "当前使用" else "") { model.chooseAppearance(mode) }
     }
 }

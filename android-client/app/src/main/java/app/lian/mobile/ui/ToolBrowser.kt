@@ -16,6 +16,7 @@ internal class ToolBrowser(
     private val session: ToolSession,
     private val bridge: ToolBridge,
     private val script: String,
+    private val stationStyle: String?,
     private val failed: (String) -> Unit
 ) : WebViewClient() {
     private val html = setOf("/dashboard/","/agent/","/dashboard/sl-desktop/","/webui/")
@@ -62,7 +63,11 @@ internal class ToolBrowser(
             val content = checkNotNull(result.body)
             val input = when {
                 mime == "text/html" && path in html -> {
-                    val source = result.use { content.string() }
+                    val original = result.use { content.string() }
+                    // 只重排控制台和工作台。扫码桌面及第三方登录页沿用其自身的视口坐标。
+                    val source = if (stationStyle != null && (path == "/dashboard/" || path == "/agent/")) {
+                        original.replaceFirst("</head>", "<style>$stationStyle</style></head>", ignoreCase = true)
+                    } else original
                     // 在模块脚本和 noVNC 之前注册本地表单桥。页面不会得到设备令牌。
                     val end = source.indexOf('>', source.indexOf("<html",ignoreCase=true))
                     val page = source.take(end+1) + "<script>" + script + "</script>" + source.drop(end+1)

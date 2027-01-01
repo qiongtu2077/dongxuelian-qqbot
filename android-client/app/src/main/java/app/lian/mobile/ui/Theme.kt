@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -15,12 +16,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lian.mobile.Appearance
 import app.lian.mobile.R
 import java.text.SimpleDateFormat
@@ -51,14 +56,29 @@ private val blossom = light.copy(
     background = Color(0xFFF6F7FE), onBackground = Color(0xFF232443), onSurface = Color(0xFF232443),
     surface = Color(0xFFFFFEFF), surfaceVariant = Color(0xFFF4F1FF), onSurfaceVariant = Color(0xFF555576)
 )
-internal val signal = Color(0xFFE2F44C)
 private val terminal = darkColorScheme(
-    primary = signal, onPrimary = Color(0xFF181D09), primaryContainer = Color(0xFF373E22),
-    onPrimaryContainer = Color(0xFFEDF6B4), secondaryContainer = Color(0xFF414933),
-    onSecondaryContainer = Color(0xFFE9F7AD), background = Color(0xFF101417), onBackground = Color(0xFFF2F4F1),
-    surface = Color(0xFF202629), onSurface = Color(0xFFF2F4F1), surfaceVariant = Color(0xFF30383B),
-    onSurfaceVariant = Color(0xFFBBC6C6), outline = Color(0xFF879392), outlineVariant = Color(0xFF3A4346)
+    primary = amber, onPrimary = Color(0xFF181A19), primaryContainer = Color(0xFF39372B),
+    onPrimaryContainer = Color(0xFFFFE979), secondary = diskTint, onSecondary = Color(0xFF102B2F),
+    secondaryContainer = Color(0xFF42484C), onSecondaryContainer = Color(0xFFF3F5F4),
+    background = Color(0xFF101316), onBackground = Color(0xFFF4F5F1),
+    surface = Color(0xFF23272A), onSurface = Color(0xFFF4F5F1), surfaceVariant = Color(0xFF33383C),
+    onSurfaceVariant = Color(0xFFBCC4C7), outline = Color(0xFF838B8E), outlineVariant = Color(0xFF40474B),
+    surfaceContainer = Color(0xFF262B2F), surfaceContainerHigh = Color(0xFF303538),
+    surfaceContainerHighest = Color(0xFF383E41), error = Color(0xFFFFA18F)
 )
+
+// 短屏压缩的是默认行间距，字号仍跟随系统无障碍设置和用户选择。
+private val stationType = Typography().let { type ->
+    type.copy(
+        titleLarge = type.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        titleMedium = type.titleMedium.copy(fontSize = 16.sp, lineHeight = 21.sp),
+        titleSmall = type.titleSmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
+        bodyLarge = type.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp),
+        bodyMedium = type.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        bodySmall = type.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        labelLarge = type.labelLarge.copy(fontSize = 14.sp, lineHeight = 19.sp)
+    )
+}
 
 /** 旧模式仍使用独立的明暗色板，只有终末地采用硬边框。 */
 @Composable
@@ -71,13 +91,16 @@ fun BoardTheme(appearance: Appearance, content: @Composable () -> Unit) {
         Appearance.Dark -> dark
     }
     CompositionLocalProvider(LocalAppearance provides appearance) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme,
+            typography = if (appearance == Appearance.Endfield) stationType else MaterialTheme.typography,
+            content = content)
     }
 }
 
-/** 主题切换时保持内容布局，只调整共用面板的圆角。 */
+/** 横屏面板从右上角切入，竖屏主题保留原有圆角。 */
 @Composable
-internal fun boardShape(radius: Dp) = RoundedCornerShape(if (LocalAppearance.current == Appearance.Endfield) 4.dp else radius)
+internal fun boardShape(radius: Dp) = if (LocalAppearance.current == Appearance.Endfield)
+    CutCornerShape(topEnd = radius.coerceIn(4.dp, 9.dp)) else RoundedCornerShape(radius)
 
 // --- 原生通用组件 --- //
 
@@ -90,8 +113,12 @@ fun Portrait(size: Dp) {
 /** 窄屏信息卡允许文案换行，不固定容器高度。 */
 @Composable
 fun Panel(tint: Color = MaterialTheme.colorScheme.surface, content: @Composable ColumnScope.() -> Unit) {
+    val station = LocalAppearance.current == Appearance.Endfield
     Surface(shape = boardShape(22.dp), color = tint, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        val frame = if (station) Modifier.drawBehind {
+            drawLine(Color.White.copy(.13f), Offset.Zero, Offset(size.width, 0f), 1.5.dp.toPx())
+        }.padding(horizontal = 13.dp, vertical = 11.dp) else Modifier.padding(18.dp)
+        Column(frame, verticalArrangement = Arrangement.spacedBy(if (station) 7.dp else 12.dp), content = content)
     }
 }
 
@@ -104,10 +131,13 @@ fun Hint(text: String) {
 /** 图标入口使用整行点击，辅助说明随宽度折行。 */
 @Composable
 fun MenuRow(icon: ImageVector, title: String, hint: String = "", onClick: () -> Unit) {
+    val station = LocalAppearance.current == Appearance.Endfield
+    val spacing = if (station) Modifier.heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 9.dp)
+        else Modifier.padding(16.dp)
     Row(Modifier.fillMaxWidth().clip(boardShape(18.dp)).background(MaterialTheme.colorScheme.surface)
-        .clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        .clickable(onClick = onClick).then(spacing), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (station) 9.dp else 14.dp)) {
+        Icon(icon, null, if (station) Modifier.size(21.dp) else Modifier, tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             if (hint.isNotEmpty()) Hint(hint)
@@ -119,9 +149,12 @@ fun MenuRow(icon: ImageVector, title: String, hint: String = "", onClick: () -> 
 /** 资料字段在较小屏幕上为值保留折行空间。 */
 @Composable
 fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.38f))
-        Text(value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.62f))
+    val station = LocalAppearance.current == Appearance.Endfield
+    val style = if (station) MaterialTheme.typography.bodyMedium else LocalTextStyle.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (station) 8.dp else 16.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.38f), style = style)
+        Text(value, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.62f), style = style,
+            textAlign = if (station) TextAlign.End else TextAlign.Unspecified)
     }
 }
 

@@ -13,7 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lian.mobile.*
 
@@ -35,16 +38,30 @@ fun Board(model: BoardModel) {
     val hub = station && page == Page.Home
     val canBack = page != Page.Welcome && page != Page.Home
     BackHandler(enabled = canBack || model.busy) { model.back() }
+    if (station) {
+        // 首页按硬件图层的实际尺寸排版，内页和对话框使用独立的本机显示倍率。
+        val screen = LocalConfiguration.current
+        val system = LocalDensity.current
+        val factor = minOf(screen.screenWidthDp / 850f, screen.screenHeightDp / 420f).coerceIn(1f, 1.24f)
+        val baseline = remember(system, factor) { Density(system.density * factor, system.fontScale) }
+        if (hub) StationHome(model, Modifier.fillMaxSize().displayCutoutPadding())
+        CompositionLocalProvider(LocalDensity provides baseline) {
+            StationScale(model.stationDisplay) {
+                if (!hub) StationWorkspace(model)
+                model.prompt?.let { ActionPrompt(model, it) }
+                UpdateDialog(model.updates, model.prompt == null && page in listOf(Page.Home, Page.About))
+            }
+        }
+        return
+    }
     // 切换日志栏目回到顶部，同一栏目查看详情后保留浏览位置。
     val logsScroll = key(model.query.section) { rememberScrollState() }
     Column(Modifier.fillMaxSize().boardBackground(model.appearance)
-        .windowInsetsPadding(if (hub) WindowInsets.displayCutout else WindowInsets.safeDrawing).imePadding()) {
-        if (page != Page.Welcome && !hub) Header(model, canBack && (!tab || model.nestedLogs || station))
+        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+        if (page != Page.Welcome) Header(model, canBack && (!tab || model.nestedLogs))
         if (page == Page.Logs) LogSections(model)
-        if (model.busy && !hub) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (hub) {
-            StationHome(model, Modifier.weight(1f).fillMaxWidth())
-        } else if (page == Page.Tools && model.online) {
+        if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (page == Page.Tools && model.online) {
             ToolScreen(model, Modifier.weight(1f).fillMaxWidth())
         } else key(page) {
             val scroll = if (page == Page.Logs) logsScroll else rememberScrollState()
@@ -62,28 +79,11 @@ fun Board(model: BoardModel) {
                         TextButton(onClick = model::retry) { Text("重新连接") }
                     }
                 }
-                when (page) {
-                    Page.Tools -> Unit // 已断线，保留上方重新连接入口。
-                    Page.Welcome -> Welcome(model)
-                    Page.Paste, Page.Manual, Page.Address -> PairForm(model)
-                    Page.Verify -> ConfirmServer(model)
-                    Page.Home, Page.Today -> Overview(model)
-                    Page.GroupDetail -> GroupDetail(model)
-                    Page.PrivateDetail -> PrivateDetail(model)
-                    Page.Control -> Control(model)
-                    Page.Resources -> Resources(model)
-                    Page.Logs, Page.Detail, Page.Incident -> Logs(model)
-                    Page.Groups -> Groups(model)
-                    Page.Usage -> Usage(model)
-                    Page.Devices -> Devices(model)
-                    Page.AlertsPage -> NotificationSettings(model)
-                    Page.Licenses -> Licenses()
-                    Page.More, Page.Server, Page.About, Page.Appearance -> Settings(model)
-                }
+                PageContent(model)
                 Spacer(Modifier.height(10.dp))
             }
         }
-        if (tab && !station) NavigationBar(containerColor = MaterialTheme.colorScheme.surface,
+        if (tab) NavigationBar(containerColor = MaterialTheme.colorScheme.surface,
             windowInsets = WindowInsets(0,0,0,0)) {
             mainPages.forEach { item ->
                 NavigationBarItem(selected = page == item, onClick = { model.navigate(item) },
@@ -93,6 +93,34 @@ fun Board(model: BoardModel) {
     }
     model.prompt?.let { ActionPrompt(model, it) }
     UpdateDialog(model.updates, model.prompt == null && page in listOf(Page.Home,Page.About))
+}
+
+/** 普通主题和横屏共用业务入口，横屏的列表与详情保留同一份列表状态。 */
+@Composable
+internal fun PageContent(model: BoardModel) {
+    when (model.page) {
+        Page.Tools -> Unit // 断线时仅保留外层的重连提示。
+        Page.Welcome -> Welcome(model)
+        Page.Paste, Page.Manual, Page.Address -> PairForm(model)
+        Page.Verify -> ConfirmServer(model)
+        Page.Home, Page.Today -> Overview(model)
+        Page.Groups, Page.GroupDetail -> when {
+            model.appearance == Appearance.Endfield -> StationGroups(model)
+            model.page == Page.GroupDetail -> GroupDetail(model)
+            else -> Groups(model)
+        }
+        Page.PrivateDetail -> PrivateDetail(model)
+        Page.Control -> Control(model)
+        Page.Resources -> Resources(model)
+        Page.Logs, Page.Detail -> if (model.appearance == Appearance.Endfield) StationLogs(model) else Logs(model)
+        Page.Incident -> Logs(model)
+        Page.Usage -> Usage(model)
+        Page.Devices -> Devices(model)
+        Page.AlertsPage -> NotificationSettings(model)
+        Page.Licenses -> Licenses()
+        Page.Display -> StationDisplaySettings(model)
+        Page.More, Page.Server, Page.About, Page.Appearance -> Settings(model)
+    }
 }
 
 /** 首页显示当前连接，连接管理统一放在其他页。 */

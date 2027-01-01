@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -23,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.lian.mobile.*
@@ -54,6 +54,29 @@ fun Welcome(model: BoardModel) {
     }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val name = context.applicationInfo.loadLabel(context.packageManager).toString()
+    val onScan = {
+        scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("扫描受信控制台的设备配对码").setOrientationLocked(false).setBeepEnabled(false))
+    }
+    if (LocalAppearance.current == Appearance.Endfield) {
+        StationColumns(.45f, left = {
+            StationProductBanner(name)
+            StationDisplayEntry(model)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton({ model.navigate(Page.Appearance) }, Modifier.weight(1f), enabled = !model.busy) {
+                    Text("外观与主题")
+                }
+                OutlinedButton({ model.navigate(Page.About) }, Modifier.weight(1f), enabled = !model.busy) {
+                    Text("关于")
+                }
+            }
+        }, right = {
+            Heading(if (model.secureFileError) "恢复本机连接" else "连接你的机器人服务器")
+            PairingActions(model, onScan)
+        })
+        return
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { model.navigate(Page.Appearance) }, enabled = !model.busy) { Text("外观与主题") }
         TextButton(onClick = { model.navigate(Page.About) }, enabled = !model.busy) { Text("关于") }
@@ -64,24 +87,30 @@ fun Welcome(model: BoardModel) {
             Portrait(92.dp)
         }
         Spacer(Modifier.height(2.dp))
-        Text(context.applicationInfo.loadLabel(context.packageManager).toString(),
+        Text(name,
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Text("连接你的机器人服务器", color = colors.onSurfaceVariant)
         Spacer(Modifier.height(18.dp))
     }
+    PairingActions(model, onScan)
+}
+
+/** 连接资料不可读时只显示清除操作，不开启相机或新的配对流程。 */
+@Composable
+private fun PairingActions(model: BoardModel, onScan: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val station = LocalAppearance.current == Appearance.Endfield
     if (model.secureFileError) {
         Button({ model.prompt = Prompt.Clear }, Modifier.fillMaxWidth()) { Text("清除本机连接资料") }
         return
     }
-    Button(onClick = { scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-        .setPrompt("扫描受信控制台的设备配对码").setOrientationLocked(false).setBeepEnabled(false)) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !model.busy, shape = RoundedCornerShape(18.dp)) {
+    val button = Modifier.fillMaxWidth().heightIn(min = if (station) 48.dp else 56.dp)
+    Button(onClick = onScan, modifier = button, enabled = !model.busy, shape = boardShape(18.dp)) {
         ScanIcon()
         Spacer(Modifier.width(10.dp))
         Text("扫码配对", style = MaterialTheme.typography.titleMedium)
     }
-    FilledTonalButton({ model.navigate(Page.Paste) }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        enabled = !model.busy, shape = RoundedCornerShape(18.dp)) {
+    FilledTonalButton({ model.navigate(Page.Paste) }, button, enabled = !model.busy, shape = boardShape(18.dp)) {
         Icon(Icons.Outlined.Create, null)
         Spacer(Modifier.width(10.dp))
         Text("粘贴配对信息", style = MaterialTheme.typography.titleMedium)
@@ -105,23 +134,56 @@ fun PairForm(model: BoardModel) {
     val manual = model.page == Page.Manual
     var text by remember { mutableStateOf(if (model.page == Page.Address) model.profile?.connection?.target?.origin.orEmpty() else "") }
     var code by remember { mutableStateOf("") }
-    Hint(when {
+    val textTooLong = text.length > 4096
+    val codeTooLong = manual && code.length > 100
+    val field = if (paste) "完整配对信息" else "服务器地址"
+    val station = LocalAppearance.current == Appearance.Endfield
+    val instruction = when {
         paste -> "长按输入框粘贴网页端复制的完整配对信息。"
         manual -> "填写控制台 HTTPS 地址和一次性码，支持自定义端口。"
         else -> "仅允许切换同一实例的访问地址。证书发生变化时需重新核对指纹。"
+    }
+    val warning = "请勿发送给陌生人。未确认完整证书指纹前不会提交配对码。"
+    AdaptiveSections(.38f, left = {
+        if (station) Panel {
+            Heading(if (model.page == Page.Address) "地址变更说明" else "配对说明")
+            Text(instruction)
+            HorizontalDivider()
+            Hint(if (model.page == Page.Address) "核对地址及证书后再重新登录。" else warning)
+        } else Hint(instruction)
+    }, right = {
+        // 显示本次输入的真实内容，超限时禁止检查，避免粘贴失败后误提交上一次的地址或配对码。
+        OutlinedTextField(value = text, onValueChange = { text = it }, isError = textTooLong,
+            label = { Text(field) }, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = if (paste) KeyboardType.Text else KeyboardType.Uri),
+            singleLine = !paste, minLines = if (!paste) 1 else if (station) 3 else 5,
+            maxLines = if (!paste) 1 else if (station) 5 else 8, enabled = !model.busy)
+        if (textTooLong) Text("${field}不能超过 4096 个字符", color = MaterialTheme.colorScheme.error)
+        if (manual) OutlinedTextField(value = code, onValueChange = { code = it }, isError = codeTooLong,
+            label = { Text("一次性配对码") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            enabled = !model.busy)
+        if (codeTooLong) Text("一次性配对码不能超过 100 个字符", color = MaterialTheme.colorScheme.error)
+        Button(onClick = { model.prepare(text, if (manual) code else null) },
+            enabled = !model.busy && !textTooLong && !codeTooLong && text.isNotBlank() && (!manual || code.isNotBlank()),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("检查服务器身份") }
+        if (!station) Hint(warning)
     })
-    OutlinedTextField(value = text, onValueChange = { if (it.length <= 4096) text = it },
-        label = { Text(if (paste) "完整配对信息" else "服务器地址") }, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(keyboardType = if (paste) KeyboardType.Text else KeyboardType.Uri),
-        singleLine = !paste, minLines = if (paste) 5 else 1, enabled = !model.busy)
-    if (manual) OutlinedTextField(value = code, onValueChange = { if (it.length <= 100) code = it },
-        label = { Text("一次性配对码") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        enabled = !model.busy)
-    Button(onClick = { model.prepare(text, if (manual) code else null) },
-        enabled = !model.busy && text.isNotBlank() && (!manual || code.isNotBlank()),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("检查服务器身份") }
-    Hint("请勿发送给陌生人。未确认完整证书指纹前不会提交配对码。")
+}
+
+/** 按实测的等宽字形宽度选择每行组数，宽窄屏都显示全部十六组，并保留可辨认的换行。 */
+@Composable
+internal fun CertificateFingerprint(pin: String) {
+    val style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = constraints.maxWidth
+        // 每行只放能完整容纳的 4 位组，按 8、4、2、1 组均分 64 位指纹。
+        val digits = listOf(32, 16, 8).firstOrNull { count ->
+            measurer.measure(displayPin(pin.take(count)), style, softWrap = false).size.width <= available
+        } ?: 4
+        Text(pin.chunked(digits).joinToString("\n") { displayPin(it) }, style = style)
+    }
 }
 
 /** 逐组核对实际连接指纹，初始状态不勾选，拒绝时销毁临时凭据。 */
@@ -130,29 +192,39 @@ fun ConfirmServer(model: BoardModel) {
     val target = model.candidate ?: return
     val old = model.profile?.connection?.target
     var agreed by remember(target) { mutableStateOf(false) }
-    if (old != null) Panel(MaterialTheme.colorScheme.errorContainer) {
-        Text("服务器证书已更换", fontWeight = FontWeight.Bold)
-        Text("自动登录已暂停。原指纹开头为 " + displayPin(old.pin.take(8)) + "。")
+    val station = LocalAppearance.current == Appearance.Endfield
+    val warning: @Composable () -> Unit = {
+        if (old != null) Panel(MaterialTheme.colorScheme.errorContainer) {
+            Text("服务器证书已更换", fontWeight = FontWeight.Bold)
+            Text("自动登录已暂停。原指纹开头为 " + displayPin(old.pin.take(8)) + "。")
+        }
     }
-    Panel {
-        Text(target.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(target.origin)
-        HorizontalDivider()
-        Hint("SHA-256  ·  完整证书指纹")
-        Text(displayPin(target.pin.take(8)), color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(target.pin.chunked(16).joinToString("\n") { displayPin(it) },
-            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyLarge)
-    }
-    Hint("请与服务器本机或受信页面上的完整指纹逐组核对。异地配对请通过电话等独立途径确认。")
-    Row(Modifier.fillMaxWidth().toggleable(agreed, enabled = !model.busy, role = Role.Checkbox,
-        onValueChange = { agreed = it }).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(agreed, onCheckedChange = null)
-        Spacer(Modifier.width(12.dp))
-        Text("我已核对完整指纹，确认一致")
-    }
-    Button(model::confirm, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = agreed && !model.busy) {
-        Text(if (old == null) "确认绑定" else "确认并重新登录")
-    }
-    TextButton(model::back, Modifier.fillMaxWidth(), enabled = !model.busy) { Text("不一致，返回") }
+    AdaptiveSections(.49f, left = {
+        if (!station) warning()
+        Panel {
+            Text(target.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(target.origin)
+            HorizontalDivider()
+            Hint("SHA-256  ·  完整证书指纹")
+            Text(displayPin(target.pin.take(8)), color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            CertificateFingerprint(target.pin)
+        }
+    }, right = {
+        // 换证警告与确认动作位于同一栏，避免长地址把警告挤出可见区域。
+        if (station) {
+            if (old == null) Heading("确认服务器身份") else warning()
+        }
+        Hint("请与服务器本机或受信页面上的完整指纹逐组核对。异地配对请通过电话等独立途径确认。")
+        Row(Modifier.fillMaxWidth().toggleable(agreed, enabled = !model.busy, role = Role.Checkbox,
+            onValueChange = { agreed = it }).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(agreed, onCheckedChange = null)
+            Spacer(Modifier.width(12.dp))
+            Text("我已核对完整指纹，确认一致")
+        }
+        Button(model::confirm, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = agreed && !model.busy) {
+            Text(if (old == null) "确认绑定" else "确认并重新登录")
+        }
+        TextButton(model::back, Modifier.fillMaxWidth(), enabled = !model.busy) { Text("不一致，返回") }
+    })
 }

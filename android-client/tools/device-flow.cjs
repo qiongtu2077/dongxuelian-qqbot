@@ -22,7 +22,7 @@ const runner = app + '.test/androidx.test.runner.AndroidJUnitRunner'
 const fixtureFile = 'files/fixture.json'
 const coldReadyFile = 'files/station-cold-ready'
 const profile = 'no_backup/lianboard/connection.v1'
-const screens = ['start','home','control','resources','usage','offline','blossom','station']
+const screens = ['start','home','control','resources','offline','blossom','station','station-control','station-resources']
 
 // --- 指定模拟器内的临时测试资料 --- //
 
@@ -62,6 +62,21 @@ async function scenario(name) {
 }
 
 // --- 隔离控制台与证书轮换 --- //
+
+// 只在隔离实例中临时预置两个群，验证切换草稿不产生远程写入，退出后恢复原始夹具。
+async function withStationGroups(root, exercise) {
+  const filename = join(root,'data','bot-participation.json')
+  const previous = fs.existsSync(filename) ? fs.readFileSync(filename) : null
+  const fixture = JSON.stringify({version:1,privateEnabled:false,groups:{10001:true,10002:false},abusiveGroups:{}})
+  fs.writeFileSync(filename,fixture)
+  try {
+    await exercise()
+    assert.equal(fs.readFileSync(filename,'utf8'),fixture,'横屏查看与丢弃草稿不应修改群设置')
+  } finally {
+    if (previous) fs.writeFileSync(filename,previous)
+    else fs.unlinkSync(filename)
+  }
+}
 
 // 模拟器时钟可能落后宿主几秒，等待实际生效时刻，不修改设备时间或放松证书验证。
 async function waitForCertificate(root) {
@@ -275,7 +290,7 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   // 只在验证在线界面时写入本进程的模拟心跳，移除后仍有配置号但不再展示。
   const heartbeat=join(root,'data','bot-connection.json')
   const startedAt=Date.now()
-  for(const name of ['themeModes','stationColdStart','channelSettings','resumeAndNavigate','consoleFlow']) {
+  for(const name of ['themeModes','stationOperations','stationColdStart','channelSettings','resumeAndNavigate','consoleFlow']) {
     faults.coldStart = name === 'stationColdStart'
     if (faults.coldStart) {
       await adb('shell','run-as',app,'rm','-f',coldReadyFile)
@@ -287,7 +302,11 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
     fs.writeFileSync(heartbeat,JSON.stringify({pid:process.pid,adapter:'connected',account:'online',
       at,startedAt,masked:'••••468',nickname:'莲莲测试号',
       accountHash:createHash('sha256').update(`${at}:230165468`).digest('hex')}))
-    await scenario(name)
+    if (name === 'stationOperations') {
+      const before = state.readMobileRegistry().controls?.length ?? 0
+      await withStationGroups(root,()=>scenario(name))
+      assert.equal(state.readMobileRegistry().controls?.length ?? 0,before,'横屏回归不得产生控制命令')
+    } else await scenario(name)
     if (name === 'stationColdStart') assert.equal(faults.slowStatus,false,'冷启动须重新检查机器人状态')
     if (name === 'themeModes') {
       assert.equal(faults.slowResource,false,'横屏首页未请求资源采样')
@@ -396,4 +415,5 @@ async function main() {
     await adb('shell','run-as',app,'rm','-f',profile)
   }
 }
-main().catch(error=>{console.error(error.message);process.exitCode=1})
+if (require.main === module) main().catch(error=>{console.error(error.message);process.exitCode=1})
+module.exports = {withStationGroups}

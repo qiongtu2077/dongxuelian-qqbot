@@ -13,6 +13,7 @@ import androidx.work.WorkInfo
 import app.lian.mobile.alerts.Alerts
 import app.lian.mobile.alerts.AlertWorker
 import app.lian.mobile.data.Section
+import app.lian.mobile.ui.localTime
 import java.util.concurrent.TimeUnit
 import android.app.Instrumentation
 import android.content.Intent
@@ -69,7 +70,7 @@ class DeviceFlowTest {
     /** 只保存合成实例的非敏感页面，配对、指纹和日志页面不截图。 */
     private fun snapshot(name: String) {
         val model = settled()
-        check(model.page in listOf(Page.Welcome, Page.Home, Page.Resources, Page.Usage, Page.Control) && model.prompt == null)
+        check(model.page in listOf(Page.Welcome, Page.Home, Page.Resources, Page.Control) && model.prompt == null)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
         File(context.filesDir, "ui-$name.png").outputStream().use { stream ->
@@ -173,18 +174,51 @@ class DeviceFlowTest {
         fail("工具未完成加载或提交 $section")
     }
 
-    /** 每个入口直达相应栏目，验证隔离服务器的写入并原路返回。 */
-    @Test fun embeddedTools() {
-        checkHome()
-        val model = settled()
+    /** 用真实触摸建立可返回的同文档记录，WebView 会跳过不经用户手势插入的历史。 */
+    private fun verifyToolHistory(model: BoardModel) {
+        val center = ui.runOnIdle {
+            val web = checkNotNull(panel(ui.activity.window.decorView))
+            web.evaluateJavascript("""
+                const next=document.createElement('button')
+                next.id='fixture-detail'
+                next.textContent='打开测试详情'
+                next.style.cssText='position:fixed;inset:30%;z-index:10000'
+                next.onclick=()=>{history.pushState(null,'','#fixture-account-detail');next.remove()}
+                document.body.appendChild(next)
+            """.trimIndent(), null)
+            val point = IntArray(2)
+            web.getLocationInWindow(point)
+            androidx.compose.ui.geometry.Offset(point[0] + web.width / 2f, point[1] + web.height / 2f)
+        }
+        checkPanel("document.querySelector('#fixture-detail')", "account-button")
+        val root = ui.onRoot().fetchSemanticsNode().boundsInWindow
+        ui.onRoot().performTouchInput { click(center - root.topLeft) }
+        checkPanel("location.hash === '#fixture-account-detail'", "account-history")
+        ui.runOnIdle { assertTrue(checkNotNull(panel(ui.activity.window.decorView)).canGoBack()) }
+        ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+        checkPanel("location.hash === '' && window.desktopOK", "account-back")
+        assertEquals(Page.Tools, model.page)
+    }
+
+    /** 逐个打开真实内嵌工具，普通主题不应收到横屏样式，横屏不应产生整页水平溢出。 */
+    private fun verifyToolWindows(model: BoardModel, station: Boolean) {
         for (tool in Tool.entries) {
             ui.runOnIdle { model.openTool(tool) }
             ui.waitForIdle()
             assertEquals(Page.Tools,model.page)
             ui.runOnUiThread { assertNotNull(panel(ui.activity.window.decorView)) }
             val selector = if (tool == Tool.Workspace) ".workspace textarea" else "main[data-tool='${tool.section}']"
-            checkPanel("document.querySelector(\"$selector\")",tool.section)
-            if (tool == Tool.Security) {
+            val css = "getComputedStyle(document.documentElement)"
+            val layout = if (station) {
+                """$css.getPropertyValue('--station-ui').trim() === '1.1' &&
+                    $css.getPropertyValue('--station-split').trim() === '-5%' &&
+                    $css.getPropertyValue('--accent').trim() === '#ffdf21' &&
+                    document.documentElement.scrollWidth <= innerWidth + 1 &&
+                    document.querySelector("$selector").getBoundingClientRect().width > 0"""
+            } else "$css.getPropertyValue('--station-ui').trim() === ''"
+            checkPanel("document.querySelector(\"$selector\") && $layout", "${model.appearance}-${tool.section}")
+            // 隔离策略只写一次，避免重复提交影响后续场景对设备上限的预期。
+            if (tool == Tool.Security && station) {
                 ui.runOnUiThread {
                     panel(ui.activity.window.decorView)!!.evaluateJavascript("""
                         fetch('/dashboard/api/mobile/policy',{method:'PUT',body:JSON.stringify({maxDevices:7})})
@@ -193,18 +227,60 @@ class DeviceFlowTest {
                 }
                 checkPanel("window.saved","settings-save")
             }
-            if (tool == Tool.Account) {
+            if (tool == Tool.Account && station) {
                 ui.runOnUiThread {
                     panel(ui.activity.window.decorView)!!.evaluateJavascript("""
                         const frame=document.createElement('iframe')
+                        frame.id='fixture-desktop'
                         frame.src='/dashboard/sl-desktop/'
                         document.body.appendChild(frame)
                     """.trimIndent(),null)
                 }
-                checkPanel("window.desktopOK","desktop")
+                checkPanel("""window.desktopOK && getComputedStyle(document.querySelector('#fixture-desktop')
+                    .contentDocument.documentElement).getPropertyValue('--station-ui').trim() === ''""", "desktop")
+                verifyToolHistory(model)
             }
-            ui.runOnIdle { model.back() }
+            ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
             checkHome()
+        }
+    }
+
+    /** 依次验证竖屏和终末地 WebView，退出时恢复进场前的主题、显示设置和未创建过的偏好键。 */
+    @Test fun embeddedTools() {
+        checkHome()
+        val model = settled()
+        val theme = model.appearance
+        val display = model.stationDisplay
+        val prefs = ui.activity.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        val absent = listOf("theme", "stationUiPercent", "stationFontPercent", "stationSplitOffset")
+            .filterNot { prefs.contains(it) }
+        try {
+            if (theme == Appearance.Endfield) {
+                ui.runOnIdle { model.chooseAppearance(Appearance.Lian) }
+                ui.waitUntil(15000) {
+                    ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+                }
+                checkHome()
+            }
+            verifyToolWindows(model, station = false)
+            ui.runOnIdle {
+                model.saveStationDisplay(StationDisplay(uiPercent = 110, fontPercent = 105, splitOffset = -5))
+                model.chooseAppearance(Appearance.Endfield)
+            }
+            ui.waitUntil(15000) {
+                ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            }
+            checkHome()
+            verifyToolWindows(model, station = true)
+        } finally {
+            ui.runOnUiThread {
+                if (model.page == Page.Tools) model.back()
+                model.saveStationDisplay(display)
+                model.chooseAppearance(theme)
+            }
+            val restore = prefs.edit()
+            absent.forEach { restore.remove(it) }
+            assertTrue("工具检查后未能恢复界面偏好", restore.commit())
         }
     }
 
@@ -355,6 +431,149 @@ class DeviceFlowTest {
         stationClicks()
     }
 
+    // --- 横屏原生面板 --- //
+
+    /** 通过可见返回键退出，检查切换详情没有额外叠加一层返回记录。 */
+    private fun stationBackTo(expected: Page) {
+        ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+        assertEquals(expected, settled().page)
+    }
+
+    /** 仅在独立临时实例上验证四入口、两次横向切换和草稿丢弃，不执行管理命令。 */
+    @Test
+    fun stationOperations() {
+        checkHome()
+        val model = settled()
+        assertEquals(Appearance.Endfield, model.appearance)
+        click("终端控制")
+        assertEquals(Page.Control, settled().page)
+        ui.onNodeWithText("服务控制").assertIsDisplayed()
+        ui.onNodeWithText("群聊与私聊").assertDoesNotExist()
+        snapshot("station-control")
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("42")
+        click("协议与账号")
+        ui.onNodeWithText("扫码登录与协议确认").performScrollTo().assertIsDisplayed()
+        click("服务控制")
+        ui.onNode(hasSetTextAction() and hasText("42")).assertExists()
+        ui.onNodeWithText("应用频率").assertIsEnabled()
+        stationBackTo(Page.Home)
+
+        click("群聊与私聊")
+        assertEquals(Page.Groups, settled().page)
+        click("10001")
+        assertEquals("10001", settled().groupDetail?.saved?.id)
+        click("主动回复")
+        ui.onNodeWithText("未保存").assertExists()
+        val split = ui.onAllNodesWithText("10002").fetchSemanticsNodes().isNotEmpty()
+        if (split) {
+            click("10002")
+            ui.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+            click("取消")
+            assertEquals("10001", settled().groupDetail?.saved?.id)
+        }
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+        click("取消")
+        if (split) click("10002") else ui.onNodeWithContentDescription("返回").performClick()
+        click("确认")
+        if (!split) {
+            assertEquals(Page.Groups, settled().page)
+            click("10002")
+        }
+        assertEquals("10002", settled().groupDetail?.saved?.id)
+        click("人格与回复概率")
+        ui.onNodeWithText("随机语音概率").assertExists()
+        val savedProbability = checkNotNull(model.groupDetail).saved.randomPercent
+        ui.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextReplacement("101")
+        click("功能开关")
+        ui.onNodeWithText("保存群设置").assertIsNotEnabled()
+        ui.onNodeWithText("主动回复基础概率须为 0 至 100，或留空。").assertExists()
+        click("去修正")
+        ui.onNode(hasSetTextAction() and hasText("101")).performScrollTo().performTextReplacement(savedProbability)
+        ui.onNodeWithText("未保存").assertDoesNotExist()
+        stationBackTo(Page.Groups)
+        click("私聊详细设置")
+        assertEquals(Page.PrivateDetail, settled().page)
+        ui.onNodeWithText("私聊提取 JM").assertExists()
+        stationBackTo(Page.Groups)
+        stationBackTo(Page.Home)
+
+        click("日志中心")
+        assertEquals(Page.Logs, settled().page)
+        val lines = checkNotNull(model.traces).lines
+        // 输入不应立即发起查询，详情返回后保留当前的未应用筛选草稿。
+        ui.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextReplacement("10001")
+        assertFalse(model.query.filters.containsKey("channelId"))
+        // 同一夹具频道内有多条日志，按频道、时间和唯一状态定位真实可点击行。
+        val unique = lines.filter { line -> lines.count { it.status == line.status } == 1 }.take(2)
+        assertEquals(2, unique.size)
+        unique.forEach { line ->
+            if (!split && model.page == Page.Detail) stationBackTo(Page.Logs)
+            ui.onNode(hasClickAction() and hasText(line.channel) and hasText(localTime(line.time)) and hasText(line.status))
+                .performScrollTo().performClick()
+            assertEquals(Page.Detail, settled().page)
+            assertEquals(line.id, model.selected?.id)
+            ui.onNodeWithText("处理时间线").performScrollTo().assertIsDisplayed()
+        }
+        stationBackTo(Page.Logs)
+        ui.onNode(hasSetTextAction() and hasText("10001")).assertExists()
+        for (section in listOf(Section.Activity, Section.Incidents, Section.Raw, Section.Messages)) {
+            click(section.label)
+            assertNotNull(settled().traces)
+            assertEquals(section, model.query.section)
+            if (section == Section.Incidents) {
+                // 夹具的队列拒绝和送达未知是两个独立异常，均可按其真实编号查询关联消息。
+                val originalQuery = model.query
+                val rows = checkNotNull(model.traces).result.getJSONArray("items")
+                val events = List(rows.length()) { rows.getJSONObject(it) }
+                val first = events.single { it.getString("title") == "消息队列已满" }
+                val second = events.single { it.getString("title") == "回复送达结果未知" }
+                val firstId = first.getString("id")
+                assertNotEquals(firstId, second.getString("id"))
+                click(first.getString("title"))
+                assertEquals(firstId, checkNotNull(settled().incident).getJSONObject("item").getString("id"))
+                // 现有样本只涉及一个群。接口允许回读空的第二页，用它区分恢复原页与重置到第一页。
+                ui.runOnIdle { model.incidentPage(2) }
+                val evidence = checkNotNull(settled().incident)
+                assertEquals(2, evidence.getInt("page"))
+                assertEquals(0, evidence.getJSONArray("items").length())
+                click("查看关联消息 · ${first.getInt("traceCount")}")
+                assertEquals(Page.Logs, settled().page)
+                assertEquals(firstId, model.query.filters["incident"])
+                assertTrue(checkNotNull(model.traces).lines.isNotEmpty())
+                click(Section.Incidents.label)
+                assertEquals(Section.Incidents, settled().query.section)
+                click(second.getString("title"))
+                assertEquals(second.getString("id"), checkNotNull(settled().incident).getJSONObject("item").getString("id"))
+                stationBackTo(Page.Logs)
+                stationBackTo(Page.Incident)
+                val restored = checkNotNull(model.incident)
+                assertEquals(firstId, restored.getJSONObject("item").getString("id"))
+                assertEquals(evidence.getInt("page"), restored.getInt("page"))
+                assertEquals(originalQuery, model.query)
+                ui.onNodeWithText("上一页").performScrollTo().assertIsEnabled()
+                stationBackTo(Page.Logs)
+                assertEquals(originalQuery, model.query)
+            }
+        }
+        stationBackTo(Page.Home)
+
+        click("资源中心")
+        assertEquals(Page.Resources, settled().page)
+        ui.onNodeWithText("主机资源").assertIsDisplayed()
+        val config = ui.activity.resources.configuration
+        if (config.screenHeightDp >= 360 && config.fontScale <= 1f && model.stationDisplay == StationDisplay()) {
+            ui.onNodeWithText("CPU 占用").assertIsDisplayed()
+        }
+        if (split) ui.onNodeWithText("运行与限制").assertIsDisplayed()
+        snapshot("station-resources")
+        ui.onNodeWithText("运行与限制").performScrollTo().assertIsDisplayed()
+        click("模型用量")
+        assertNotNull(settled().usage)
+        stationBackTo(Page.Resources)
+        stationBackTo(Page.Home)
+    }
+
     /** 冷启动的身份核验尚未结束时可操作本地设置，登录回执不能盖掉用户所在页面。 */
     @Test fun stationColdStart() {
         ui.waitUntil(10000) {
@@ -498,7 +717,6 @@ class DeviceFlowTest {
             val usage = checkNotNull(settled().usage)
             assertEquals(count, usage.getJSONObject("summary").getInt("requests"))
             assertEquals(count, usage.getJSONArray("days").length())
-            if (count == 7) snapshot("usage")
         }
         ui.onNodeWithContentDescription("返回").performClick()
         click("其他")

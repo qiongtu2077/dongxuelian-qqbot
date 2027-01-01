@@ -63,7 +63,7 @@ fun StationHome(model: BoardModel, modifier: Modifier) {
         } else Modifier
         Box(overflow.requiredSize(u * 760, u * 360)) {
             // 底图向画板两侧延伸，极宽屏和视差移动时仍保留连续纹理。
-            StationDial(Modifier.requiredSize(u * 1040, u * 372).parallax(shift, -u * 3))
+            StationDial(Modifier.requiredSize(u * 1040, u * 372).parallax(shift, -u * 3), homeLens = true)
             StationWires(u, shift)
             StationHardware(u * .92f, readings?.get(0)?.percent, readings?.get(3)?.percent,
                 Modifier.offset(u * 269, u * 59).parallax(shift, u * 2))
@@ -186,12 +186,12 @@ private fun StationCounters(model: BoardModel, u: Dp) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (queue) Icons.AutoMirrored.Filled.List else Icons.Filled.Email, null, Modifier.size(u * 14), tint = tone)
                     Spacer(Modifier.width(u * 3))
-                    BoardText(if (queue) "排队任务" else "今日接收", u * 8.4f, Color(0xFFEBEBE8))
+                    BoardText(if (queue) "排队任务" else "今日接收", u * 9f, Color(0xFFEBEBE8))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         BoardText(value, u * when {
                             value.length <= 4 -> 12f
                             value.length == 5 -> 10f
-                            else -> 8f
+                            else -> 9f
                         })
                     }
                     Icon(Icons.Filled.Add, null, Modifier.size(u * 11).background(Color(0xFFE8E7E4), CircleShape),

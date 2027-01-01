@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.lian.mobile.Appearance
 import app.lian.mobile.BuildConfig
 import app.lian.mobile.update.Updates
 import app.lian.mobile.update.Release
@@ -26,13 +27,25 @@ import app.lian.mobile.update.Release
 /** 关于页显示本版本选定的来源，可在未配对和仅手动模式下检查。 */
 @Composable
 fun UpdateSettings(updates: Updates) {
+    val station = LocalAppearance.current == Appearance.Endfield
+    val check: @Composable () -> Unit = {
+        OutlinedButton({ updates.checkNow(true) }, modifier = if (station) Modifier.fillMaxWidth() else Modifier,
+            enabled = !updates.checking && updates.offer == null) {
+            Text(if (updates.checking) "正在检查…" else "检查应用更新")
+        }
+    }
     Panel {
         Heading("应用更新")
         Hint(if (BuildConfig.AUTO_UPDATE) "登录后自动检查，也可手动检查" else "仅手动检查")
-        Text(updates.source.manifest.toString())
-        if (updates.message.isNotBlank()) Hint(updates.message)
-        OutlinedButton({ updates.checkNow(true) },enabled = !updates.checking && updates.offer == null) {
-            Text(if (updates.checking) "正在检查…" else "检查应用更新")
+        if (station) {
+            // 先给出检查动作和结果，较长的发行清单地址不会把按钮推到屏幕之外。
+            check()
+            if (updates.message.isNotBlank()) Hint(updates.message)
+            Hint(updates.source.manifest.toString())
+        } else {
+            Text(updates.source.manifest.toString())
+            if (updates.message.isNotBlank()) Hint(updates.message)
+            check()
         }
     }
 }
@@ -92,34 +105,56 @@ internal fun UpdatePrompt(
     release: Release, allowed: Boolean, progress: Int?, ready: Boolean, message: String,
     installing: Boolean = false, onSettings: () -> Unit, onConfirm: () -> Unit, onDismiss: () -> Unit
 ) {
-    AlertDialog(onDismissRequest = { if (!installing) onDismiss() }, title = { Text("发现新版本 " + release.name) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text("当前版本 " + BuildConfig.VERSION_NAME + " · 发布于 " + release.date)
-                Text(release.notes)
-                Hint("安装包 %.1f MB".format(release.bytes / 1_000_000.0))
-                if (installing) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Hint("正在安装，如系统要求确认，请按提示操作。")
-                } else if (progress != null) {
-                    LinearProgressIndicator({progress/100f},Modifier.fillMaxWidth())
-                    Hint(if (progress == 100) "正在核验安装包" else "正在下载 $progress%")
-                } else if (!allowed) {
-                    Text("请在系统设置中开启「允许来自此来源的应用」，然后返回这里。")
-                    Hint(if (ready) "安装包已校验，无需重新下载。" else "只有点「下载并安装」才会开始下载。")
-                } else if (ready) Hint("安装包已校验，无需重新下载。")
-                else Hint("校验通过后会尝试直接安装，部分系统仍需确认。")
-                if (message.isNotBlank()) Text(message)
+    val title = "发现新版本 " + release.name
+    val dismiss = { if (!installing) onDismiss() }
+    val version: @Composable () -> Unit = {
+        Text("当前版本 " + BuildConfig.VERSION_NAME + " · 发布于 " + release.date)
+        Text(release.notes)
+    }
+    val status: @Composable () -> Unit = {
+        Hint("安装包 %.1f MB".format(release.bytes / 1_000_000.0))
+        if (installing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Hint("正在安装，如系统要求确认，请按提示操作。")
+        } else if (progress != null) {
+            LinearProgressIndicator({progress/100f},Modifier.fillMaxWidth())
+            Hint(if (progress == 100) "正在核验安装包" else "正在下载 $progress%")
+        } else if (!allowed) {
+            Text("请在系统设置中开启「允许来自此来源的应用」，然后返回这里。")
+            Hint(if (ready) "安装包已校验，无需重新下载。" else "只有点「下载并安装」才会开始下载。")
+        } else if (ready) Hint("安装包已校验，无需重新下载。")
+        else Hint("校验通过后会尝试直接安装，部分系统仍需确认。")
+        if (message.isNotBlank()) Text(message)
+    }
+    val confirm: @Composable () -> Unit = {
+        if (progress == null && !installing) Button(onClick = if (allowed) onConfirm else onSettings) {
+            Text(when {
+                !allowed -> "去开启权限"
+                ready -> "安装更新"
+                else -> "下载并安装"
+            })
+        }
+    }
+    val later: @Composable () -> Unit = {
+        if (!installing) TextButton(onDismiss) { Text(if (progress != null) "取消下载" else "稍后更新") }
+    }
+    if (LocalAppearance.current == Appearance.Endfield) {
+        StationDialogWindow(title, dismiss, secure = false, actions = { later(); confirm() }) {
+            // 说明文字与下载区域各自滚动，浏览长日志时仍可查看安装进度。
+            StationColumns(.55f, left = {
+                Heading("更新内容")
+                version()
+            }, right = {
+                Heading("下载与安装")
+                status()
+            })
+        }
+    } else {
+        AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                version()
+                status()
             }
-        }, confirmButton = {
-            if (progress == null && !installing) Button(onClick = if (allowed) onConfirm else onSettings) {
-                Text(when {
-                    !allowed -> "去开启权限"
-                    ready -> "安装更新"
-                    else -> "下载并安装"
-                })
-            }
-        }, dismissButton = {
-            if (!installing) TextButton(onDismiss) { Text(if (progress != null) "取消下载" else "稍后更新") }
-        })
+        }, confirmButton = confirm, dismissButton = later)
+    }
 }

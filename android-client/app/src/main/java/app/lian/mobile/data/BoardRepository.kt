@@ -6,7 +6,10 @@ import org.json.JSONObject
 import app.lian.mobile.alerts.Alerts
 import java.net.URLEncoder
 
-data class ResourceSummary(val available: Long?, val total: Long?, val waiting: Int, val mode: String, val data: JSONObject, val tasks: List<JSONObject>)
+data class ResourceSummary(
+    val available: Long?, val total: Long?, val waiting: Int, val mode: String, val data: JSONObject,
+    val tasks: List<JSONObject>, val incompleteTasks: Boolean = false
+)
 data class TraceLine(val id: String, val time: Long, val channel: String, val status: String, val reason: String)
 data class Step(val at: Long, val title: String, val detail: String, val code: String, val task: String)
 enum class Section(val label: String, val path: String) {
@@ -158,30 +161,28 @@ class BoardRepository(private val context: Context) {
     fun resources(includeTasks: Boolean = true): ResourceSummary {
         // 旧控制台忽略 view 参数并返回完整总览，读取的字段保持一致。
         val data = api().call(if (includeTasks) "resource/status" else "resource/status?view=home")
-        // 控制台在尚未采到内存数据时返回 null，队列仍可独立显示。
-        val available = if (data.isNull("memAvailableMb")) null else data.getLong("memAvailableMb")
-        val total = if (data.isNull("memTotalMb")) null else data.getLong("memTotalMb")
-        val tasks = if (includeTasks) api().call("resource/tasks?limit=60").rows("tasks") else emptyList()
-        return ResourceSummary(available, total, data.getInt("queueLength"), data.getString("serverMode"), data, tasks)
+        // 未请求任务的首页与已加载空列表的资源页使用不同的快照契约。
+        val tasks = if (includeTasks) api().call("resource/tasks?limit=60") else null
+        return data.resourceSummary(tasks)
     }
 
     // --- 控制、查询和提醒 --- //
 
     /** 横屏首页仅使用今日计数，完整运行概览再加载最近动态。 */
-    fun today() = api().call("message-trace/today")
+    fun today() = api().call("message-trace/today").checkedToday()
 
     /** 四项指标与下钻共享服务端接收日。 */
     fun dashboard(): Dashboard {
         val today = today()
         val recent = api().call("message-trace/activity?range=today").rows("items")
-        return Dashboard(today, recent.take(3))
+        return today.dashboardWith(recent)
     }
 
     /** 每个筛选值单独编码，翻页保留服务器快照边界。 */
     fun logs(query: Query, previous: JSONObject? = null): TracePage {
         val params = query.filters.toMutableMap()
         if (query.section == Section.Raw) params["limit"] = "150" else params["page"] = query.page.toString()
-        if (previous != null && previous.has("filterKey")) {
+        if (previous != null && previous.opt("filterKey") is String && previous.opt("lastId") is Number) {
             params["since"] = previous.getLong("lastId").toString()
             params["filterKey"] = previous.getString("filterKey")
         }
@@ -189,12 +190,7 @@ class BoardRepository(private val context: Context) {
         val encoded = params.entries.filter { it.value.isNotBlank() }.joinToString("&") {
             it.key + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
-        val result = api().call(query.section.path + "?" + encoded)
-        val lines = if (query.section != Section.Messages) emptyList() else result.rows("items").map {
-            TraceLine(it.getString("id"), it.getLong("at"), it.getString("channelLabel"),
-                it.getString("statusLabel"), it.getString("reasonLabel"))
-        }
-        return TracePage(result, lines)
+        return api().call(query.section.path + "?" + encoded).tracePage(query.section)
     }
 
     /** 保持模块选择，仅切换调试开关，追踪设置独立。 */
@@ -205,14 +201,16 @@ class BoardRepository(private val context: Context) {
 
     /** 仅读取服务端脱敏后的单条复制文本。 */
     fun copyTrace(id: String): String {
-        require(id.matches(Regex("[a-f0-9-]{32,36}")))
+        require(traceIdPattern.matches(id))
         return api().call("message-trace/copy?id=$id").getString("text")
     }
 
     /** 按已选记录还原技术证据。 */
     fun timeline(id: String): List<Step> {
-        require(id.matches(Regex("[a-f0-9-]{32,36}")))
-        return api().call("message-trace/detail?id=$id").getJSONObject("item").rows("events").map {
+        require(traceIdPattern.matches(id))
+        val item = api().call("message-trace/detail?id=$id").getJSONObject("item")
+        require(item.getString("id") == id)
+        return item.rows("events").map {
             Step(it.getLong("at"), it.getString("label"), it.getString("detail"), it.getString("code"), it.optString("taskId"))
         }
     }
@@ -224,17 +222,17 @@ class BoardRepository(private val context: Context) {
             api().call("message-trace/known", JSONObject().put("id",id))
             Alerts.cancel(context,id)
         }
-        return api().call("message-trace/incident?id=$id&page=$page")
+        return api().call("message-trace/incident?id=$id&page=$page").checkedIncident(id)
     }
 
     /** 正文只提交一次。GET 可在丢包或进程重启后恢复最近一次命令的状态。 */
     fun control(command: JSONObject? = null, id: String? = null): JSONObject {
         if (command != null) api().call("mobile/control",command)
-        return api().call("mobile/control" + (id?.let { "?id=$it" } ?: ""))
+        return api().call("mobile/control" + (id?.let { "?id=$it" } ?: "")).checkedControls(id)
     }
 
     /** 交由服务端对同一日期范围的用量、模型和业务进行聚合。 */
-    fun usage(capability: String, period: UsagePeriod) = api().call(period.path(capability))
+    fun usage(capability: String, period: UsagePeriod) = api().call(period.path(capability)).checkedUsage(period)
 
     /** 只允许按明确选中的设备编号撤销其他设备。 */
     fun devices(revoke: String? = null): JSONObject {
@@ -242,7 +240,7 @@ class BoardRepository(private val context: Context) {
             require(revoke.matches(Regex("[a-f0-9]{64}")) && revoke != profile?.connection?.deviceId)
             api().call("mobile/revoke",JSONObject().put("id",revoke))
         }
-        return api().call("mobile/devices")
+        return api().call("mobile/devices").checkedDevices()
     }
 
     /** 复用当前前台会话，避免轮询替换管理员授权。 */

@@ -79,8 +79,8 @@ class MainActivity : ComponentActivity() {
             }
             BoardTheme(model.appearance) {
                 val colors = MaterialTheme.colorScheme
-                // 仅圆盘主页沉浸显示，从屏幕边缘滑动仍可调出系统栏。
-                val immersive = model.appearance == Appearance.Endfield && model.page == Page.Home
+                // 横屏内页与主页共用可用高度。系统边缘手势仍可临时唤出系统栏。
+                val immersive = model.appearance == Appearance.Endfield
                 DisposableEffect(immersive) {
                     val bars = WindowInsetsControllerCompat(window, window.decorView)
                     val previous = bars.systemBarsBehavior

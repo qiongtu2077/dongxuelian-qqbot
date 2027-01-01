@@ -29,7 +29,7 @@ enum class Page(val label: String) {
     Home("莲莲控制台"), Control("控制"), Logs("日志中心"), Resources("资源"), More("其他"), Tools("控制台工具"),
     About("关于与更新"), Server("服务器连接"), Address("修改服务器地址"), Detail("消息详情"), Appearance("外观与主题"),
     Incident("异常详情"), Groups("群聊与私聊"), Devices("授权设备"), AlertsPage("异常通知"), Usage("模型用量"), Licenses("许可与组件"),
-    GroupDetail("群详情"), PrivateDetail("私聊详细设置"), Today("运行概览")
+    GroupDetail("群详情"), PrivateDetail("私聊详细设置"), Today("运行概览"), Display("横屏显示设置")
 }
 
 enum class Appearance(val text: String) {
@@ -63,7 +63,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 离线时不创建工具连接。 */
     internal fun toolSession() = repo.tools()
     private val prefs = application.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-    private data class Destination(val page: Page, val query: Query)
+    private data class Destination(val page: Page, val query: Query, val event: String = "", val evidencePage: Int = 1)
     private val stack = mutableListOf<Destination>()
     val nestedLogs get() = page == Page.Logs && stack.isNotEmpty()
     private var pending: Candidate? = null
@@ -106,6 +106,12 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     var appearance by mutableStateOf(Appearance.entries.first { it.name == prefs.getString("theme", "System") })
         private set
     var stationMotion by mutableStateOf(prefs.getBoolean("stationMotion", true))
+        private set
+    var stationDisplay by mutableStateOf(StationDisplay(
+        prefs.getInt("stationUiPercent", 100),
+        prefs.getInt("stationFontPercent", 100),
+        prefs.getInt("stationSplitOffset", 0)
+    ).bounded())
         private set
     var profile by mutableStateOf<StoredConnection?>(null)
         private set
@@ -167,16 +173,21 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         page = destination
     }
 
+    /** 保留异常的真实编号与分页，关联查询打开另一条异常后仍能回到原对象。 */
+    private fun currentDestination() = if (page == Page.Incident)
+        Destination(page, query, incidentId, incident?.getInt("page") ?: 1)
+    else Destination(page, query)
+
     /** 进入一级或详情页面，按需读取当前栏数据。 */
     fun navigate(destination: Page) {
         if (prompt != null) return
-        if (busy && !(restoring && destination in listOf(Page.Home, Page.Appearance, Page.More,
+        if (busy && !(restoring && destination in listOf(Page.Home, Page.Appearance, Page.Display, Page.More,
                 Page.About, Page.Licenses, Page.Server, Page.AlertsPage))) return
         // 本地设置页与首页共用同一批读数。网页工具单独建立会话，其他远程页由 runAction 接管。
         if (destination == Page.Tools) homeReads.cancel()
         notice = ""
         if (destination in mainPages) root(destination)
-        else { stack.add(Destination(page,query)); page = destination }
+        else { stack.add(currentDestination()); page = destination }
         if (!online) return
         if (stationHome) refreshStation()
         else if (destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage,
@@ -197,9 +208,17 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             query = previous.query
             traces = null
         }
+        if (previous?.page == Page.Incident &&
+            (incidentId != previous.event || incident?.optInt("page") != previous.evidencePage)) {
+            incidentId = previous.event
+            incident = null
+            if (online) runAction {
+                incident = withContext(Dispatchers.IO) { repo.incident(previous.event, previous.evidencePage) }
+            }
+        }
         if (online && page == Page.Logs && traces == null) refresh()
         if (online && stationHome) refreshStation()
-        else if (online && page == Page.Home && dashboard == null) refresh()
+        else if (online && (page == Page.Home || page == Page.Today) && dashboard == null) refresh()
         if (online && page == Page.Groups) refresh()
     }
 
@@ -218,6 +237,15 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun chooseStationMotion(enabled: Boolean) {
         stationMotion = enabled
         prefs.edit().putBoolean("stationMotion", enabled).apply()
+    }
+
+    /** 一次提交三项显示偏好；拖动时只更新预览，避免控件在手指下跳动。 */
+    fun saveStationDisplay(value: StationDisplay) {
+        val display = value.bounded()
+        stationDisplay = display
+        prefs.edit().putInt("stationUiPercent", display.uiPercent)
+            .putInt("stationFontPercent", display.fontPercent)
+            .putInt("stationSplitOffset", display.splitOffset).apply()
     }
 
     /** 只在进入前台或网络切换后重试读取，不自动提交控制命令。 */
@@ -298,7 +326,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         pending = next
         candidate = next.target
         if (profile != null) offline()
-        if (page != Page.Verify) stack.add(Destination(page,query))
+        if (page != Page.Verify) stack.add(currentDestination())
         page = Page.Verify
     }
 
@@ -461,7 +489,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     fun search(next: Query) {
         if (busy || !online) return
         if (page != Page.Logs) {
-            stack.add(Destination(page,query))
+            stack.add(currentDestination())
             page = Page.Logs
         }
         query = next
@@ -480,7 +508,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 翻页和知悉都回读同一异常，知悉时清除旧列表。 */
     fun incidentPage(number: Int, known: Boolean = false) = runAction {
-        if (!online) return@runAction
+        if (!online || page != Page.Incident || incident?.getJSONObject("item")?.getString("id") != incidentId)
+            return@runAction
         incident = withContext(Dispatchers.IO) { repo.incident(incidentId, number, known) }
         if (known) {
             dashboard = null
@@ -529,7 +558,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         if (!online || busy) return
         selected = line
         steps = emptyList()
-        navigate(Page.Detail)
+        // 分栏中连续点选不同消息共用同一个详情层级。
+        if (page != Page.Detail) navigate(Page.Detail)
         refresh()
     }
 
@@ -540,7 +570,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         if (!online || busy || prompt != null || operationId.isNotEmpty() || !validGroupId(id)) return
         editingGroup = id
         groupDetail = null
-        navigate(Page.GroupDetail)
+        // 换群时只读取新群，返回一次仍能回到原列表。
+        if (page == Page.GroupDetail) refresh() else navigate(Page.GroupDetail)
     }
 
     /** 提交明确确认的管理操作，界面只展示服务端重新读取的开关。 */
@@ -573,7 +604,13 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 只查询当前设备的命令编号，配置冲突后必须由用户重新选择。 */
     private suspend fun readControls() {
         val id = operationId.ifBlank { null }
-        controls = withContext(Dispatchers.IO) { repo.control(id = id) }
+        controls = try {
+            withContext(Dispatchers.IO) { repo.control(id = id) }
+        } catch (failure: Exception) {
+            // 不能保留可写的旧配置，读取失败后由页面提供重试入口。
+            controls = null
+            throw failure
+        }
         val result = controls?.optJSONObject("operation")
         if (result == null && id != null) notice = "未查到操作回执，请核对实际状态"
         operationId = if (result?.getString("state") == "running") result.getString("id") else ""
@@ -581,7 +618,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 确认前固定目标值、配置版本及唯一操作编号。 */
     fun requestControl(action: String, label: String, value: Any? = null, group: String? = null) {
-        if (busy || !online) return
+        if (busy || !online || prompt != null) return
         val state = controls
         if (state == null) { refresh(); return }
         if (operationId.isNotEmpty()) return
@@ -597,7 +634,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 撤销他机需明确确认，禁止此路径撤销本机。 */
     fun revoke(id: String, name: String) {
-        if (!online || busy) return
+        if (!online || busy || prompt != null) return
         revokeId = id
         confirmation = name + " · " + id.take(10)
         prompt = Prompt.Revoke
@@ -605,7 +642,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 敏感操作只响应显式确认，退出本机和服务器解绑分开。 */
     fun acceptPrompt() {
-        val action = prompt
+        if (busy) return
+        val action = prompt ?: return
         prompt = null
         runAction {
             when (action) {
@@ -630,7 +668,6 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) { if (action == Prompt.Unbind) repo.unbind() else repo.clearLocal() }
                     reset()
                 }
-                else -> Unit
             }
         }
     }
