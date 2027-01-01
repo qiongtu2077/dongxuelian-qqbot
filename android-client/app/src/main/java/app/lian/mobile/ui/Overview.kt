@@ -48,35 +48,34 @@ private fun BotCard(model: BoardModel) {
         adapter == "连接中" -> adapter
         else -> account
     }
-    if (model.appearance == Appearance.Lian) BlossomStatus(title, model.botStatus?.onlineQq)
-    Panel(if (station) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer) {
-        if (model.appearance != Appearance.Lian) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Portrait(if (station) 48.dp else 56.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        color = if (station) amber else LocalContentColor.current)
-                    model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Text(it) }
-                }
+    val uptime = (evidence?.opt("uptimeMs") as? Number)?.toLong()?.takeIf { it >= 0 }?.let {
+        val minutes = it / 60_000
+        "${minutes / 60} 小时 ${minutes % 60} 分钟"
+    }
+    val details: @Composable () -> Unit = {
+        Fact("控制台", if (model.online) "请求正常" else "未连接")
+        Fact("进程", when(snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
+        Fact("协议", listOfNotNull(snapshot?.protocol,adapter.takeUnless { it == "未知" }).joinToString(" · ").ifBlank { "未知" })
+        Fact("账号",account)
+        Fact("维护模式", when(snapshot?.maintenance) { true -> "开启"; false -> "关闭"; null -> "未知" })
+        Fact("数据时间", snapshot?.let { localTime(it.at) } ?: "暂无快照")
+    }
+    if (!station) {
+        PortraitBot(model, title, uptime, details)
+        return
+    }
+    Panel {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Portrait(48.dp)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = amber)
+                model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Text(it) }
             }
         }
         if (!model.online) Text("离线快照 · 禁止远程写入")
-        if (evidence != null && !evidence.isNull("uptimeMs")) {
-            val minutes = evidence.getLong("uptimeMs") / 60000
-            Fact("已运行", "${minutes / 60} 小时 ${minutes % 60} 分钟")
-        }
-        // 横屏左栏专门显示运行证据，竖屏仍让今日统计优先出现在首屏。
-        var expanded by remember { mutableStateOf(false) }
-        if (station) HorizontalDivider()
-        else TextButton({ expanded = !expanded }) { Text(if (expanded) "收起运行详情" else "运行详情") }
-        if (station || expanded) {
-            Fact("控制台", if (model.online) "请求正常" else "未连接")
-            Fact("进程", when(snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
-            Fact("协议", listOfNotNull(snapshot?.protocol,adapter.takeUnless { it == "未知" }).joinToString(" · ").ifBlank { "未知" })
-            Fact("账号",account)
-            Fact("维护模式", when(snapshot?.maintenance) { true -> "开启"; false -> "关闭"; null -> "未知" })
-            Fact("数据时间", snapshot?.let { localTime(it.at) } ?: "暂无快照")
-        }
+        if (uptime != null) Fact("已运行", uptime)
+        HorizontalDivider()
+        details()
     }
 }
 
@@ -124,6 +123,10 @@ private fun DailyStats(model: BoardModel, board: Dashboard?, station: Boolean) {
         val today = info.getJSONObject("today")
         val timeZone = info.getString("timeZone")
         val day = receptionDay(today.getLong("from"), timeZone)
+        if (!station) {
+            PortraitStats(model, board, day, timeZone)
+            return
+        }
         Heading("今日概览")
         Hint(if (day == null) "无法识别服务器时区，暂不显示未参与会话的计数。" else "$timeZone · 按接收时间统计")
         if (info.getBoolean("incomplete")) Text("部分证据缺失，统计可能不完整")
@@ -142,11 +145,10 @@ private fun DailyStats(model: BoardModel, board: Dashboard?, station: Boolean) {
                     Surface(onClick = {
                         model.search(Query(filters=mapOf("metric" to key,"range" to "today"),snapshot=info.getLong("now")))
                     },modifier=Modifier.weight(1f).fillMaxHeight(),shape=boardShape(18.dp)) {
-                        Column(Modifier.padding(if (station) 11.dp else 15.dp)) {
+                        Column(Modifier.padding(11.dp)) {
                             Hint(label)
                             val value = if (key != "latency") today.label(key) else if (today.isNull("averageMs")) "—" else today.label("averageMs")+" ms"
                             val tone = when {
-                                !station -> LocalContentColor.current
                                 key == "failed" && today.optLong("failed") > 0 -> MaterialTheme.colorScheme.error
                                 key == "received" -> amber
                                 key == "replied" -> diskTint
@@ -158,7 +160,6 @@ private fun DailyStats(model: BoardModel, board: Dashboard?, station: Boolean) {
                 }
             }
         }
-        if (!station) RecentMessageTimes(info)
         val focus = info.rows("focus")
         if (focus.isNotEmpty()) Heading("仍需处理")
         focus.take(3).forEach { IncidentRow(model,it) }
@@ -184,6 +185,10 @@ private fun DailyStats(model: BoardModel, board: Dashboard?, station: Boolean) {
 internal fun Receipt(model: BoardModel) {
     val receipt = model.controls?.optJSONObject("operation")
     if (receipt == null && model.operationId.isBlank()) return
+    if (LocalAppearance.current != Appearance.Endfield) {
+        PortraitReceipt(model, receipt)
+        return
+    }
     Panel {
         Text("操作回执",fontWeight=FontWeight.Bold)
         Hint((receipt?.optString("id") ?: model.operationId).take(12))
@@ -215,34 +220,38 @@ fun Control(model: BoardModel) {
     val enabled = model.online && !model.busy && model.operationId.isEmpty()
     val maintenance = model.profile?.snapshot?.maintenance
     val label = if (maintenance == true) "关闭维护模式" else "开启维护模式"
-    // 执行操作前保留目标账号和进程状态，详细运行数据由首页展示。
-    val snapshot = model.profile?.snapshot
-    Panel(MaterialTheme.colorScheme.primaryContainer) {
-        model.botStatus?.onlineQq?.takeIf { it.isNotBlank() }?.let { Fact("在线 QQ", it) }
-        Fact("机器人服务", when (snapshot?.running) { true -> "运行中"; false -> "未运行"; null -> "未知" })
+    PortraitControlAccount(model)
+    if (state != null) {
+        val policy = state.getJSONObject("policy")
+        val groups = policy.getJSONObject("groups")
+        val joined = groups.keys().asSequence().count { groups.getBoolean(it) }
+        val privateState = if (policy.getBoolean("privateEnabled")) "开启" else "关闭"
+        MenuRow(Icons.Outlined.Person, "群聊与私聊", "$joined 个群已参与 · 私聊已$privateState") {
+            model.navigate(Page.Groups)
+        }
     }
-    Receipt(model)
     Panel {
-        Heading("维护模式")
-        Hint("开启时暂停部分业务回复，保留状态查询。")
-        FilledTonalButton({ model.requestControl("maintenance",label,maintenance != true) },Modifier.fillMaxWidth(),
-            enabled=enabled && state != null && maintenance != null) { Text(label) }
+        PortraitActionLine(280.dp, content = { modifier ->
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Heading("维护模式")
+                Hint(if (maintenance == true) "部分业务回复已暂停，状态查询可用。" else "开启后暂停部分业务回复，保留状态查询。")
+            }
+        }, action = { modifier ->
+            FilledTonalButton({ model.requestControl("maintenance", label, maintenance != true) },
+                modifier = modifier, enabled = enabled && state != null && maintenance != null,
+                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp)) { Text(label) }
+        })
+        if (state != null) {
+            HorizontalDivider()
+            ReplyRate(model, state.get("maxPerMinute").toString(), enabled)
+        }
         if (state == null && model.online) TextButton(model::refresh,enabled=!model.busy) {
             Text(if (model.busy) "正在加载控制项…" else "重新加载控制项")
         }
     }
+    Receipt(model)
     if (state == null) return
-    val managed = state.getBoolean("managed")
-    Panel {
-        Heading("机器人服务")
-        if (!managed) Hint("此服务器不支持受管服务操作")
-        listOf("start" to "启动","stop" to "停止","restart" to "重启").forEach { (key,text) ->
-            OutlinedButton({model.requestControl(key,text+"机器人服务")},Modifier.fillMaxWidth(),
-                enabled=enabled && managed && (key!="start" || model.profile?.snapshot?.running==false)) { Text(text+"机器人") }
-        }
-    }
-    MenuRow(Icons.Outlined.Person,"群聊与私聊","单群功能、人格、回复概率与私聊权限") { model.navigate(Page.Groups) }
-    Panel { ReplyRate(model, state.get("maxPerMinute").toString(), enabled) }
+    PortraitService(model, state, enabled)
     Panel { ProtocolControls(model, state, enabled) }
 }
 
@@ -262,9 +271,14 @@ internal fun ReplyRate(
     val submit = { model.requestControl("rate", "每分钟最多回复 $rate 次", value) }
     if (!station) {
         Heading("回复频率")
-        OutlinedTextField(rate, { rate = it }, label = { Text("每分钟最多回复次数") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        Button(submit, enabled = canApply) { Text("应用频率") }
+        PortraitActionLine(276.dp, content = { modifier ->
+            OutlinedTextField(rate, { rate = it }, label = { Text("每分钟最多回复次数") },
+                isError = invalid, singleLine = true, enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = modifier)
+        }, action = { modifier ->
+            Button(submit, modifier, enabled = canApply, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("应用频率") }
+        })
+        if (invalid) Hint("请输入 1 至 9007199254740991 之间的整数。")
         return
     }
     val scale = LocalDensity.current.fontScale
@@ -293,10 +307,30 @@ internal fun ProtocolControls(model: BoardModel, state: JSONObject, enabled: Boo
     val sl = state.getString("provider") == "sl"
     val next = if (sl) "NapCat" else "SnowLuma"
     val station = LocalAppearance.current == Appearance.Endfield
-    if (!station) Heading("协议与账号")
-    if (station && !managed) Hint("此服务器不支持切换或重启协议。")
-    val direction = if (station) "在线" else "顶部"
-    Hint("当前使用 ${if (sl) "SnowLuma" else "NapCat"}。切换可能中断连接，登录后请核对${direction}账号。")
+    if (!station) {
+        Heading("协议与账号")
+        Hint("当前使用 ${if (sl) "SnowLuma" else "NapCat"}。登录后请核对在线账号。")
+        FilledTonalButton({ model.openTool(Tool.Account) }, Modifier.fillMaxWidth(), enabled = enabled) {
+            Text("扫码登录与协议确认")
+        }
+        HorizontalDivider()
+        if (!managed) {
+            Hint(if (sl) "此服务器不支持远程接入机器人、切换或重启协议。" else "此服务器不支持远程切换或重启协议。")
+            return
+        }
+        if (sl) Button({ model.requestControl("connect", "核对 SnowLuma 账号并接入机器人") },
+            enabled = enabled) { Text("核对并连接账号") }
+        Hint("切换或重启协议可能暂时中断连接。")
+        PortraitActions {
+            OutlinedButton({ model.requestControl("protocol", "停止当前协议并切换至 $next", if (sl) "napcat" else "sl") },
+                enabled = enabled) { Text("切换至 $next") }
+            OutlinedButton({ model.requestControl("protocolRestart", "重启当前协议，机器人可能短暂离线") },
+                enabled = enabled) { Text("重启当前协议") }
+        }
+        return
+    }
+    if (!managed) Hint("此服务器不支持切换或重启协议。")
+    Hint("当前使用 ${if (sl) "SnowLuma" else "NapCat"}。切换可能中断连接，登录后请核对在线账号。")
     OutlinedButton({model.requestControl("protocol","停止当前协议并切换至 $next",if(sl) "napcat" else "sl")},enabled=enabled && managed){Text("切换至 $next")}
     OutlinedButton({model.requestControl("protocolRestart","重启当前协议，机器人可能短暂离线")},enabled=enabled && managed){Text("重启当前协议")}
     TextButton({model.openTool(Tool.Account)},enabled=enabled){Text("扫码登录与协议确认")}
@@ -312,28 +346,56 @@ fun Groups(model: BoardModel) {
         StationGroups(model)
         return
     }
-    Receipt(model)
-    val state = model.controls ?: return
+    val state = model.controls
+    if (state == null) {
+        Receipt(model)
+        if (model.online && !model.busy) OutlinedButton(model::refresh) { Text("重新加载群设置") }
+        return
+    }
     val active=model.online && !model.busy && model.operationId.isEmpty()
     val policy=state.getJSONObject("policy")
     val privateOn=policy.getBoolean("privateEnabled")
-    Panel {
-        Fact("全局私聊",if(privateOn) "已开启" else "已关闭")
-        OutlinedButton({model.requestControl("private",if(privateOn) "关闭所有私聊" else "开启所有私聊",!privateOn)},enabled=active){Text(if(privateOn) "关闭私聊" else "开启私聊")}
-        OutlinedButton({ model.navigate(Page.PrivateDetail) }, enabled = active) { Text("私聊详细设置") }
-    }
     val groups=policy.getJSONObject("groups")
     val names=state.getJSONObject("groups")
-    val ids = managedGroupIds(policy)
-    Heading("群聊参与 · "+ids.size)
-    AddGroup(model, ids)
-    if(ids.isEmpty()) Hint("暂无已配置的群聊")
+    val ids = remember(state) { managedGroupIds(policy) }
+    Panel {
+        PortraitActionLine(260.dp, content = { modifier ->
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Heading("全局私聊")
+                Hint(if (privateOn) "已开启" else "已关闭")
+            }
+        }, action = { modifier ->
+            OutlinedButton({ model.requestControl("private", if (privateOn) "关闭所有私聊" else "开启所有私聊", !privateOn) },
+                modifier = modifier, enabled = active) { Text(if (privateOn) "关闭私聊" else "开启私聊") }
+        })
+        HorizontalDivider()
+        TextButton({ model.navigate(Page.PrivateDetail) }, Modifier.fillMaxWidth(), enabled = active) {
+            Text("私聊详细设置")
+        }
+    }
+    Receipt(model)
+    Panel {
+        Heading("群聊参与 · ${ids.size}")
+        AddGroup(model, ids)
+        Hint(if (ids.isEmpty()) "暂无已配置的群聊。添加后默认关闭参与。" else "已开启 ${ids.count { groups.optBoolean(it) }} 个群，新增群默认关闭参与。")
+    }
     ids.forEach { id ->
-        val title=names.optString(id).ifBlank { "群聊" }+" · "+id
+        val name = names.optString(id).ifBlank { "群聊" }
+        val title = "$name · $id"
         val on=groups.optBoolean(id)
         Panel {
-            Text(title)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PortraitActionLine(220.dp, content = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Heading(name)
+                    Hint(id)
+                }
+            }, action = { modifier ->
+                Box(modifier) {
+                    PortraitState(if (on) "已参与" else "未参与", if (on) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            })
+            PortraitActions {
                 FilledTonalButton({ model.editGroup(id) }, enabled = active) { Text("详细设置") }
                 if (groups.has(id)) OutlinedButton({model.requestControl("group",(if(on) "关闭 " else "开启 ")+title,!on,id)},enabled=active){Text(if(on) "关闭参与" else "开启参与")}
             }

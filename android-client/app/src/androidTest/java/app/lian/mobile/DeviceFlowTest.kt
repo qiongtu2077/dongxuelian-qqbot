@@ -200,7 +200,7 @@ class DeviceFlowTest {
         assertEquals(Page.Tools, model.page)
     }
 
-    /** 逐个打开真实内嵌工具，普通主题不应收到横屏样式，横屏不应产生整页水平溢出。 */
+    /** 逐个打开真实内嵌工具，双向检查样式隔离与布局宽度。 */
     private fun verifyToolWindows(model: BoardModel, station: Boolean) {
         for (tool in Tool.entries) {
             ui.runOnIdle { model.openTool(tool) }
@@ -213,10 +213,20 @@ class DeviceFlowTest {
                 """$css.getPropertyValue('--station-ui').trim() === '1.1' &&
                     $css.getPropertyValue('--station-split').trim() === '-5%' &&
                     $css.getPropertyValue('--accent').trim() === '#ffdf21' &&
-                    document.documentElement.scrollWidth <= innerWidth + 1 &&
-                    document.querySelector("$selector").getBoundingClientRect().width > 0"""
-            } else "$css.getPropertyValue('--station-ui').trim() === ''"
-            checkPanel("document.querySelector(\"$selector\") && $layout", "${model.appearance}-${tool.section}")
+                    $css.getPropertyValue('--portrait-gap').trim() === ''"""
+            } else {
+                """$css.getPropertyValue('--station-ui').trim() === '' &&
+                    $css.getPropertyValue('--portrait-gap').trim() !== '' &&
+                    ['light', 'clear-water', 'lianlian'].includes(document.documentElement.dataset.theme)"""
+            }
+            checkPanel("""document.querySelector("$selector") && $layout &&
+                document.documentElement.scrollWidth <= innerWidth + 1 &&
+                document.querySelector("$selector").getBoundingClientRect().width > 0""", "${model.appearance}-${tool.section}")
+            if (tool == Tool.Workspace) {
+                checkPanel("""document.querySelectorAll('#agent-navigation button').length === 13 &&
+                    document.querySelector('#agent-navigation button').offsetHeight >= 40 &&
+                    !document.querySelector('.top-actions a[href="/dashboard/"]')?.offsetWidth""", "agent-navigation")
+            }
             // 隔离策略只写一次，避免重复提交影响后续场景对设备上限的预期。
             if (tool == Tool.Security && station) {
                 ui.runOnUiThread {
@@ -236,8 +246,9 @@ class DeviceFlowTest {
                         document.body.appendChild(frame)
                     """.trimIndent(),null)
                 }
-                checkPanel("""window.desktopOK && getComputedStyle(document.querySelector('#fixture-desktop')
-                    .contentDocument.documentElement).getPropertyValue('--station-ui').trim() === ''""", "desktop")
+                checkPanel("""window.desktopOK && ['--station-ui','--portrait-gap'].every(name =>
+                    getComputedStyle(document.querySelector('#fixture-desktop').contentDocument.documentElement)
+                        .getPropertyValue(name).trim() === '')""", "desktop")
                 verifyToolHistory(model)
             }
             ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
@@ -619,6 +630,11 @@ class DeviceFlowTest {
         assertNotNull(model.notice, model.groupDetail)
         val fields = ui.onAllNodes(hasSetTextAction())
         fields[0].performTextReplacement("隔离群")
+        // 竖屏标题栏和系统返回都由编辑器先检查草稿。取消后仍可继续修改和保存。
+        ui.onNodeWithContentDescription("返回").assertIsDisplayed().performTouchInput { click() }
+        ui.onNodeWithText("离开将放弃本群未保存的设置。").assertIsDisplayed()
+        click("取消")
+        ui.onNode(hasSetTextAction() and hasText("隔离群")).assertExists()
         click("主动回复")
         fields[1].performScrollTo().performTextReplacement("0")
         fields[2].performScrollTo().performTextReplacement("12.5")
@@ -686,16 +702,53 @@ class DeviceFlowTest {
             assertEquals(expected.getString(1), line.reason)
             ui.onNodeWithText(line.reason).assertExists()
         }
+        // 从实际记录进入详情，验证技术编号只在展开后出现，返回仍沿用原查询。
+        val displayed = lines.first { line -> lines.count { it.reason == line.reason } == 1 }
+        val filtered = model.query
+        ui.onNodeWithText(displayed.reason).performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        assertEquals(Page.Detail, settled().page)
+        ui.onNodeWithText(displayed.id).assertDoesNotExist()
+        ui.onNodeWithText("技术详情").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        ui.onNodeWithText(displayed.id).performScrollTo().assertIsDisplayed()
+        click("收起技术详情")
+        ui.onNodeWithContentDescription("返回").performTouchInput { click() }
+        assertEquals(Page.Logs, settled().page)
+        assertEquals(filtered, model.query)
         for (section in listOf(Section.Incidents, Section.Activity, Section.Raw)) {
             click(section.label)
             assertNotNull(model.notice, settled().traces)
             assertEquals(section, model.query.section)
             click("组合筛选")
+            if (section == Section.Raw) {
+                // 初始查询没有筛选条件，清除未提交的草稿后不能残留选中状态。
+                click("仅错误")
+                ui.onNodeWithText("仅错误").assertIsSelected()
+                click("清除条件")
+                assertTrue(settled().query.filters.isEmpty())
+                click("组合筛选")
+                ui.onNodeWithText("仅错误").assertIsNotSelected()
+            }
             click("应用筛选")
             assertNotNull(model.notice, settled().traces)
         }
         click("控制")
         assertNotNull(model.notice, settled().controls)
+        val originalRate = checkNotNull(model.controls).getInt("maxPerMinute")
+        val rate = ui.onNode(hasSetTextAction())
+        rate.performScrollTo().performTextReplacement("0")
+        ui.onNodeWithText("应用频率").assertIsNotEnabled()
+        rate.performTextReplacement(if (originalRate == 42) "41" else "42")
+        ui.onNodeWithText("应用频率").performScrollTo().assertIsEnabled().performTouchInput { click() }
+        assertEquals(Prompt.Command, settled().prompt)
+        click("取消")
+        assertEquals(originalRate, checkNotNull(settled().controls).getInt("maxPerMinute"))
+        rate.performScrollTo().performTextReplacement(originalRate.toString())
+        ui.onNodeWithText("应用频率").assertIsNotEnabled()
+        ui.runOnUiThread {
+            val window = ui.activity.window
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
         for (enable in listOf(true,false)) {
             click(if (enable) "开启维护模式" else "关闭维护模式")
             assertEquals(Prompt.Command, settled().prompt)

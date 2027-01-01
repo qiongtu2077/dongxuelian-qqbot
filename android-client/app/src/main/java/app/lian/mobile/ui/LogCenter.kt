@@ -1,7 +1,6 @@
 package app.lian.mobile.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -14,8 +13,7 @@ import app.lian.mobile.data.*
 import org.json.JSONObject
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontFamily
 
 // --- 筛选与翻页 --- //
@@ -60,24 +58,15 @@ fun LogSections(model: BoardModel) {
         }
         return
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Section.entries.forEach { section ->
-            FilterChip(model.query.section == section,{
-                model.search(Query(section,if(section==Section.Messages) mapOf("range" to "today") else emptyMap()))
-            },{Text(section.label)},enabled=model.online && !model.busy)
-        }
-    }
+    PortraitLogSections(model)
 }
 
-/** 横屏下将独立筛选项同行排布，空间不足时按按钮实际尺寸换行。 */
+/** 独立筛选项按按钮实际尺寸换行，避免每个选择器都单独占据一行。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterChoices(content: @Composable () -> Unit) {
-    if (LocalAppearance.current == Appearance.Endfield) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
-    } else content()
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
 }
 
 /** 浏览时保留已应用条件，输入不会在打字期间触发查询。 */
@@ -92,12 +81,32 @@ internal fun Filters(
     var open by remember(query) { mutableStateOf(initiallyOpen) }
     var values by draft
     val raw = query.section == Section.Raw
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        if (initiallyOpen) {
-            Heading("组合筛选")
-            Spacer(Modifier.weight(1f))
-        } else TextButton({open=!open}) {Text(if(open) "收起筛选" else "组合筛选")}
-        TextButton({model.search(Query(query.section,emptyMap()))},enabled=!model.busy && model.online) {Text("清除条件")}
+    val station = LocalAppearance.current == Appearance.Endfield
+    val reset = {
+        // 已应用条件本来就为空时，查询对象不会变化，需同步清掉尚未提交的输入。
+        values = emptyMap()
+        open = initiallyOpen
+        model.search(Query(query.section, emptyMap()))
+    }
+    if (station) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (initiallyOpen) {
+                Heading("组合筛选")
+                Spacer(Modifier.weight(1f))
+            } else TextButton({open=!open}) {Text(if(open) "收起筛选" else "组合筛选")}
+            TextButton(reset, enabled = !model.busy && model.online) { Text("清除条件") }
+        }
+    } else {
+        PortraitActions {
+            FilledTonalButton({ open = !open }, contentPadding = PaddingValues(horizontal = 15.dp)) {
+                Icon(Icons.Outlined.Search, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (open) "收起筛选" else "组合筛选")
+            }
+            TextButton(reset, enabled = !model.busy && model.online && (query.filters.isNotEmpty() || open)) {
+                Text("清除条件")
+            }
+        }
     }
     if (!open && !initiallyOpen) return
     Panel {
@@ -157,7 +166,7 @@ internal fun Filters(
         fields.forEach { (key,title) ->
             OutlinedTextField(values[key].orEmpty(), { input ->
                 values += key to input.filter { it.code >= 32 }.take(128)
-            }, label = { Text(title) }, singleLine = true)
+            }, label = { Text(title) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         }
         val valid = validLogFilter(values)
         if (!valid) Hint("请输入两端的毫秒时间戳，结束时间需晚于起始时间。")
@@ -165,7 +174,8 @@ internal fun Filters(
             open = false
             val selected = if (values["range"] == "custom") values else values - "from" - "to"
             model.search(Query(query.section, selected.filterValues { it.isNotBlank() }))
-        }, enabled = model.online && !model.busy && valid) { Text("应用筛选") }
+        }, modifier = if (station) Modifier else Modifier.fillMaxWidth(),
+            enabled = model.online && !model.busy && valid) { Text("应用筛选") }
     }
 }
 
@@ -176,11 +186,21 @@ internal fun Pager(data: JSONObject, enabled: Boolean, move: (Int)->Unit) {
     val page=data.getInt("page")
     val limit=data.getInt("limit")
     if(total<=limit && page==1) return
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        TextButton({move(page-1)},enabled=enabled && page>1){Text("上一页")}
-        TextButton({move(page+1)},enabled=enabled && page.toLong()*limit<total){Text("下一页")}
+    if (LocalAppearance.current == Appearance.Endfield) {
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            TextButton({move(page-1)},enabled=enabled && page>1){Text("上一页")}
+            TextButton({move(page+1)},enabled=enabled && page.toLong()*limit<total){Text("下一页")}
+        }
+        Hint("第 $page 页 · 共 $total 条")
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            OutlinedButton({ move(page - 1) }, Modifier.weight(1f), enabled = enabled && page > 1) { Text("上一页") }
+            OutlinedButton({ move(page + 1) }, Modifier.weight(1f), enabled = enabled && page.toLong() * limit < total) {
+                Text("下一页")
+            }
+        }
+        Hint("第 $page 页 · 共 $total 条")
     }
-    Hint("第 $page 页 · 共 $total 条")
 }
 
 // --- 四栏与时间线 --- //
@@ -191,25 +211,30 @@ private fun Timeline(model: BoardModel) {
     val context=LocalContext.current
     var technical by remember { mutableStateOf(false) }
     val line=model.selected ?: return
-    Panel(MaterialTheme.colorScheme.primaryContainer) {
-        Heading(line.status)
-        Text(line.reason)
-        Text(line.channel+" · "+localTime(line.time))
-        TextButton({technical=!technical}) {Text(if(technical) "收起技术详情" else "技术详情")}
-        if (technical) Text(line.id,fontFamily=FontFamily.Monospace)
+    Panel {
+        PortraitActionLine(224.dp, content = { modifier -> Box(modifier) { Heading(line.channel) } },
+            action = { modifier -> Box(modifier) { PortraitState(line.status) } })
+        Text(line.reason, style = MaterialTheme.typography.bodyLarge)
+        Hint(localTime(line.time))
+        PortraitActions {
+            FilledTonalButton({ model.copyTrace { copyText(context, it) } }, enabled = model.online && !model.busy) {
+                Text("复制单条脱敏记录")
+            }
+            TextButton({ technical = !technical }) { Text(if (technical) "收起技术详情" else "技术详情") }
+        }
+        if (technical) Text(line.id, fontFamily = FontFamily.Monospace)
     }
     Panel {
         Heading("处理时间线")
-        model.steps.forEachIndexed { index, step ->
-            HorizontalDivider()
-            Text("${index+1}   "+step.title,fontWeight=FontWeight.SemiBold)
-            Hint(localTime(step.at)+" · "+step.detail)
-            if (technical) Text(step.code,fontFamily=FontFamily.Monospace)
-            if (step.task.isNotBlank()) Text("关联任务 · "+step.task)
+        val steps = model.steps
+        if (steps.isEmpty()) Hint(if (model.busy) "正在读取处理记录…" else "暂无可显示的处理记录")
+        Column {
+            steps.forEachIndexed { index, step ->
+                PortraitTraceStep(step, index, index == steps.lastIndex, technical)
+            }
         }
     }
     Hint("普通跳过保留 24 小时，其他明细最长 3 天，容量触顶可能提前清理。")
-    Button({model.copyTrace { copyText(context,it) }},enabled=model.online && !model.busy){Text("复制单条脱敏记录")}
 }
 
 /** 同一套四问用于动态和异常详情。 */
@@ -240,11 +265,16 @@ fun Logs(model: BoardModel) {
     val data=page.result
     val query=model.query
     if(query.section==Section.Raw) {
-        RawControls(model, data)
-        RawContent(data)
+        Panel { RawControls(model, data) }
+        if (data.optJSONObject("config") != null) Panel { RawContent(data) }
         return
     }
-    Hint(data.getString("timeZone")+" · 共 "+data.getInt("total")+" 条")
+    PortraitActionLine(275.dp, content = { modifier ->
+        Box(modifier) { Heading("${query.section.label} · ${data.getInt("total")} 条") }
+    }, action = { modifier ->
+        Text(data.getString("timeZone"), modifier, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall)
+    })
     if(data.getBoolean("incomplete")) Text("部分证据缺失，请结合原始日志核对")
     if(query.section==Section.Incidents) {
         IncidentTrend(data)
@@ -253,20 +283,9 @@ fun Logs(model: BoardModel) {
     when(query.section) {
         Section.Messages -> {
             TraceContext(query)
-            page.lines.forEach { line ->
-                Surface(onClick={model.openTrace(line)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)) {
-                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Text(line.channel,fontWeight=FontWeight.Bold)
-                        Hint(localTime(line.time))
-                        Text(line.status,color=MaterialTheme.colorScheme.primary)
-                        Text(line.reason)
-                    }
-                }
-            }
+            PortraitTraceList(model, page.lines)
         }
-        Section.Activity -> data.rows("items").forEach { row ->
-            Panel { Hint(localTime(row.getLong("at"))); Explanation(row) }
-        }
+        Section.Activity -> data.rows("items").forEach { row -> PortraitActivity(row) }
         Section.Incidents -> data.rows("items").forEach { IncidentRow(model,it) }
         Section.Raw -> Unit
     }
@@ -319,9 +338,10 @@ internal fun IncidentTrend(data: JSONObject) {
     val stats = data.optJSONObject("stats") ?: return
     Panel {
         Heading("异常趋势")
-        Fact("事件总数", stats.label("count"))
-        Fact("仍需处理", stats.label("pending"))
-        Fact("影响群数", stats.label("groups"))
+        val counts = listOf("事件总数" to stats.label("count"), "仍需处理" to stats.label("pending"),
+            "影响群数" to stats.label("groups"))
+        if (LocalAppearance.current == Appearance.Endfield) counts.forEach { (key, value) -> Fact(key, value) }
+        else PortraitFacts(counts)
         val bins = stats.optJSONArray("bins")
         if (bins != null && bins.length() > 0) {
             val counts = (0 until bins.length()).mapNotNull { index ->
@@ -359,8 +379,20 @@ private fun Incident(model: BoardModel) {
             right = { IncidentActions(model, data, row) })
         return
     }
-    IncidentEvidence(row)
-    IncidentActions(model, data, row)
+    Panel {
+        PortraitState(row.getString("stateLabel"))
+        Explanation(row)
+    }
+    Panel { IncidentActions(model, data, row) }
+    Panel {
+        Heading("影响与恢复")
+        PortraitFacts(listOf("影响群数" to row.label("groupCount"), "发生次数" to row.label("count"),
+            "失败" to row.label("failures"), "本次恢复" to row.label("recoveries"), "未知" to row.label("unknown")))
+        HorizontalDivider()
+        Fact("首次", localTime(row.getLong("firstAt")))
+        Fact("最近", localTime(row.getLong("lastAt")))
+        (row.opt("resolvedAt") as? Number)?.let { Fact("服务恢复", localTime(it.toLong())) }
+    }
 }
 
 /** 恢复时间与影响统计放在同一栏，保持因果关系可读。 */

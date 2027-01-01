@@ -6,11 +6,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -32,9 +35,12 @@ import java.util.Locale
 
 /** 所有选项在一行等宽显示，窄屏和大字体下允许文字自然换行。 */
 @Composable
-private fun UsageChoices(labels: List<String>, selected: Int, enabled: Boolean, select: (Int) -> Unit) {
+private fun UsageChoices(labels: List<String>, selected: Int, enabled: Boolean, strong: Boolean = true, select: (Int) -> Unit) {
+    if (LocalAppearance.current != Appearance.Endfield) {
+        PortraitChoices(labels, selected, enabled, strong, select)
+        return
+    }
     val colors = MaterialTheme.colorScheme
-    val station = LocalAppearance.current == Appearance.Endfield
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(colors.surfaceVariant, boardShape(16.dp))
         .padding(3.dp).selectableGroup()) {
         labels.forEachIndexed { index, label ->
@@ -42,7 +48,7 @@ private fun UsageChoices(labels: List<String>, selected: Int, enabled: Boolean, 
             Box(Modifier.weight(1f).fillMaxHeight().clip(boardShape(13.dp))
                 .background(if (active) colors.primary else colors.surfaceVariant)
                 .selectable(active, enabled, Role.Tab) { select(index) }
-                .padding(vertical = if (station) 10.dp else 12.dp), contentAlignment = Alignment.Center) {
+                .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                 Text(label, color = if (active) colors.onPrimary else colors.onSurfaceVariant,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
@@ -68,13 +74,13 @@ fun Usage(model: BoardModel) {
         UsageChoices(listOf("文字","识图","听写","语音"),capabilities.indexOf(model.capability),enabled) {
             model.selectUsage(capabilities[it])
         }
-        UsageChoices(UsagePeriod.entries.map { it.label },model.usagePeriod.ordinal,enabled) {
+        UsageChoices(UsagePeriod.entries.map { it.label }, model.usagePeriod.ordinal, enabled, strong = false) {
             model.selectUsage(period=UsagePeriod.entries[it])
         }
         if (data != null && hasData) UsageSummary(data)
     }, right = {
         if (data == null) {
-            if (station && !model.busy) Hint(if (model.online) "暂无用量数据，请刷新重试。" else "连接服务器后可查看用量。")
+            if (!model.busy) Hint(if (model.online) "暂无用量数据，请刷新重试。" else "连接服务器后可查看用量。")
         } else if (!hasData) {
             val range = data.getJSONObject("range")
             Panel {
@@ -85,22 +91,19 @@ fun Usage(model: BoardModel) {
         } else {
             val points = remember(data) { usageTrend(data) }
             val requests = data.getJSONObject("summary").getLong("requests")
-            if (station) {
-                // 单日没有趋势图，自动展示归属，切回多日保留最后选择的维度。
-                val choices = buildList {
-                    if (points.size > 1) add("trend" to "用量趋势")
-                    add("models" to "按模型")
-                    add("purposes" to "按业务")
-                }
-                val index = choices.indexOfFirst { it.first == detail }.coerceAtLeast(0)
-                StationOpsTabs(choices.map { it.second }, index) { detail = choices[it].first }
-                val selected = choices[index].first
-                if (selected == "trend") UsageChart(points, data.getBoolean("readable"))
-                else UsageBreakdown(data, requests, selected)
-            } else {
-                if (points.size > 1) UsageChart(points, data.getBoolean("readable"))
-                UsageBreakdown(data, requests)
+            // 单日没有趋势图，自动展示归属，切回多日保留最后选择的维度。
+            val choices = buildList {
+                if (points.size > 1) add("trend" to "用量趋势")
+                add("models" to "按模型")
+                add("purposes" to "按业务")
             }
+            val index = choices.indexOfFirst { it.first == detail }.coerceAtLeast(0)
+            val labels = choices.map { it.second }
+            if (station) StationOpsTabs(labels, index) { detail = choices[it].first }
+            else PortraitChoices(labels, index, enabled = true, strong = false) { detail = choices[it].first }
+            val selected = choices[index].first
+            if (selected == "trend") UsageChart(points, data.getBoolean("readable"))
+            else UsageBreakdown(data, requests, selected)
         }
     })
 }
@@ -114,12 +117,22 @@ private fun UsageSummary(data: JSONObject) {
     val requests = summary.getLong("requests")
     val start = range.getString("startDate")
     val end = range.getString("endDate")
+    val station = LocalAppearance.current == Appearance.Endfield
+    var expanded by remember { mutableStateOf(false) }
     Panel(MaterialTheme.colorScheme.primaryContainer) {
         Hint("$start 至 $end · 北京时间")
         Text(if (readable) summary.getLong("total").display() + " Token" else "Token 不可读",
-            style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-        Text("调用 ${requests.display()} 次",fontWeight=FontWeight.SemiBold)
-        if (readable) {
+            style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,
+            color = if (station) LocalContentColor.current else MaterialTheme.colorScheme.onPrimaryContainer)
+        if (station) Text("调用 ${requests.display()} 次", fontWeight = FontWeight.SemiBold)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("调用 ${requests.display()} 次", Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (readable) TextButton({ expanded = !expanded }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text(if (expanded) "收起明细" else "用量明细")
+            }
+        }
+        if (readable && (station || expanded)) {
             HorizontalDivider()
             Fact("输入 / 输出",summary.getLong("input").display()+" / "+summary.getLong("output").display())
             Fact("缓存写入 / 读取",summary.getLong("cacheCreation").display()+" / "+summary.getLong("cacheRead").display())
@@ -156,9 +169,23 @@ internal fun UsageChart(points: List<UsagePoint>, readable: Boolean) {
             if (readable) TextButton({ tokens = !tokens }) { Text(if (tokens) "看调用次数" else "看 Token") }
         }
         val detail = values[selected]?.let { it.display() + if (tokens) " Token" else " 次" } ?: "Token 不可读"
-        Text((if (span == 1L) "${point.start}" else "${point.start} 至 ${point.end}")+"  ·  $detail",
-            color=accent,fontWeight=FontWeight.SemiBold)
-        Canvas(Modifier.fillMaxWidth().height(if (station) 82.dp else 104.dp)
+        val period = if (point.start == point.end) "${point.start}" else "${point.start} 至 ${point.end}"
+        if (station) Text("$period  ·  $detail", color = accent, fontWeight = FontWeight.SemiBold)
+        else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 最多 30 个日期区间，窄屏柱形小于手指宽度时仍可逐列前后查看。
+            IconButton({ selected = (selected - 1).coerceAtLeast(0) }, enabled = selected > 0) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "上一时间段", Modifier.rotate(180f))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(period, style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+                Text(detail, style = MaterialTheme.typography.titleMedium, color = accent,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            }
+            IconButton({ selected = (selected + 1).coerceAtMost(points.lastIndex) }, enabled = selected < points.lastIndex) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "下一时间段")
+            }
+        }
+        Canvas(Modifier.fillMaxWidth().height(if (station) 82.dp else 92.dp)
             .semantics {
                 val units = if (tokens) "Token" else "调用次数"
                 contentDescription = "$units，每 $span 天一列，从早到晚 " + values.joinToString { it?.toString() ?: "不可读" }
@@ -207,28 +234,29 @@ internal fun UsageChart(points: List<UsagePoint>, readable: Boolean) {
 
 /** 按调用次数展示模型与业务归属。缺少归属的历史请求独立标注。 */
 @Composable
-private fun UsageBreakdown(data: JSONObject, requests: Long, selected: String? = null) {
+private fun UsageBreakdown(data: JSONObject, requests: Long, selected: String) {
     val purposes=mapOf("chat" to "聊天","vision" to "识图","topic_switch" to "话题判断",
         "identity_judge" to "身份判定","retaliation_score" to "反击评分")
-    for ((key,title) in mapOf("models" to "按模型","purposes" to "按业务")) {
-        if (selected != null && selected != key) continue
-        if (selected == null) Heading(title)
-        if(!data.has(key)) {Hint("此版本缺少该维度");continue}
-        val rows=data.rows(key)
-        val missing=requests-rows.sumOf { it.getLong("requests") }
-        if (missing>0) Hint("${missing.display()} 次请求缺少归属")
-        if (rows.isEmpty()) Hint("暂无已归类数据")
-        rows.sortedByDescending { it.getLong("requests") }.forEach { row ->
-            Panel {
-                val name=row.getString("key")
-                Text(if(key=="purposes") purposes[name] ?: name else name,fontWeight=FontWeight.Bold)
-                val count = row.getLong("requests")
-                val token = if (row.getLong("readableRequests")==0L) "Token 不可读" else row.getLong("total").display()+" Token"
-                Text("${count.display()} 次  ·  $token")
-                if (requests > 0) LinearProgressIndicator({ count.toFloat()/requests },Modifier.fillMaxWidth())
-                val unreadable = row.getLong("unreadableRequests")
-                if (unreadable > 0) Hint("${unreadable.display()} 次调用的 Token 数量不可读")
-            }
+    if (!data.has(selected)) { Hint("此版本缺少该维度"); return }
+    val rows = remember(data, selected) { data.rows(selected).sortedByDescending { it.getLong("requests") } }
+    val missing = requests - rows.sumOf { it.getLong("requests") }
+    if (missing > 0) Hint("${missing.display()} 次请求缺少归属")
+    if (rows.isEmpty()) { Hint("暂无已归类数据"); return }
+    val item: @Composable (JSONObject) -> Unit = { row ->
+        val name = row.getString("key")
+        Text(if (selected == "purposes") purposes[name] ?: name else name, fontWeight = FontWeight.Bold)
+        val count = row.getLong("requests")
+        val token = if (row.getLong("readableRequests") == 0L) "Token 不可读" else row.getLong("total").display() + " Token"
+        Text("${count.display()} 次  ·  $token")
+        if (requests > 0) LinearProgressIndicator({ count.toFloat() / requests }, Modifier.fillMaxWidth())
+        val unreadable = row.getLong("unreadableRequests")
+        if (unreadable > 0) Hint("${unreadable.display()} 次调用的 Token 数量不可读")
+    }
+    if (LocalAppearance.current == Appearance.Endfield) rows.forEach { row -> Panel { item(row) } }
+    else Panel {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) { item(row) }
         }
     }
 }

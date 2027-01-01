@@ -28,7 +28,7 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 | --- | --- |
 | `lian.applicationId` | 默认 `app.lian.mobile`，派生发行使用独立应用 ID。调试包另加 `.debug` |
 | `lian.name`、`lian.icon` | 莲莲控制台、`@drawable/lianlian`。图标应指向工程内的资源 |
-| `lian.versionCode`、`lian.versionName` | 26、2.2.0。调试构建另加 `-debug` 后缀 |
+| `lian.versionCode`、`lian.versionName` | 27、2.3.0。调试构建另加 `-debug` 后缀 |
 | `lian.originalRepository` | [原始项目](https://github.com/qiongtu2077/dongxuelian-qqbot) |
 | `lian.repository` | 当前发行仓库，默认沿用原始项目 |
 | `lian.feedback`、`lian.updates` | 默认采用发行仓库的 `/issues` 和 `/releases` |
@@ -62,6 +62,8 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 ## 功能与权限
 
 - 在欢迎页或「其他 → 外观与主题」并排选择「莲莲」和「终末地」。莲莲使用竖屏插画和浅紫配色。仅终末地请求横屏，点主页左上角的齿轮可切回竖屏。主题保存在本机，旧版的跟随系统、浅色和深色选项继续有效。
+- 莲莲、跟随系统、浅色和深色共用竖屏导航。首页把账号、运行时间和详情合在一张卡里，今日指标、待处理异常优先展示。再次点当前底部栏目可回到顶部，打开二级页后用标题栏或系统返回键逐级返回。
+- 竖屏控制页先显示账号与常用操作。群设置有未保存提示，日志的技术信息按需展开，设置把应用偏好、连接与设备、控制台工具分组。字号较大时选项和操作可分行显示。
 - 终末地首页左侧是终端控制、群聊与私聊、日志和资源，右侧打开常用工具，左下角的账号卡可查看运行概览。内存条的金色水位和硬盘的青色水位表示已用百分比，灰色部分表示未使用。无采样时保留灰色轮廓并显示破折号。点读数查看资源详情。
 - 顶部「排队任务」显示当前等待处理的任务数，点击进入资源中心。「今日接收」按服务器统计日显示收到的消息数，点击进入今日概览。CPU 使用率和「主机资源」入口位于圆盘左下方。
 - 终末地首页是唯一的总菜单。电路图只出现在首页圆盘的表镜内，内页使用雾灰渐变和低对比斜面，资源页和主题缩略图沿用磨砂表盘。
@@ -76,7 +78,7 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 - 日志包含追踪、动态、异常和原始日志。组合筛选、分页、时间线和脱敏复制复用服务端权限。知悉对所有设备生效，不改变故障恢复状态。
 - 资源页展示主机采样、限制原因和关联任务。模型用量按已有账本展示模型和业务分布，缺少归属或单价时不推算。
 - 终末地从首页右侧打开工具，竖屏主题从「其他 → 控制台工具」进入。工具包括模型与接口、人格实验室、功能与指令、黑白名单、工作台、莲莲图集、部署管理和安全设置。设备自动签名，无须浏览器登录。首次配对仍需可信入口，之后可在手机安全设置中添加设备。
-- 「今日概览」按服务端接收日统计可追踪的消息，未开启参与的会话单列匿名计数。资源页以圆环展示内存、处理器和磁盘采样。「模型用量」可选今日、近 7 天、14 天、30 天或全部历史，近 N 天均含北京时间今天。
+- 「今日概览」按服务端接收日统计可追踪的消息，未开启参与的会话单列匿名计数。竖屏资源页用主环显示内存，进度条显示处理器和磁盘占用。「模型用量」可选今日、近 7 天、14 天、30 天或全部历史，近 N 天均含北京时间今天。
 
 ## 异常通知
 
@@ -88,9 +90,12 @@ Gradle 属性可通过 `-P属性名=值` 指定。仓库和外链使用 HTTPS，
 
 终末地工具页使用 APK 内置的 `station-tools.css`。模型连接与优先级、人格列表与编辑、功能介绍与指令速查可左右对照。工作台在顶部横向切换自己的栏目，聊天记录和输入区并排显示。工具页沿用本机的界面大小、字体大小和分栏设置，空间不足时允许折行或上下浏览。扫码桌面和独立 QQ 登录页保留各自的网页样式。
 
-在仓库根目录执行 `node android-client/tools/station-tools.cjs`。用 `npm ci` 安装根目录依赖，保留仓库中的 Dashboard 和 Agent 前端构建产物及服务端路由。脚本自动查找 Chrome 或 Edge，也可用 `PUPPETEER_EXECUTABLE_PATH` 指定浏览器路径。
+在仓库根目录用 `npm ci` 安装依赖，保留 Dashboard、Agent 前端构建产物及服务端路由。脚本自动查找 Chrome 或 Edge，也可用 `PUPPETEER_EXECUTABLE_PATH` 指定浏览器路径。横竖屏可分别运行。
 
-这项测试在本地加载两个正式前端包及 APK 的网页桥脚本，核对请求方法和路径是否已注册。覆盖九个工具入口、工作台十三个栏目、三档显示比例、键盘压缩视口、控件命中、确认取消、表单提交和弹窗滚动。接口响应来自离线样本，不访问真实实例。下方模拟器联调另在 WebView 中检查横竖屏样式隔离、工具页返回、隔离实例的策略写入和扫码桌面回显。
+- `node android-client/tools/station-tools.cjs` 单独检查终末地横屏的三档界面大小、字号和分栏组合。
+- `node android-client/tools/station-tools.cjs --portrait` 单独检查 `portrait-tools.css`。在 320、360、390、430 像素宽的视口下覆盖莲莲、浅色和深色，字号为 100% 至 130%。跟随系统时复用对应的明暗色板。另检查图集预览与闪卡选项、配对码、聊天附件、计划、定时任务、文件传输和配置导出，并报告浏览器滚动帧间隔。
+
+两组测试均在本地加载正式前端包和 APK 网页桥脚本，覆盖九个工具入口、工作台十三个栏目、键盘压缩视口、控件命中、确认取消、表单提交和弹窗滚动。脚本核对请求方法和路径是否已注册，接口返回离线样本，不连接真实实例。浏览器测试不验证系统明暗切换、真实输入法、系统文件选择器、线上接口或真机帧率。下方模拟器联调另在 WebView 中检查横竖屏样式隔离、工具页返回、隔离实例的策略写入和扫码桌面回显。
 
 ## 模拟器联调
 
@@ -120,13 +125,24 @@ Android 13 及以上预期输出 21 次 `PASS Android`，包括两次撤销。�
 
 扫码测试用网页生成的二维码像素在 Android 中解码，替代相机取景结果。断网测试使用临时映射和网络回调。视差单测使用合成姿态，联调在模拟器注入鼠标移动并触摸偏移后的按钮。真机另测两侧横屏倾斜、切后台后重新归零、外接鼠标、蜂窝数据、相机和硬件密钥。
 
+### 显示边界和滚动性能
+
+在上述独立调试安装中，确保没有配对资料和正在运行的设备联调。以下测试覆盖窄屏、大字体、短窗口、滑块上下界、草稿返回、长任务原因、主题切换和更新弹窗。实际渲染耗时由 Android 的 `FrameMetrics` 采集，区分首次和重复访问。不同宿主负载下的帧时间仅供同机比较。
+
+```powershell
+$classes = 'StationSettingsTest','StationTaskTest','StationDisplayFlowTest','PortraitSettingsTest','PortraitOperationsTest','PortraitDisplayFlowTest','UpdatePromptTest'
+$suite = ($classes | ForEach-Object { "app.lian.mobile.$_" }) -join ','
+& $env:LIAN_TEST_ADB -s $env:LIAN_TEST_SERIAL shell am instrument -w -e class $suite app.lian.mobile.debug.test/androidx.test.runner.AndroidJUnitRunner
+& $env:LIAN_TEST_ADB -s $env:LIAN_TEST_SERIAL logcat -d -s LianStationFrames:I LianPortraitFrames:I '*:S' | Select-String 'phase=.* frames='
+```
+
 ### 更新回归
 
-使用上面已安装当前调试包和测试包的专用模拟器。在仓库根目录执行以下命令。指定高于当前安装的内部编号，示例基于默认编号 26。测试结束后重新构建当前版本，避免把下一版调试包误作当前版本安装。
+使用上面已安装当前调试包和测试包的专用模拟器。在仓库根目录执行以下命令。指定高于当前安装的内部编号，示例基于默认编号 27。测试结束后重新构建当前版本，避免把下一版调试包误作当前版本安装。
 
 ```powershell
 Push-Location android-client
-.\gradlew.bat :app:assembleDebug "-Plian.versionCode=27" "-Plian.versionName=2.3.0"
+.\gradlew.bat :app:assembleDebug "-Plian.versionCode=28" "-Plian.versionName=2.3.1"
 Pop-Location
 node android-client/tools/update-flow.cjs android-client/app/build/outputs/apk/debug/app-debug.apk
 Push-Location android-client

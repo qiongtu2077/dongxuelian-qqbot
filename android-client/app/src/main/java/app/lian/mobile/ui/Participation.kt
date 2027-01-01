@@ -1,12 +1,16 @@
 package app.lian.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,7 +32,7 @@ internal fun ConfirmSettings(message: String, cancel: () -> Unit, submit: () -> 
         return
     }
     AlertDialog(onDismissRequest = cancel, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text("确认更改") }, text = { Text(message) },
+        title = { Text("确认更改") }, text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton({ cancel(); submit() }) { Text("确认") } },
         dismissButton = { TextButton(cancel) { Text("取消") } })
 }
@@ -39,14 +43,24 @@ fun AddGroup(model: BoardModel, ids: List<String>) {
     var id by remember { mutableStateOf("") }
     var confirm by remember(ids) { mutableStateOf(false) }
     val active = model.online && !model.busy && model.operationId.isEmpty()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(id, { id = it.trim() }, Modifier.weight(1f), singleLine = true,
+    val input: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(id, { id = it.trim() }, modifier, singleLine = true, enabled = active,
+            isError = id.isNotBlank() && !validGroupId(id),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text("群号") })
-        Button({ confirm = true }, enabled = validGroupId(id) && id !in ids && active) {
-            Text("添加群")
+    }
+    val add: @Composable (Modifier) -> Unit = { modifier ->
+        Button({ confirm = true }, modifier, enabled = validGroupId(id) && id !in ids && active) { Text("添加群") }
+    }
+    if (LocalAppearance.current == Appearance.Endfield) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            input(Modifier.weight(1f))
+            add(Modifier)
         }
+    } else {
+        PortraitActionLine(238.dp, input, add)
     }
     if (id in ids) Hint("此群已在管理列表中")
+    else if (id.isNotBlank() && !validGroupId(id)) Hint("群号应为 1 至 20 位数字，首位不能为零。")
     if (confirm && active) ConfirmSettings("添加群 $id？新群默认关闭参与。", { confirm = false }) {
         model.changeGroup(id)
         id = ""
@@ -64,27 +78,67 @@ private fun Probability(label: String, value: String, inherited: String, enabled
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
 }
 
-/** 编辑当前群的完整草稿，切换总开关不清空已有配置。 */
+/** 点按整行切换单项；中等宽度可双列，窄屏和大字时回落为完整单列。 */
 @Composable
-private fun GroupOptions(draft: GroupDraft, profile: GroupProfile, change: (GroupDraft) -> Unit) {
-    Panel {
-        Heading("群号 · " + draft.id)
-        OutlinedTextField(draft.name, { change(draft.copy(name = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, isError = draft.name.trim().length > 128, label = { Text("群名称（本地备注）") })
-        Hint("只修改控制台备注。关闭总开关后，本群停止参与，以下设置仍保留。")
-        GroupOption.entries.forEach { option ->
-            val on = draft.flags.getValue(option)
-            Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) {
-                change(draft.copy(flags = draft.flags + (option to it)))
-            }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(option.title, Modifier.weight(1f))
-                Switch(on, onCheckedChange = null)
+private fun PortraitGroupFlags(
+    options: List<GroupOption>,
+    draft: GroupDraft,
+    enabled: Boolean,
+    change: (GroupDraft) -> Unit
+) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (options.size > 1 && maxWidth >= 370.dp * fontScale) 2 else 1
+        Column {
+            options.chunked(columns).forEachIndexed { index, row ->
+                if (index != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    row.forEach { option ->
+                        val on = draft.flags.getValue(option)
+                        Row(Modifier.weight(1f).toggleable(on, enabled = enabled, role = Role.Switch) {
+                            change(draft.copy(flags = draft.flags + (option to it)))
+                        }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(option.title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                            Switch(on, onCheckedChange = null, enabled = enabled)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/** 参与总开关和备注在首屏，按回复、人格与限制组织功能，所有配置使用同一份草稿。 */
+@Composable
+internal fun GroupOptions(draft: GroupDraft, profile: GroupProfile, enabled: Boolean, change: (GroupDraft) -> Unit) {
+    Panel {
+        Heading("群号 · " + draft.id)
+        PortraitGroupFlags(listOf(GroupOption.Enabled), draft, enabled, change)
+        val participate = draft.flags.getValue(GroupOption.Enabled)
+        Hint(when {
+            participate != profile.saved.flags.getValue(GroupOption.Enabled) ->
+                if (participate) "保存后将开启本群参与。" else "保存后将暂停本群参与，其他配置保留。"
+            participate -> "本群已开启参与。关闭后仍保留功能配置。"
+            else -> "本群暂停参与，其他配置保留。"
+        })
+        OutlinedTextField(draft.name, { change(draft.copy(name = it)) }, Modifier.fillMaxWidth(),
+            singleLine = true, enabled = enabled, isError = draft.name.trim().length > 128,
+            label = { Text("群名称（本地备注）") })
+    }
+    Panel {
+        Heading("消息与互动")
+        PortraitGroupFlags(listOf(GroupOption.Random, GroupOption.Repeat, GroupOption.Video, GroupOption.Collection),
+            draft, enabled, change)
+    }
     Panel {
         Heading("人格与回复概率")
-        GroupPersonality(draft, profile, change = change)
+        PortraitGroupFlags(listOf(GroupOption.Abusive), draft, enabled, change)
+        GroupPersonality(draft, profile, enabled, change)
+    }
+    Panel {
+        Heading("内容与限制")
+        PortraitGroupFlags(listOf(GroupOption.Political, GroupOption.Unlimited), draft, enabled, change)
     }
 }
 
@@ -129,8 +183,27 @@ fun GroupDetail(model: BoardModel) {
         if (model.online && !model.busy) TextButton(model::refresh) { Text("重试加载群设置") }
         return
     }
-    var draft by remember(profile) { mutableStateOf(profile.saved) }
-    GroupOptions(draft, profile) { draft = it }
+    var original by remember(profile.saved.id) { mutableStateOf(profile.saved) }
+    var draft by remember(profile.saved.id) { mutableStateOf(profile.saved) }
+    var discard by remember(profile.saved.id) { mutableStateOf(false) }
+    val dirty = draft != original
+    val active = model.online && !model.busy && model.operationId.isEmpty()
+    // 重新进入前台后保留本地修改，远端并发修改时不能将新版本作为旧草稿的提交依据。
+    LaunchedEffect(profile) {
+        if (!dirty) { original = profile.saved; draft = profile.saved }
+    }
+    BackHandler(enabled = dirty && active) { discard = true }
+    if (discard && active) ConfirmSettings("离开将放弃本群未保存的设置。", { discard = false }, model::back)
+    if (original != profile.saved) {
+        Panel {
+            Heading("群设置已变更")
+            Hint("服务器上的配置已更新，请重新载入后再编辑。未保存的本地修改将丢弃。")
+            OutlinedButton({ original = profile.saved; draft = profile.saved }, enabled = active) { Text("载入最新设置") }
+        }
+        return
+    }
+    GroupOptions(draft, profile, active) { if (!model.busy) draft = it }
+    draft.editProblem(profile)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     GroupCommit(model, profile, draft)
 }
 
@@ -163,8 +236,9 @@ internal fun GroupCommit(model: BoardModel, profile: GroupProfile, draft: GroupD
         Button({ removing = false }, Modifier.fillMaxWidth(), enabled = canSave) {
             Text("保存群设置")
         }
-        OutlinedButton({ removing = true }, Modifier.fillMaxWidth(), enabled = active) {
-            Text("移出管理列表", color = MaterialTheme.colorScheme.error)
+        TextButton({ removing = true }, Modifier.fillMaxWidth(), enabled = active,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Text("移出管理列表")
         }
     }
     removing?.takeIf { active }?.let { remove ->
@@ -198,10 +272,14 @@ fun PrivateDetail(model: BoardModel) {
         })
         return
     }
-    Receipt(model)
-    if (model.controls == null) return
+    if (model.controls == null) {
+        Receipt(model)
+        if (model.online && !model.busy) OutlinedButton(model::refresh) { Text("重试加载私聊设置") }
+        return
+    }
     PrivateSwitch(model)
-    PrivateAccounts(model)
+    Receipt(model)
+    Panel { PrivateAccounts(model) }
 }
 
 /** 全局开关不改变单个账号的权限，在横屏管理页和详情页共用。 */
@@ -212,7 +290,8 @@ internal fun PrivateSwitch(model: BoardModel, showDetail: Boolean = false) {
     val active = model.online && !model.busy && model.operationId.isEmpty()
     Panel {
         if (LocalAppearance.current == Appearance.Endfield) Fact("全局私聊", if (enabled) "已开启" else "已关闭")
-        else Heading("全局私聊")
+        else PortraitActionLine(200.dp, content = { modifier -> Box(modifier) { Heading("全局私聊") } },
+            action = { modifier -> Box(modifier) { PortraitState(if (enabled) "已开启" else "已关闭") } })
         Hint("关闭后不响应私聊，也不向私聊发送任务结果或通知。重新开启不会清空名单。")
         val action = if (enabled) "关闭私聊" else "开启私聊"
         val toggle: @Composable () -> Unit = {
@@ -243,11 +322,27 @@ private fun PrivateAccounts(model: BoardModel) {
     var id by remember { mutableStateOf("") }
     // 名单在确认期间发生变化时，关闭旧弹窗，不能把“添加”静默改为“移除”。
     var selected by remember(accounts) { mutableStateOf<String?>(null) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(id, { id = it.trim() }, Modifier.weight(1f), singleLine = true, label = { Text("QQ 号") },
+    val input: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(id, { id = it.trim() }, modifier, singleLine = true, label = { Text("QQ 号") },
+            enabled = active && accounts.size < 200, isError = id.isNotBlank() && !validAccount(id),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        Button({ selected = id }, enabled = active && validAccount(id) && id !in accounts && accounts.size < 200) { Text("添加账号") }
     }
+    val add: @Composable (Modifier) -> Unit = { modifier ->
+        Button({ selected = id }, modifier, enabled = active && validAccount(id) && id !in accounts && accounts.size < 200) {
+            Text("添加账号")
+        }
+    }
+    if (LocalAppearance.current == Appearance.Endfield) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            input(Modifier.weight(1f))
+            add(Modifier)
+        }
+    } else {
+        PortraitActionLine(250.dp, input, add)
+        if (accounts.isNotEmpty()) Hint("已授权 ${accounts.size} / 200 个账号")
+    }
+    if (id in accounts) Hint("此账号已在名单中。")
+    else if (id.isNotBlank() && !validAccount(id)) Hint("QQ 号应为 5 至 12 位数字，首位不能为零。")
     if (accounts.size >= 200) Hint("名单已满（200 个账号）")
     if (accounts.isEmpty()) Hint("暂无允许的账号")
     accounts.forEach { account ->

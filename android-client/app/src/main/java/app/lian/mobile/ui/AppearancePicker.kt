@@ -6,8 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -23,19 +22,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lian.mobile.Appearance
 import app.lian.mobile.BoardModel
 import app.lian.mobile.R
 
 private val lilac = Color(0xFFE5DEFF)
 private val blush = Color(0xFFFFE5F5)
-private val violet = Color(0xFF5841C5)
 
 // --- 主题背景与首页插画 --- //
 
@@ -56,43 +55,68 @@ internal fun Modifier.boardBackground(mode: Appearance): Modifier = when (mode) 
 
 /** 保留插画上方的人脸，左侧渐变托住在线状态文字。 */
 @Composable
-private fun BlossomArtwork(modifier: Modifier) {
+internal fun BlossomArtwork(modifier: Modifier) {
     Box(modifier.background(Brush.horizontalGradient(listOf(lilac, blush)))) {
-        Image(painterResource(R.drawable.lian_cover), null, Modifier.align(Alignment.CenterEnd)
-            .fillMaxHeight().fillMaxWidth(0.64f), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.68f))
+        val frame = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.64f)
+        val alignment = BiasAlignment(0f, -.68f)
+        val cover = LocalBlossomCover.current
+        if (cover != null) Image(cover, null, frame, contentScale = ContentScale.Crop, alignment = alignment)
+        else if (LocalAppearance.current == Appearance.Endfield) {
+            // 横屏只有选择主题时才需要这张预览，保持按需读取。
+            Image(painterResource(R.drawable.lian_cover), null, frame, contentScale = ContentScale.Crop, alignment = alignment)
+        }
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
             0f to lilac, 0.35f to lilac, 0.66f to lilac.copy(alpha = 0f))))
     }
 }
 
-/** 莲莲首页的状态卡只显示已经核实的在线账号。 */
+// --- 窄屏选项和主题偏好 --- //
+
+/** 用实测文本宽度决定是否分行，大字时整项移动到下一行，避免把时间单位拆开。 */
 @Composable
-fun BlossomStatus(title: String, qq: String?) {
-    val shape = RoundedCornerShape(25.dp)
-    Box(Modifier.fillMaxWidth().clip(shape).border(2.dp, Color.White, shape)) {
-        BlossomArtwork(Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth(0.60f).heightIn(min = 154.dp).padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.Center) {
-            // 标识和号码保持整行，状态正文仍跟随系统字号换行。
-            BasicText("✦  LIANBOARD", maxLines = 1, autoSize = TextAutoSize.StepBased(7.sp, 11.sp),
-                style = TextStyle(fontWeight = FontWeight.Bold, color = violet, letterSpacing = 1.sp))
-            Spacer(Modifier.height(8.dp))
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-            if (!qq.isNullOrBlank()) BasicText(qq, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 16.sp),
-                style = TextStyle(color = violet, fontWeight = FontWeight.Medium))
+internal fun PortraitChoices(
+    labels: List<String>, selected: Int, enabled: Boolean, strong: Boolean = true, select: (Int) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp))
+        .background(if (strong) colors.surfaceContainerHigh else colors.surface)
+        .padding(3.dp).selectableGroup()) {
+        val minimum = labels.maxOf { measurer.measure(it, style = type, softWrap = false).size.width }
+        val perRow = with(density) {
+            val minWidth = maxOf(48.dp.roundToPx(), minimum + 8.dp.roundToPx())
+            val slots = (constraints.maxWidth / minWidth).coerceIn(1, labels.size)
+            // 避免五项布局拆成四加一，最后一行单独占满整栏。
+            if (labels.size == 5 && slots == 4) 3 else slots
+        }
+        Column {
+            labels.indices.chunked(perRow).forEach { indices ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    indices.forEach { index ->
+                        val active = index == selected
+                        val fill = if (!active) Color.Transparent else if (strong) colors.primary else colors.primaryContainer
+                        val ink = if (!active) colors.onSurfaceVariant else if (strong) colors.onPrimary else colors.onPrimaryContainer
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp))
+                            .background(fill).selectable(active, enabled = enabled, role = Role.Tab) { select(index) }
+                            .heightIn(min = 48.dp).padding(horizontal = 2.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(labels[index], color = ink, style = type,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
         }
     }
 }
-
-// --- 外观选择 --- //
 
 /** 新主题的预览并排显示，原有跟随系统、浅色与深色偏好仍可选。 */
 @Composable
 fun AppearancePicker(model: BoardModel) {
     val station = LocalAppearance.current == Appearance.Endfield
-    AdaptiveSections(.55f, left = {
-        if (station) Heading("主题预览")
-        ThemePreviews(model)
+    val motion: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().toggleable(model.stationMotion, role = Role.Switch,
             onValueChange = model::chooseStationMotion).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -103,10 +127,26 @@ fun AppearancePicker(model: BoardModel) {
             }
             Switch(model.stationMotion, onCheckedChange = null)
         }
-    }, right = {
-        if (station) StationDisplayEntry(model)
+    }
+    val basics = listOf(Appearance.System, Appearance.Light, Appearance.Dark)
+    if (!station) {
+        Heading("主题预览")
+        ThemePreviews(model)
         Heading("基础外观")
-        for (mode in listOf(Appearance.System, Appearance.Light, Appearance.Dark)) {
+        PortraitChoices(basics.map { it.text }, basics.indexOf(model.appearance), model.canChooseAppearance) {
+            model.chooseAppearance(basics[it])
+        }
+        Panel { motion() }
+        return
+    }
+    AdaptiveSections(.55f, left = {
+        Heading("主题预览")
+        ThemePreviews(model)
+        motion()
+    }, right = {
+        StationDisplayEntry(model)
+        Heading("基础外观")
+        for (mode in basics) {
             val selected = model.appearance == mode
             MenuRow(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.Settings,
                 mode.text, if (selected) "当前使用" else "") { model.chooseAppearance(mode) }

@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import org.json.JSONObject
 
 /** 按原时间顺序显示计数，读屏可获取每个数据点。 */
@@ -49,8 +51,8 @@ fun Resources(model: BoardModel) {
         return
     }
     ResourceGauges(resource)
-    MenuRow(Icons.AutoMirrored.Outlined.List,"模型用量","今日、近 7 天、14 天、30 天及全部用量") {model.navigate(Page.Usage)}
     ResourceLimits(resource)
+    MenuRow(Icons.AutoMirrored.Outlined.List,"模型用量","查看调用趋势、模型和业务分布") {model.navigate(Page.Usage)}
     ResourceTasks(model, resource)
 }
 
@@ -83,7 +85,7 @@ internal fun ResourceLimits(resource: ResourceSummary) {
     Panel {
         Heading("运行与限制")
         if (LocalAppearance.current == Appearance.Endfield) StationLimitFacts(facts)
-        else facts.forEach { (label, value) -> Fact(label, value) }
+        else PortraitFacts(facts)
         val reasons=data.optJSONArray("backgroundPauseReasons")
         if (reasons != null) repeat(reasons.length()) {
             Hint(when(reasons.optString(it)) {
@@ -95,6 +97,56 @@ internal fun ResourceLimits(resource: ResourceSummary) {
             })
         }
     }
+}
+
+// --- 任务详情与关联查询 --- //
+
+/** 两个方向共用任务正文，失败原因和重排原因分开显示，长记录只在受保护的窗口中展开。 */
+@Composable
+private fun TaskExplanation(task: JSONObject, title: String, label: String) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$title · $label")
+        if (!traceableTaskId(task.getString("id"))) Hint("本条任务的编号不符合消息追踪的查询条件。")
+        for ((key, heading) in listOf("step" to "任务步骤", "error" to "失败原因", "requeueReason" to "重新排队原因")) {
+            val text = task.opt(key) as? String
+            if (!text.isNullOrBlank()) {
+                Hint(heading)
+                Text(text)
+            }
+        }
+    }
+}
+
+/** 竖屏任务先给状态与操作；失败原因、完整步骤与关联跳转分开，避免误触下钻。 */
+@Composable
+internal fun PortraitTaskRow(task: JSONObject, label: String, enabled: Boolean, open: () -> Unit) {
+    val kind = task.getString("kind")
+    val title = taskNames[kind] ?: kind
+    val canTrace = traceableTaskId(task.getString("id"))
+    val error = !(task.opt("error") as? String).isNullOrBlank() || !(task.opt("requeueReason") as? String).isNullOrBlank()
+    val details = error || !(task.opt("step") as? String).isNullOrBlank() || !canTrace
+    var expanded by remember(task) { mutableStateOf(false) }
+    Panel {
+        PortraitActionLine(216.dp, content = { modifier ->
+            Box(modifier) { Heading(title) }
+        }, action = { modifier ->
+            Box(modifier) {
+                PortraitState(label, if (task.optString("status") == "failed") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary)
+            }
+        })
+        PortraitActions {
+            if (canTrace) FilledTonalButton(open, enabled = enabled) { Text("查看关联消息") }
+            if (details) TextButton({ expanded = true }, enabled = enabled) {
+                Text(if (error) "查看原因" else "任务详情")
+            }
+        }
+    }
+    if (expanded) AlertDialog(onDismissRequest = { expanded = false },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text("任务详情") }, text = { TaskExplanation(task, title, label) },
+        confirmButton = { TextButton({ expanded = false }) { Text("关闭") } })
 }
 
 /** 任务行保持下钻语义，另用受保护的滚动窗口展示可能很长的失败或重新排队原因。 */
@@ -126,23 +178,7 @@ internal fun StationTaskRow(task: JSONObject, label: String, enabled: Boolean, o
             Text("查看关联消息")
         }
     }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("$title · $label")
-            if (!traceable) Hint("本条任务的编号不符合消息追踪的查询条件。")
-            if (step.isNotBlank()) {
-                Hint("任务步骤")
-                Text(step)
-            }
-            if (error.isNotBlank()) {
-                Hint("失败原因")
-                Text(error)
-            }
-            if (reason.isNotBlank()) {
-                Hint("重新排队原因")
-                Text(reason)
-            }
-        }
+        TaskExplanation(task, title, label)
     }
 }
 
@@ -163,23 +199,22 @@ internal fun ResourceTasks(model: BoardModel, resource: ResourceSummary) {
                     Hint("近期没有任务记录")
                 }
             }
-        } else Hint("近期没有任务记录")
+        } else Panel {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Hint("近期没有任务记录")
+            }
+        }
     }
     val labels=mapOf("pending" to "等待","claiming" to "领取中","running" to "执行中","deferred" to "暂缓",
         "completed" to "完成","done" to "完成","failed" to "失败","cancelled" to "取消","expired" to "过期")
     resource.tasks.forEach { task ->
         val status = task.getString("status")
         val label = labels[status] ?: status
-        val kind = task.getString("kind")
-        val step = task.label("step", "查看关联消息").ifBlank { "查看关联消息" }
         val open = {
             model.search(Query(filters = mapOf("range" to "all", "taskId" to task.getString("id"), "all" to "1")))
         }
         if (station) StationTaskRow(task, label, model.online && !model.busy, open)
-        else if (traceableTaskId(task.getString("id"))) MenuRow(Icons.Outlined.Info, kind, "$label · $step", open)
-        else Panel {
-            Heading(kind)
-            Hint("$label · 本条任务的编号不符合消息追踪的查询条件。")
-        }
+        else PortraitTaskRow(task, label, model.online && !model.busy, open)
     }
 }

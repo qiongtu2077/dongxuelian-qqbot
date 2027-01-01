@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.lian.mobile.Appearance
@@ -28,25 +32,39 @@ import app.lian.mobile.update.Release
 @Composable
 fun UpdateSettings(updates: Updates) {
     val station = LocalAppearance.current == Appearance.Endfield
-    val check: @Composable () -> Unit = {
-        OutlinedButton({ updates.checkNow(true) }, modifier = if (station) Modifier.fillMaxWidth() else Modifier,
-            enabled = !updates.checking && updates.offer == null) {
-            Text(if (updates.checking) "正在检查…" else "检查应用更新")
+    val frequency = if (BuildConfig.AUTO_UPDATE) "登录后自动检查，也可手动检查" else "仅手动检查"
+    if (!station) {
+        var expanded by remember { mutableStateOf(false) }
+        Panel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Heading("应用更新")
+                    Hint(frequency)
+                }
+                TextButton({ expanded = !expanded }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text(if (expanded) "收起来源" else "查看来源")
+                }
+            }
+            if (expanded) Hint(updates.source.manifest.toString())
+            if (updates.message.isNotBlank()) Hint(updates.message)
+            Button({ updates.checkNow(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = !updates.checking && updates.offer == null) {
+                Text(if (updates.checking) "正在检查…" else "检查应用更新")
+            }
         }
+        return
     }
     Panel {
         Heading("应用更新")
-        Hint(if (BuildConfig.AUTO_UPDATE) "登录后自动检查，也可手动检查" else "仅手动检查")
-        if (station) {
-            // 先给出检查动作和结果，较长的发行清单地址不会把按钮推到屏幕之外。
-            check()
-            if (updates.message.isNotBlank()) Hint(updates.message)
-            Hint(updates.source.manifest.toString())
-        } else {
-            Text(updates.source.manifest.toString())
-            if (updates.message.isNotBlank()) Hint(updates.message)
-            check()
+        Hint(frequency)
+        // 先给出检查动作和结果，较长的发行清单地址不会把按钮推到屏幕之外。
+        OutlinedButton({ updates.checkNow(true) }, modifier = Modifier.fillMaxWidth(),
+            enabled = !updates.checking && updates.offer == null) {
+            Text(if (updates.checking) "正在检查…" else "检查应用更新")
         }
+        if (updates.message.isNotBlank()) Hint(updates.message)
+        Hint(updates.source.manifest.toString())
     }
 }
 
@@ -150,10 +168,15 @@ internal fun UpdatePrompt(
             })
         }
     } else {
-        AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
+        AlertDialog(onDismissRequest = dismiss,
+            icon = { Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(title, fontWeight = FontWeight.Bold) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                version()
+                // 先显示下载进度与授权提示，再展示可能很长的发行说明。
                 status()
+                HorizontalDivider()
+                Heading("更新内容")
+                version()
             }
         }, confirmButton = confirm, dismissButton = later)
     }

@@ -17,12 +17,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.lian.mobile.BoardModel
 import app.lian.mobile.Appearance
-import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +87,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
         else -> if (MaterialTheme.colorScheme.background.luminance() < 0.5f) "clear-water" else "light"
     }
     val stationSizing = model.stationDisplay.takeIf { model.appearance == Appearance.Endfield }
+    val windowBackground = if (stationSizing != null) 0xFF121517.toInt() else MaterialTheme.colorScheme.background.toArgb()
     val bridge = remember {
         ToolBridge(session, { name, data ->
             scope.launch(Dispatchers.Main) {
@@ -107,7 +109,7 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { activity ->
         WebView(activity).apply {
             browser = this
-            if (stationSizing != null) setBackgroundColor(0xFF121517.toInt())
+            setBackgroundColor(windowBackground)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -126,12 +128,12 @@ private fun ToolWindow(model: BoardModel, failed: (String) -> Unit) {
             val themeScript = "if (location.pathname === '/dashboard/' || location.pathname === '/agent/') " +
                 "localStorage.setItem('dashboard_theme', '$webTheme');\n"
             val script = themeScript + activity.assets.open("tool-panel.js").bufferedReader().use { it.readText() }
-            // 只注入本机设置中的数字和 APK 内置样式，旧控制台不需要重新构建。
-            val stationStyle = stationSizing?.let {
+            // 各方向使用独立样式。竖屏保留系统字体缩放，避免继承横屏分栏比例。
+            val toolStyle = stationSizing?.let {
                 val variables = ":root{--station-ui:${it.uiPercent / 100f};--station-split:${it.splitOffset}%;}"
                 variables + activity.assets.open("station-tools.css").bufferedReader().use { sheet -> sheet.readText() }
-            }
-            webViewClient = ToolBrowser(session,bridge,script,stationStyle) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
+            } ?: activity.assets.open("portrait-tools.css").bufferedReader().use { it.readText() }
+            webViewClient = ToolBrowser(session,bridge,script,toolStyle) { problem -> scope.launch(Dispatchers.Main) { failed(problem) } }
             webChromeClient = object : WebChromeClient() {
                 /** 加载期间在顶栏下方显示进度。 */
                 override fun onProgressChanged(view: WebView, newProgress: Int) {

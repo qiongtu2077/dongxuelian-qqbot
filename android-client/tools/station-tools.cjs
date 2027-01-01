@@ -1,12 +1,12 @@
-/** 以仓库内已构建的前端验证终末地工具页。运行 node android-client/tools/station-tools.cjs。 */
+/** 以仓库内已构建的前端验证 APK 工具页。默认验收终末地，加 --portrait 验收普通主题。 */
 const assert = require('node:assert/strict')
+const { mkdtempSync, readFileSync, rmdirSync } = require('node:fs')
 const fs = require('node:fs/promises')
-const { once } = require('node:events')
+const os = require('node:os')
 const path = require('node:path')
 const puppeteer = require('puppeteer-core')
 const { findBrowserExecutable, ROOT } = require('../../scripts/dashboard-smoke/runtime')
 const { apiMock, jsonResponse } = require('../../scripts/dashboard-smoke/mock-api')
-const { exactRoutes } = require('../../packages/koishi-plugin-dashboard/lib/router')
 
 const assets = path.join(__dirname, '../app/src/main/assets')
 const dist = {
@@ -14,11 +14,19 @@ const dist = {
   agent: path.join(ROOT, 'packages/agent-console/dist'),
 }
 const origin = 'https://station.test'
+const portrait = process.argv.includes('--portrait')
+const palettes = portrait ? readPortraitPalettes() : null
+const { exactRoutes, regexRoutes } = loadRoutes()
 const endpoints = new Set()
+const frames = []
 let clicks = 0
 let checks = 0
 let calls = 0
 let targets = 0
+let pairing = null
+let plan = null
+let cron = null
+let cronHistory = []
 const sections = {
   'ai-model-api': '.connections .table-scroll td',
   persona: '.persona-panel .grp',
@@ -33,17 +41,104 @@ const sections = {
 
 // --- 离线页面和数据 --- //
 
+/** 从 Compose 的三组竖屏色板读取实色，避免测试和网页同时沿用过期的颜色。 */
+function readPortraitPalettes() {
+  const source = readFileSync(path.join(assets, '../java/app/lian/mobile/ui/Theme.kt'), 'utf8')
+  const themes = { light: 'light', 'clear-water': 'dark', lianlian: 'blossom' }
+  const tokens = { '--bg': 'background', '--card': 'surface', '--text': 'onSurface', '--accent': 'primary', '--text3': 'onSurfaceVariant', '--border': 'outlineVariant' }
+  const result = {}
+  for (const [theme, name] of Object.entries(themes)) {
+    const block = source.split(`private val ${name} = `)[1].split(/\r?\n\)/)[0]
+    result[theme] = {}
+    for (const [property, token] of Object.entries(tokens)) {
+      const match = block.match(new RegExp(`\\b${token} = Color(?:\\.White|\\(0xFF([0-9A-Fa-f]{6})\\))`))
+      assert.ok(match, `无法读取 Theme.kt 中的 ${name}.${token}`)
+      result[theme][property] = '#' + (match[1] || 'ffffff').toLowerCase()
+    }
+  }
+  return result
+}
+
+/** 正式路由初始化会检查配置事务，使用独占空目录，避免碰到本机实例或并行测试的锁。 */
+function loadRoutes() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'lian-tool-routes-'))
+  process.env.KOISHI_DIR = root
+  process.env.DONGXUELIAN_AI_DATA_DIR = root
+  try {
+    return require('../../packages/koishi-plugin-dashboard/lib/router')
+  } finally {
+    rmdirSync(root)
+  }
+}
+
+/** 构造一次性码的显示状态，不签发真实配对凭据。 */
+function deviceFixture(method, key, body) {
+  if (key === '/mobile/devices') {
+    const now = Date.now()
+    return jsonResponse({
+      ok: true, maxDevices: 10, canPair: true,
+      devices: [{ id: 'fixture-1', name: '离线样机', version: '1', source: 'local', boundAt: now, lastSeen: now, current: true }],
+      audits: [{ at: now, source: 'local', event: 'device.authenticated', deviceId: 'fixture-1', ok: true }],
+    })
+  }
+  if (key === '/mobile/pairings') {
+    const identity = { instanceId: 'fixture-1', name: '离线样机', fingerprint: 'abcd'.repeat(16) }
+    if (method === 'POST') {
+      assert.equal(body.address, origin)
+      pairing = { ...identity, protocol: 1, minClientProtocol: 1, name: body.name, address: body.address,
+        validTo: new Date(Date.now() + 600000).toISOString(), pairingId: 'offline', code: 'sample', expiresAt: Date.now() + 600000 }
+      return jsonResponse({ ok: true, pairing })
+    }
+    if (method === 'DELETE') {
+      assert.equal(body.id, pairing.pairingId)
+      pairing = null
+      return jsonResponse({ ok: true })
+    }
+    return jsonResponse({ ok: true, ...identity, pairings: pairing ? [{ id: pairing.pairingId, createdAt: Date.now(), expiresAt: pairing.expiresAt }] : [] })
+  }
+}
+
+/** 使用实际工作台的请求和返回字段，所有运行与取消操作均为内存状态变化。 */
+function taskFixture(method, key, body) {
+  if (key === '/agent/plans' && method === 'POST') {
+    assert.equal(body.goal, 'sample')
+    plan = { id: 'preview', title: body.goal, state: 'executing', channel: 'dashboard', channelKey: 'dashboard', tasks: [{ id: 'test', state: 'in_progress' }] }
+    return jsonResponse({ ok: true, plan })
+  }
+  if (key === '/agent/plans/preview/resume') return jsonResponse({ ok: true, reply: '离线计划已开始' })
+  if (key === '/agent/plans/preview/abandon') {
+    plan.state = 'abandoned'
+    return jsonResponse({ ok: true, plan })
+  }
+  if (key === '/agent/crons' && method === 'POST') {
+    assert.equal(body.id, 'sample')
+    assert.equal(body.type, 'agent')
+    cron = body
+    return jsonResponse({ ok: true, cron })
+  }
+  if (key === '/agent/crons/sample/run') {
+    cronHistory = [{ id: cron.id, ok: true, result: '离线记录', at: Date.now() }]
+    return jsonResponse({ ok: true, result: cronHistory[0] })
+  }
+  if (key === '/agent/crons/sample' && method === 'DELETE') {
+    cron = null
+    return jsonResponse({ ok: true, removed: true })
+  }
+}
+
 /** 只使用本地测试响应，所有操作都留在隔离的页面中。 */
 function fixture(method, key, searchParams, body) {
   const sampleFile = { path: 'mock-workspace/example.txt', name: 'example.txt', type: 'file', size: 12, mtimeMs: 1 }
+  if (portrait && (key === '/mobile/devices' || key === '/mobile/pairings')) return deviceFixture(method, key, body)
+  if (method !== 'GET' && (key.startsWith('/agent/plans') || key.startsWith('/agent/crons'))) return taskFixture(method, key, body)
   // 补齐常规控制台烟测未用到的工具读数，不把通用应答视为接口成功。
   const reads = {
     '/auth/session': { access: true, admin: true, tools: true, mode: 'device' },
     '/persona-diagnostics': { summary: { totalDocuments: 4, totals: { error: 0, warning: 0, info: 0 }, byType: {} }, documents: [] },
     '/agent/files': { root: 'mock-workspace', files: [sampleFile] },
     '/agent/file': { file: { ...sampleFile, content: '离线预览' } },
-    '/agent/plans': { plans: [] },
-    '/agent/crons': { crons: [], history: [] },
+    '/agent/plans': { plans: plan ? [plan] : [] },
+    '/agent/crons': { crons: cron ? [cron] : [], history: cronHistory },
     '/agent/push-log': { log: [] },
     '/agent/stats': { stats: { total: 4, successRate: 1 } },
     '/agent/queue': { queue: { activeCount: 1, waitingCount: 0 } },
@@ -88,7 +183,9 @@ async function route(request, style) {
     const method = staged ? staged.method : 'GET'
     const key = url.pathname.slice('/dashboard/api'.length)
     // 前端请求必须能命中本地正式路由，样本只提供返回数据，不允许凭空补接口。
-    assert.ok(exactRoutes.has(`${method} ${url.pathname}`), `服务端没有注册 ${method} ${url.pathname}`)
+    const registered = exactRoutes.has(`${method} ${url.pathname}`) ||
+      regexRoutes.some(route => route.method === method && route.pattern.test(url.pathname))
+    assert.ok(registered, `服务端没有注册 ${method} ${url.pathname}`)
     endpoints.add(`${method} ${key}`)
     calls++
     return request.respond(fixture(method, key, url.searchParams, staged?.body))
@@ -110,23 +207,35 @@ async function route(request, style) {
 /** 同时检查外层页面和卡片，避免局部溢出落到相邻栏上。 */
 async function inspect(page, label, hitTest = false) {
   checks++
-  const result = await page.evaluate(async probe => {
+  const result = await page.evaluate(async (probe, colors) => {
     await document.fonts.ready
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     const bad = []
-    if (document.documentElement.scrollWidth > innerWidth + 1) bad.push('整页横向溢出')
-    if (getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() !== '#ffdf21') bad.push('横屏色板未加载')
-    for (const el of document.querySelectorAll('.app, .card, .panel, .workspace, .chat-layout, .gallery-toolbar, .composer, dialog[open], .group-detail-dialog, .group-delete-dialog')) {
+    const root = document.documentElement
+    const style = getComputedStyle(root)
+    if (root.scrollWidth > innerWidth + 1) bad.push('整页横向溢出')
+    if (colors) {
+      for (const [property, expected] of Object.entries(colors[root.dataset.theme])) {
+        if (style.getPropertyValue(property).trim().toLowerCase() !== expected) bad.push(`竖屏 ${property} 与原生色板不一致`)
+      }
+      if (style.getPropertyValue('--station-ui') || !style.getPropertyValue('--portrait-gap')) bad.push('横竖屏样式未隔离')
+      if (document.querySelector('.top-actions a[href="/dashboard/"]')?.offsetWidth) bad.push('工作台重复显示首页入口')
+    } else if (style.getPropertyValue('--accent').trim() !== '#ffdf21' || style.getPropertyValue('--portrait-gap')) {
+      bad.push('横屏色板未加载或混入竖屏样式')
+    }
+    for (const el of document.querySelectorAll('.app, .card, .panel, .workspace, .chat-layout, .gallery-toolbar, .composer, dialog[open], .group-detail-dialog, .group-delete-dialog, #usage-date-popover')) {
       if (el.clientWidth && el.scrollWidth > el.clientWidth + 3) bad.push(`${el.className} 溢出 ${el.scrollWidth - el.clientWidth} px`)
     }
     let count = 0
     if (probe) {
       // 仅做坐标命中，不触发按钮；保留原来的所有滚动位置。
       const saved = new Map()
-      const surface = document.querySelector('dialog[open], .group-delete-dialog, .group-detail-dialog') || document.body
+      const surface = document.querySelector('.group-delete-dialog') || document.querySelector('dialog[open], .group-detail-dialog, #usage-date-popover') || document.body
       const controls = surface.querySelectorAll('button:enabled, a[href], textarea:enabled, select:enabled, input:enabled, summary')
       for (const item of controls) {
         if (!item.getClientRects().length || item.closest('[inert]') || getComputedStyle(item).opacity === '0') continue
+        // Chromium 会保留折叠详情内控件的占位矩形，只有可见的 summary 能接收触摸。
+        if (item.closest('details:not([open]) > :not(summary)')) continue
         for (let node = item.parentElement; node; node = node.parentElement) {
           if (!saved.has(node)) saved.set(node, [node.scrollLeft, node.scrollTop])
         }
@@ -134,14 +243,36 @@ async function inspect(page, label, hitTest = false) {
         const box = item.getBoundingClientRect()
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
         if (!item.contains(hit)) bad.push(`触摸遮挡 ${item.className || item.tagName} ${(item.innerText || '').slice(0, 13)} → ${hit?.className || hit?.tagName}`)
+        if (colors && item.matches('.btn, .btn-sm, .text-btn, .top-actions button, .nav-group button, .gallery-foil-picker button, .sb-trigger, .composer-actions button') && box.height < 40) {
+          bad.push(`${item.className} 触摸高度不足 ${Math.round(box.height)}px`)
+        }
         count++
       }
       for (const [node, [left, top]] of saved) node.scrollTo({ left, top, behavior: 'instant' })
     }
     return { bad, count }
-  }, hitTest)
+  }, hitTest, palettes)
   targets += result.count
   assert.deepEqual(result.bad, [], `${label} ${result.bad.join('，')}`)
+}
+
+/** 记录浏览器稳定后的真实滚动帧间隔，独立于原生设备帧率和网络耗时。 */
+async function scrollFrames(page) {
+  const times = await page.evaluate(async () => {
+    const distance = document.documentElement.scrollHeight - innerHeight
+    if (distance <= 0) return []
+    const samples = []
+    // 先滚动一帧预热，往返滚动后回到页首，避免影响随后的表单输入。
+    let previous = await new Promise(resolve => requestAnimationFrame(resolve))
+    for (let step = 1; step <= 12; step++) {
+      scrollTo({ top: distance * (1 - Math.abs(6 - step) / 6), behavior: 'instant' })
+      const now = await new Promise(resolve => requestAnimationFrame(resolve))
+      samples.push(now - previous)
+      previous = now
+    }
+    return samples
+  })
+  frames.push(...times)
 }
 
 /** 走页面真实指针事件，避免直接调用框架的方法绕过遮挡和不可点击状态。 */
@@ -154,16 +285,51 @@ async function click(page, selector) {
 
 /** 仅取消确认弹窗，确保危险动作不会因为重新排版而绕过人工确认。 */
 async function cancelDialog(page, selector) {
-  const event = once(page, 'dialog', { signal: AbortSignal.timeout(5500) })
-  const clicking = click(page, selector)
-  const [dialog] = await event
-  await dialog.dismiss()
-  await clicking
-  assert.equal(dialog.type(), 'confirm')
+  // Puppeteer Page 使用自己的事件接口，超时也必须通过 Page.off 清理监听。
+  let receive, timer
+  const event = new Promise((resolve, reject) => {
+    receive = resolve
+    page.on('dialog', receive)
+    timer = setTimeout(() => reject(new Error(`未出现确认弹窗 ${selector}`)), page.getDefaultTimeout())
+  })
+  try {
+    const [type] = await Promise.all([
+      event.then(async dialog => { await dialog.dismiss(); return dialog.type() }),
+      click(page, selector),
+    ])
+    assert.equal(type, 'confirm')
+  } finally {
+    clearTimeout(timer)
+    page.off('dialog', receive)
+  }
 }
 
 /** 逐项切换工作台真实栏目，保证横滑导航能触达尾部。 */
 async function checkWorkspace(page, label) {
+  if (portrait) {
+    assert.ok(await page.$eval('.composer-actions button', el => el.getBoundingClientRect().bottom <= innerHeight), `${label} 首屏无法看到发送`)
+    await click(page, '.top-actions button.secondary:enabled')
+    await page.waitForFunction(() => window.testDownload === 'agent-config.json')
+    await click(page, '.top-actions button:last-child:enabled')
+    await page.waitForSelector('.top-actions button:last-child:enabled')
+    // 插入实际的补全命令并撤销草稿，不提交命令。
+    await page.type('.composer textarea', '/pl')
+    await click(page, '.completion-item')
+    await page.waitForFunction(() => document.querySelector('.composer textarea').value === '/plan ')
+    await page.$eval('.composer textarea', field => field.select())
+    await page.keyboard.press('Backspace')
+    // 使用空白测试图片构造粘贴事件，避免读取真实剪贴板。
+    await page.$eval('.composer textarea', async field => {
+      const clipboardData = new DataTransfer()
+      const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
+      clipboardData.items.add(new File([png], 'fixture.png', { type: 'image/png' }))
+      field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+    })
+    await page.waitForSelector('.composer-image button')
+    await inspect(page, `${label} 图片草稿`, true)
+    await click(page, '.composer-image button')
+    await page.waitForSelector('.composer-image', { hidden: true })
+  }
   await shortScreen(page, '.composer textarea', label)
   await click(page, '.composer .mode-toggle')
   await page.waitForSelector('.mode-toggle.plan')
@@ -180,6 +346,31 @@ async function checkWorkspace(page, label) {
     clicks++
     await page.waitForFunction(button => button.getAttribute('aria-current') === 'page', {}, tab)
     const title = await tab.evaluate(el => el.textContent)
+    if (portrait && title === '计划') {
+      await page.type('.inline-form input', 'sample')
+      await click(page, '.inline-form button:enabled')
+      await page.waitForFunction(() => document.body.innerText.includes('离线计划已开始'))
+      await click(page, '.plan-card .row-actions button:first-child')
+      await page.waitForFunction(() => window.testEvents.filter(event => event.endsWith('/preview/resume')).length === 2)
+      await click(page, '.plan-card .row-actions button:last-child')
+      await page.waitForFunction(() => document.body.innerText.includes('计划已放弃'))
+    }
+    if (portrait && title === '定时任务') {
+      await page.type('.form-grid input:first-child', 'sample')
+      await click(page, '.form-grid .select-trigger')
+      await click(page, '.form-grid .select-option:last-child')
+      await page.type('.form-grid textarea', 'preview')
+      await click(page, '.form-grid > button')
+      await click(page, '.approval-card .row-actions button:first-child')
+      await page.waitForFunction(() => document.body.innerText.includes('离线记录'))
+      await click(page, '.approval-card .row-actions button:last-child')
+      await page.waitForSelector('.approval-card', { hidden: true })
+    }
+    if (portrait && (title === '技能' || title === '工具')) {
+      const writes = await page.evaluate(() => window.testEvents.length)
+      await click(page, '.card-grid input[type=checkbox]')
+      await page.waitForFunction(index => window.testEvents[index] === 'PUT /dashboard/api/agent/config', {}, writes)
+    }
     if (title === '人格') {
       await click(page, '.persona-card button:enabled')
       await page.waitForFunction(() => document.body.innerText.includes('人格已更新'))
@@ -189,6 +380,7 @@ async function checkWorkspace(page, label) {
       await page.waitForSelector('.preview-body')
       await click(page, '.preview-body .secondary')
       await page.waitForFunction(() => window.testDownload === 'example.txt')
+      if (portrait) await shortScreen(page, '.upload-box textarea', `${label} 文件上传`)
       await page.type('.upload-box input', 'draft.txt')
       await page.type('.upload-box textarea', 'mock file')
       await click(page, '.upload-box button')
@@ -207,7 +399,7 @@ async function checkWorkspace(page, label) {
 async function shortScreen(page, selector, label) {
   const size = page.viewport()
   await page.focus(selector)
-  await page.setViewport({ ...size, height: 150 })
+  await page.setViewport({ ...size, height: portrait ? Math.round(size.height * .45) : 150 })
   await inspect(page, `${label} 键盘`, true)
   assert.ok(await page.$eval(selector, field => {
     field.scrollIntoView({ block: 'center' })
@@ -255,7 +447,7 @@ async function checkModels(page, label) {
   await page.waitForSelector('.section-card .notice.success')
   await click(page, '.range-trigger')
   await page.waitForSelector('#usage-date-popover')
-  await inspect(page, `${label} 日期选择`)
+  await inspect(page, `${label} 日期选择`, portrait)
   await click(page, '.presets button:nth-child(3)')
   await page.waitForSelector('#usage-date-popover', { hidden: true })
   await click(page, '.usage-actions .refresh-btn:enabled')
@@ -322,13 +514,13 @@ async function checkAccount(page, label) {
   await click(page, '.group-detail-footer button[type=submit]')
   await page.waitForFunction(() => document.body.innerText.includes('群详情已保存'))
   await click(page, '.group-detail-danger button')
-  await inspect(page, `${label} 移出确认`)
+  await inspect(page, `${label} 移出确认`, portrait)
   await click(page, '.group-delete-actions button:first-child')
   await click(page, '.group-detail-head button')
   await page.waitForSelector('.group-detail-backdrop', { hidden: true })
   await page.type('#jm-allowlist-account', id)
   await click(page, '.jm-allowlist-editor button:enabled')
-  await cancelDialog(page, `.jm-allowlist-row button[aria-label="删除 ${id}"]`)
+  await cancelDialog(page, `.jm-allowlist-row button[aria-label="删除 ${id}"]:enabled`)
 }
 
 /** 在真实 Vue 组件上检查弹窗、独立滚动、图集预览和部署方式切换。 */
@@ -336,10 +528,18 @@ async function checkTool(page, key, label) {
   if (key === 'ai-model-api') await checkModels(page, label)
   else if (key === 'persona') await checkPersona(page, label)
   else if (key === 'features') {
-    const [left, right] = await page.$$('.directory-page > section')
-    await left.evaluate(el => { el.scrollTop = 120 })
-    assert.ok(await left.evaluate(el => el.scrollTop > 0), `${label} 功能列表无法独立滚动`)
-    assert.equal(await right.evaluate(el => el.scrollTop), 0)
+    if (portrait) {
+      await click(page, '.jump-link')
+      assert.ok(await page.$eval('#command-directory', el => {
+        const search = document.querySelector('.directory-tools').getBoundingClientRect()
+        return el.getBoundingClientRect().top >= search.bottom && document.activeElement === el
+      }), `${label} 跳转后标题被搜索框遮挡`)
+    } else {
+      const [left, right] = await page.$$('.directory-page > section')
+      await left.evaluate(el => { el.scrollTop = 120 })
+      assert.ok(await left.evaluate(el => el.scrollTop > 0), `${label} 功能列表无法独立滚动`)
+      assert.equal(await right.evaluate(el => el.scrollTop), 0)
+    }
     await click(page, '.feature-card:nth-child(4) button')
     await page.waitForSelector('.feature-card.expanded')
     await page.type('.search-field input', '/help')
@@ -348,7 +548,10 @@ async function checkTool(page, key, label) {
     await shortScreen(page, '.search-field input', label)
   } else if (key === 'whitelist') {
     await click(page, '.whitelist-toolbar button:enabled')
+    // 回执会为窄屏工具栏增加一行，等它完成排版再定位下方的删除按钮。
+    await page.waitForSelector('.whitelist-toolbar span', { visible: true })
     await cancelDialog(page, '.access-list .grp .btn-danger')
+    if (portrait) await shortScreen(page, '.access-list .access-add input', label)
     await page.type('.access-list .access-add input', '108692')
     await click(page, '.access-list .access-add button.btn-primary')
     await page.waitForFunction(() => document.body.innerText.includes('已添加'))
@@ -368,7 +571,8 @@ async function checkTool(page, key, label) {
     await page.waitForSelector('.gallery-preview-dialog')
     await inspect(page, `${label} 图片预览`, true)
     const rects = await page.$$eval('.gallery-preview-card,.gallery-foil-picker', els => els.map(el => el.getBoundingClientRect().toJSON()))
-    assert.ok(rects[0].right <= rects[1].left && rects[1].height > 0, `${label} 预览操作遮挡图片`)
+    const separate = portrait ? rects[0].bottom <= rects[1].top : rects[0].right <= rects[1].left
+    assert.ok(separate && rects[1].height > 0, `${label} 预览操作遮挡图片`)
     await click(page, '.gallery-foil-picker button:last-child')
     await page.waitForSelector('.gallery-foil-picker button:last-child.active')
     await click(page, '.gallery-preview-close')
@@ -377,6 +581,18 @@ async function checkTool(page, key, label) {
     await click(page, '.devices .heading button:enabled')
     await click(page, '.devices .audit summary')
     await page.waitForSelector('.devices .audit[open]')
+    if (portrait) {
+      await click(page, '.pairing-section summary')
+      await page.waitForSelector('.pairing-section .identity')
+      await page.type('.pairing-form input[type=url]', origin)
+      await click(page, '.pairing-form button')
+      await page.waitForSelector('.pairing-code svg')
+      await click(page, '.pairing-code summary')
+      await inspect(page, `${label} 配对码与手动信息`, true)
+      await click(page, '.pairing-section .pending button:enabled')
+      await page.waitForSelector('.pairing-code', { hidden: true })
+      await click(page, '.pairing-section summary')
+    }
     await click(page, '.password-eye')
     await page.waitForSelector('.security-forms .password-field input[type=text]')
     await click(page, '.password-eye')
@@ -390,6 +606,7 @@ async function checkTool(page, key, label) {
     await click(page, '.deploy-options button:nth-child(2)')
     await page.waitForSelector('.deploy-action-notes')
     await inspect(page, `${label} 远端部署`)
+    if (portrait) await shortScreen(page, '.deploy-options + .card .row input', label)
     await click(page, '.deploy-actions .btn:first-child')
     await click(page, '.deploy-actions .btn:nth-child(2)')
     await page.waitForFunction(() => document.body.innerText.includes('deploy config saved'))
@@ -407,14 +624,18 @@ async function checkTool(page, key, label) {
   } else if (key === 'agent') await checkWorkspace(page, label)
 }
 
-/** 工具区高度已扣除原生标题栏，分别模拟正常尺寸、放大和缩小。 */
-async function checkViewport(browser, css, bridge, width, height, ui, split, font) {
-  const page = await browser.newPage()
+/** 工具区高度已扣除原生标题栏。不同设备隔离存储，防止跨页主题切换掩盖问题。 */
+async function checkViewport(browser, css, bridge, { width, height, font, theme = 'graphite-blue', ui, split }) {
+  plan = cron = pairing = null
+  cronHistory = []
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
   const errors = []
   // 移动版 Chromium 使用文字调整比例模拟 WebSettings.textZoom，UI 缩放仍走原样式。
-  const style = `:root{--station-ui:${ui};--station-split:${split}%;-webkit-text-size-adjust:${font}%}${css}`
+  const sizing = portrait ? '' : `--station-ui:${ui};--station-split:${split}%;`
+  const style = `:root{${sizing}-webkit-text-size-adjust:${font}%}${css}`
   page.setDefaultTimeout(5500)
-  await page.setViewport({ width, height, isMobile: true, hasTouch: true, isLandscape: true })
+  await page.setViewport({ width, height, isMobile: true, hasTouch: true, isLandscape: !portrait })
   await page.setRequestInterception(true)
   page.on('request', request => route(request, style).catch(error => { errors.push(error.message); return request.abort() }))
   page.on('pageerror', error => errors.push(error.message))
@@ -423,8 +644,8 @@ async function checkViewport(browser, css, bridge, width, height, ui, split, fon
   })
   page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`) })
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
-  await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('dashboard_theme', 'graphite-blue')
+  await page.evaluateOnNewDocument(preference => {
+    localStorage.setItem('dashboard_theme', preference)
     window.testBodies = new Map()
     window.testEvents = []
     window.LianPanel = {
@@ -437,19 +658,26 @@ async function checkViewport(browser, css, bridge, width, height, ui, split, fon
       },
       /** 在请求结束后清理当前样本。 */
       discard(id) { window.testBodies.delete(id) },
+      /** 配置导出经过临时链接和原生另存接口，确认其内容确实为可解析的 JSON。 */
+      save(name, data) {
+        const bytes = Uint8Array.from(atob(data), byte => byte.charCodeAt(0))
+        if (JSON.parse(new TextDecoder().decode(bytes)).config) window.testDownload = name
+      },
       /** 下载测试只检查文件选择器收到的名称。 */
       download(name) { window.testDownload = name },
     }
-  })
+  }, theme)
   await page.evaluateOnNewDocument(bridge)
   try {
     for (const [key, selector] of Object.entries(sections)) {
       const url = key === 'agent' ? `${origin}/agent/` : `${origin}/dashboard/#section=${key}`
       await page.goto(url, { waitUntil: 'load' })
-      const label = `${width}×${height} ${key}`
+      const label = `${theme} ${width}×${height} ${key}`
       try {
         await page.waitForSelector(selector)
+        assert.equal(await page.$eval('html', el => el.dataset.theme), theme)
         await inspect(page, label, true)
+        if (portrait) await scrollFrames(page)
         await checkTool(page, key, label)
         await page.waitForFunction(() => window.testBodies.size === 0)
         assert.deepEqual(errors, [], label)
@@ -457,20 +685,33 @@ async function checkViewport(browser, css, bridge, width, height, ui, split, fon
         throw new Error(`${label} ${errors.join('，')}`, { cause: error })
       }
     }
-    console.log(`${width}×${height} / UI ${Math.round(ui * 100)}% / 字体 ${font}% / 分栏 ${split}，9 个入口和工作台 13 个栏目通过`)
+    const mode = portrait ? theme : `UI ${Math.round(ui * 100)}% / 分栏 ${split}`
+    console.log(`${width}×${height} / ${mode} / 字体 ${font}%，9 个入口和工作台 13 个栏目通过`)
   } finally {
-    await page.close()
+    await context.close()
   }
 }
 
 /** 独立浏览器进程只读取本机资源，结束后关闭。 */
 async function main() {
-  const css = await fs.readFile(path.join(assets, 'station-tools.css'), 'utf8')
+  const css = await fs.readFile(path.join(assets, portrait ? 'portrait-tools.css' : 'station-tools.css'), 'utf8')
   const bridge = await fs.readFile(path.join(assets, 'tool-panel.js'), 'utf8')
   const browser = await puppeteer.launch({ headless: true, executablePath: findBrowserExecutable(), args: ['--disable-background-networking'] })
   try {
-    for (const settings of [[780, 310, 1, 0, 100], [640, 255, 1.15, 10, 130], [960, 395, .9, -10, 85]]) {
-      await checkViewport(browser, css, bridge, ...settings)
+    const screens = portrait ? [
+      { width: 320, height: 478, font: 130, theme: 'clear-water' },
+      { width: 360, height: 630, font: 100, theme: 'lianlian' },
+      { width: 390, height: 710, font: 115, theme: 'light' },
+      { width: 430, height: 776, font: 100, theme: 'clear-water' },
+    ] : [
+      { width: 780, height: 310, font: 100, ui: 1, split: 0 },
+      { width: 640, height: 255, font: 130, ui: 1.15, split: 10 },
+      { width: 960, height: 395, font: 85, ui: .9, split: -10 },
+    ]
+    for (const settings of screens) await checkViewport(browser, css, bridge, settings)
+    if (frames.length) {
+      frames.sort((a,b) => a - b)
+      console.log(`浏览器滚动 ${frames.length} 帧，帧间隔中位数 ${frames[Math.floor(frames.length * .5)].toFixed(1)} ms，P95 ${frames[Math.floor(frames.length * .95)].toFixed(1)} ms`)
     }
     console.log(`布局检查 ${checks} 次，命中测试 ${targets} 次，主动点击 ${clicks} 次，离线请求 ${calls} 次，覆盖 ${endpoints.size} 个方法与路径组合`)
   } finally {
