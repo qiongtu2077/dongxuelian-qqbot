@@ -24,7 +24,7 @@ const RESOURCE_TASK_CANONICAL_STATUS_ORDER = [
     'pending',
 ];
 const DEFAULT_ACTIVE_TASK_STATUSES = ['pending', 'claiming', 'running', 'deferred'];
-const DIAGNOSTIC_STATUSES = ['pending', 'claiming', 'running', 'done', 'failed', 'cancelled', 'deferred'];
+const ALL_TASK_STATUSES = ['pending', 'claiming', 'running', 'done', 'failed', 'cancelled', 'deferred'];
 const MAX_TASK_BYTES = 8 * 1024 * 1024; // 有界的图片任务可以包含 Base64 输入。
 const TASK_TRANSITION_ROOT = path.join(WORKERS_ROOT, 'task-transitions');
 const TASK_TRANSITION_OWNER = /^(\d+)-[a-zA-Z0-9]+\.owner$/;
@@ -314,9 +314,8 @@ function findResourceTaskByKindAndChannel(kind, channelKey, statuses) {
     }
     return null;
 }
-// 汇总任务队列状态，供 S7 总览读取。
-function getTaskQueueSummary() {
-    const statuses = ['pending', 'claiming', 'running', 'done', 'failed', 'cancelled', 'deferred'];
+// 首页只需待处理文件数，省去遍历已完成任务等历史目录。资源中心默认汇总全部状态。
+function getTaskQueueSummary(statuses = ALL_TASK_STATUSES) {
     const summary = {};
     for (const status of statuses)
         summary[status] = countTaskFilesByStatus(status, 20000);
@@ -551,7 +550,7 @@ function summarizeDiagnosticTask(record) {
     const { id, kind, status, priority, createdAt, updatedAt, finishedAt } = task;
     return { id, kind, status, priority, createdAt, updatedAt, finishedAt, hasError: !!String(task.error || '') };
 }
-const diagnosticDirectories = DIAGNOSTIC_STATUSES.map(status => ({ status, path: getTaskStatusDir(status), recursive: status === 'pending' }));
+const diagnosticDirectories = ALL_TASK_STATUSES.map(status => ({ status, path: getTaskStatusDir(status), recursive: status === 'pending' }));
 const diagnosticDirectoryRanks = new Map(diagnosticDirectories.map((directory, index) => [directory.path, index]));
 const readDiagnosticFiles = (0, task_summary_cache_1.createTaskSummaryCache)(diagnosticDirectories, MAX_TASK_BYTES, summarizeDiagnosticTask);
 let diagnosticFiles;

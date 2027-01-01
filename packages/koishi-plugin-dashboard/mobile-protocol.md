@@ -40,6 +40,11 @@
 
 受理返回 202。按原编号读取 `running`、`confirmed`、`failed` 或 `unknown`。同设备相同内容重放只返回原回执。编号冲突、操作忙和配置变化返回 409，须重读后由用户重新确认。最近 128 条回执与设备注册表一同保存，含设备编号和请求摘要，不写管理员密码和原始正文。进程启动不等于协议账号已在线。
 
+## 横屏首页
+
+- `GET /dashboard/api/bot/status` 复用现有设备登录。仅已配对的原生设备通过 Bearer 访问，且机器人进程存活、心跳有效、适配器已连接、OneBot 登录账号与当前配置一致时，`evidence.nickname` 才可能返回非空字符串。旧心跳、昵称缺失、普通网页和 Cookie 会话不含此字段。账号校验摘要只在服务端内部使用。
+- `GET /dashboard/api/resource/status?view=home` 只返回 `ok`、`serverMode`、`memAvailableMb`、`memTotalMb`、`queueLength`、`cpu` 和 `disk.filesystem`。文件系统采样不可用时为 null，可用时只含 `availableMb`、`usedPercent`。不传 `view` 时仍返回完整资源总览。
+
 ## 异常提醒
 
 设备登录后调用 `GET /dashboard/api/message-trace/reminders`。服务端按实例和设备隔离签收，仅返回至多 50 项待提醒的匿名编号、类别和次数。`active` 为本设备已签收且仍需处理的编号。完整读取后可撤下不再有效的通知。证据不完整时跳过该轮。

@@ -1,5 +1,6 @@
 'use strict'
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const { setTimeout: pause } = require('node:timers/promises')
 const { withScenario } = require('./_setup')
@@ -20,6 +21,45 @@ async function readFinal(id) {
     await pause(20)
   }
   throw new Error('未取得终态 ' + id)
+}
+
+// --- 在线账号与隐私 --- //
+
+/** 在真实生命周期中采样，只有当前唯一且已核对的账号可以写入昵称。 */
+async function checkConnectionEvidence(t) {
+  await withScenario({},async ({harness,data})=>{
+    const login={user_id:123456789,nickname:'  莲莲👩‍💻\n\u202e\u0000  '}
+    const bot={platform:'onebot',status:1,selfId:String(login.user_id),internal:{
+      // 模拟适配器在线时的协议状态回执。
+      async getStatus(){return {online:true}},
+      // 重用同一份登录回执，在连续采样之间切换账号。
+      async getLoginInfo(){return login},
+    }}
+    harness.ctx.bots=[bot]
+    // 生命周期监听器异步采样，等待本轮的两个 OneBot 回执均处理完毕。
+    async function sample() {
+      await harness.ctx.emit('bot-status-updated',bot)
+      await new Promise(resolve=>setImmediate(resolve))
+      return data.readJson('bot-connection.json')
+    }
+    const online=await sample()
+    assert.equal(online.nickname,'莲莲👩‍💻')
+    assert.equal(online.accountHash,createHash('sha256').update(online.at+':'+bot.selfId).digest('hex'))
+    assert(!JSON.stringify(online).includes(bot.selfId))
+    login.user_id=987654789
+    const mismatch=await sample()
+    assert.equal(mismatch.account,'mismatch')
+    assert(!('nickname' in mismatch || 'accountHash' in mismatch))
+    login.user_id=Number(bot.selfId)
+    bot.status=0
+    assert(!('nickname' in await sample()))
+    bot.status=1
+    harness.ctx.bots.push({...bot})
+    assert(!('nickname' in await sample()))
+    const {readRuntimeEvents}=require('../../lib/diagnostics/message-trace/runtime')
+    assert(!JSON.stringify((await readRuntimeEvents()).rows).includes('莲莲👩‍💻'))
+    t.check('OneBot 仅在账号核对通过时写入昵称，保留组合表情并清除控制字符',true)
+  })
 }
 
 // --- 真实入口与隐私 --- //
@@ -278,6 +318,7 @@ async function checkPrivacy(t) {
 // 以下场景和发送专项一起纳入既有场景入口。
 async function run(t) {
   t.section('scenario: message trace')
+  await checkConnectionEvidence(t)
   await checkDispatch(t)
   await checkIngress(t)
   await checkRealReply(t,false)

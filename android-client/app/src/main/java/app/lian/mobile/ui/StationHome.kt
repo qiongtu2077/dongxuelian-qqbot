@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,6 +40,8 @@ private val shade = Shadow(Color.Black, Offset(1f, 2f), 5f)
 fun StationHome(model: BoardModel, modifier: Modifier) {
     val motion = rememberStationMotion(model.stationMotion)
     val shift = motion.displacement()
+    val sample = model.homeResources?.takeIf { model.online }
+    val readings = remember(sample) { sample?.let(::gaugeReadings) }
     BoxWithConstraints(modifier.background(Color(0xFF121414)).stationHover(motion), contentAlignment = Alignment.Center) {
         val unit = minOf(maxWidth / 704, maxHeight / 360)
         // 小屏先居中圆盘，再允许向四边拖动，避免初始位置截去整列工具。
@@ -55,10 +58,10 @@ fun StationHome(model: BoardModel, modifier: Modifier) {
             Image(painterResource(R.drawable.station_terrain), null,
                 Modifier.requiredSize(u * 1040, u * 372).parallax(shift, -u * 3),
                 contentScale = ContentScale.FillBounds)
-            Image(painterResource(R.drawable.station_hardware), null,
-                Modifier.offset(u * 200, u * 25).size(u * 380, u * 315).parallax(shift, u * 2),
-                contentScale = ContentScale.FillBounds)
-            Box(Modifier.fillMaxSize().parallax(shift, u * 4)) { StationMetrics(model, u) }
+            StationWires(u, shift)
+            StationHardware(u, readings?.get(0)?.percent, readings?.get(3)?.percent,
+                Modifier.offset(u * 261, u * 55).parallax(shift, u * 2))
+            Box(Modifier.fillMaxSize().parallax(shift, u * 4)) { StationMetrics(model, u, readings) }
             Box(Modifier.fillMaxSize().parallax(shift, u * 6)) {
                 StationWings(model, u)
                 StationHeader(model, u)
@@ -75,21 +78,24 @@ fun StationHome(model: BoardModel, modifier: Modifier) {
 /** 主菜单随圆盘向左展开，右侧十个入口沿相反方向排列。 */
 @Composable
 private fun StationWings(model: BoardModel, u: Dp) {
-    OrbitTile(u, 163f, 82f, -0.54f, "终端控制", Mark.Console, main = true) { model.navigate(Page.Control) }
-    OrbitTile(u, 140f, 137f, -0.29f, "群聊与私聊", Mark.Groups, main = true) { model.navigate(Page.Groups) }
-    OrbitTile(u, 131f, 193f, -0.04f, "日志中心", Mark.Logs, main = true) { model.navigate(Page.Logs) }
-    OrbitTile(u, 138f, 249f, 0.26f, "资源中心", Mark.Resource, main = true) { model.navigate(Page.Resources) }
-
-    OrbitTile(u, 586f, 87f, 0.41f, "模型接口", Mark.Chip, enabled = model.online) { model.openTool(Tool.Models) }
-    OrbitTile(u, 642f, 84f, 0.46f, "人格实验", Mark.Persona, enabled = model.online) { model.openTool(Tool.Persona) }
-    OrbitTile(u, 601f, 135f, 0.24f, "功能指令", Mark.Guide, enabled = model.online) { model.openTool(Tool.Features) }
-    OrbitTile(u, 657f, 132f, 0.29f, "莲莲图集", Mark.Gallery, enabled = model.online) { model.openTool(Tool.Gallery) }
-    OrbitTile(u, 608f, 183f, 0.05f, "工作台", Mark.Work, enabled = model.online) { model.openTool(Tool.Workspace) }
-    OrbitTile(u, 664f, 180f, 0.09f, "黑白名单", Mark.List, enabled = model.online) { model.openTool(Tool.Lists) }
-    OrbitTile(u, 603f, 231f, -0.19f, "部署管理", Mark.Server, enabled = model.online) { model.openTool(Tool.Deploy) }
-    OrbitTile(u, 659f, 228f, -0.13f, "安全设置", Mark.Shield, enabled = model.online) { model.openTool(Tool.Security) }
-    OrbitTile(u, 590f, 279f, -0.34f, "授权设备", Mark.Device, enabled = model.online) { model.navigate(Page.Devices) }
-    OrbitTile(u, 646f, 276f, -0.29f, "其他设置", Mark.More) { model.navigate(Page.More) }
+    OrbitRail(u, main = true) {
+        OrbitTile(u, -2, 0, "终端控制", Mark.Console) { model.navigate(Page.Control) }
+        OrbitTile(u, -1, 0, "群聊与私聊", Mark.Groups) { model.navigate(Page.Groups) }
+        OrbitTile(u, 0, 0, "日志中心", Mark.Logs) { model.navigate(Page.Logs) }
+        OrbitTile(u, 1, 0, "资源中心", Mark.Resource) { model.navigate(Page.Resources) }
+    }
+    OrbitRail(u, main = false) {
+        OrbitTile(u, -2, -1, "模型接口", Mark.Chip, model.online) { model.openTool(Tool.Models) }
+        OrbitTile(u, -2, 1, "人格实验", Mark.Persona, model.online) { model.openTool(Tool.Persona) }
+        OrbitTile(u, -1, -1, "功能指令", Mark.Guide, model.online) { model.openTool(Tool.Features) }
+        OrbitTile(u, -1, 1, "莲莲图集", Mark.Gallery, model.online) { model.openTool(Tool.Gallery) }
+        OrbitTile(u, 0, -1, "工作台", Mark.Work, model.online) { model.openTool(Tool.Workspace) }
+        OrbitTile(u, 0, 1, "黑白名单", Mark.List, model.online) { model.openTool(Tool.Lists) }
+        OrbitTile(u, 1, -1, "部署管理", Mark.Server, model.online) { model.openTool(Tool.Deploy) }
+        OrbitTile(u, 1, 1, "安全设置", Mark.Shield, model.online) { model.openTool(Tool.Security) }
+        OrbitTile(u, 2, -1, "授权设备", Mark.Device, model.online) { model.navigate(Page.Devices) }
+        OrbitTile(u, 2, 1, "其他设置", Mark.More) { model.navigate(Page.More) }
+    }
 }
 
 /** 右上角展示本机版本入口，左上角直达主题、通知和服务器。 */
@@ -118,7 +124,7 @@ private fun StationHeader(model: BoardModel, u: Dp) {
         }
     }
     IconButton(if (model.online) model::refresh else model::retry,
-        Modifier.offset(u * 647, u * 8).size(u * 42), enabled = !model.busy) {
+        Modifier.offset(u * 647, u * 8).size(u * 42), enabled = !model.busy && !model.homeLoading) {
         Icon(Icons.Filled.Refresh, if (model.online) "刷新" else "重新连接", tint = Color.White, modifier = Modifier.size(u * 22))
     }
 }
@@ -151,47 +157,50 @@ private fun Tag(u: Dp, x: Int, y: Int, text: String, click: () -> Unit) {
     }
 }
 
-/** 内存优先；没有内存采样时用可用的 CPU 读数占据主标记。 */
+/** 内存和磁盘读数与水位共用采样，缺失时仍保留各自的名称和入口。 */
 @Composable
-private fun StationMetrics(model: BoardModel, u: Dp) {
+private fun StationMetrics(model: BoardModel, u: Dp, readings: List<GaugeReading>?) {
     val sample = model.homeResources?.takeIf { model.online }
-    val readings = sample?.let { gaugeReadings(it) }
     val memory = readings?.get(0)
     val cpu = readings?.get(1)
     val disk = readings?.get(3)
-    val showCpu = memory?.percent == null && cpu?.percent != null
-    val main = if (showCpu) cpu else memory
-    Tag(u, 257, 44, "主机资源") { model.navigate(Page.Resources) }
+    val missing = if (model.resourceLoading) "采样中…" else "暂无采样"
+    Tag(u, 257, 41, "主机资源") { model.navigate(Page.Resources) }
     Tag(u, 341, 8, "队列  " + (sample?.waiting ?: "—")) { model.navigate(Page.Resources) }
-    Tag(u, 418, 6, "接收  " + (model.dashboard?.today?.getJSONObject("today")?.label("received") ?: "—")) {
+    Tag(u, 418, 6, "接收  " + (model.homeToday?.getJSONObject("today")?.label("received") ?: "—")) {
         model.navigate(Page.Today)
     }
-    // 上右、下左留给实时读数，避免遮住内存金手指与盘片。
-    Column(Modifier.offset(u*419,u*71).size(u*121,u*79).rotate(-3f).clickable { model.navigate(Page.Resources) },
+    Column(Modifier.offset(u*425,u*72).size(u*121,u*79).rotate(-3f).clickable { model.navigate(Page.Resources) },
         verticalArrangement = Arrangement.Center) {
-        BoardText(if (showCpu) "处理器占用" else "内存占用", u*12, amber)
-        BoardText(percentLabel(main?.percent), u*28)
-        BoardText(main?.detail ?: "暂无采样", u*10)
+        BoardText("内存占用", u*12, amber)
+        BoardText(percentLabel(memory?.percent), u*27)
+        BoardText(memory?.detail ?: missing, u*10)
     }
     Column(Modifier.offset(u*252,u*174).size(u*118,u*66).rotate(-3f).clickable { model.navigate(Page.Resources) },
         horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-        BoardText("磁盘使用", u*12, amber)
-        BoardText(percentLabel(disk?.percent), u*23)
-        BoardText(disk?.detail ?: "暂无采样", u*10)
+        BoardText("磁盘使用", u*12, diskTint)
+        BoardText(percentLabel(disk?.percent), u*25)
+        BoardText(disk?.detail ?: missing, u*10)
     }
-    Tag(u,204,246,if (showCpu) "内存  暂无采样" else "CPU  " + percentLabel(cpu?.percent)) { model.navigate(Page.Resources) }
-    if (!model.online || model.notice.isNotBlank()) {
-        Tag(u, 304, 141, model.notice.ifBlank { "已离线，点击重新连接" }.take(19)) {
+    Tag(u, 222, 248, "CPU  " + percentLabel(cpu?.percent)) { model.navigate(Page.Resources) }
+    if (!model.busy && (!model.online || model.notice.isNotBlank() || model.homeFailed)) {
+        val message = model.notice.ifBlank { if (model.online) "部分数据未更新，点击重试" else "已离线，点击重新连接" }
+        Tag(u, 304, 141, message.take(19)) {
             if (model.online) model.refresh() else model.retry()
         }
     }
-    for ((index, destination) in listOf(Page.Today, Page.Usage).withIndex()) {
-        val left = index == 0
-        Box(Modifier.offset(u * (if (left) 287 else 392), u * 277).size(u * 100,u * 45)
-            .rotate(-3f).clickable { model.navigate(destination) }, contentAlignment = Alignment.Center) {
-            GoldWing(left)
-            BoardText(if (left) "◈  今日概览" else "▥  模型用量", u*12,
-                modifier = Modifier.offset(u * (if (left) 5 else -5), -u * 6))
+    // 两边共享同一旋转中心，内缝两侧的上下边始终齐平。
+    Row(Modifier.offset(u * 287, u * 277).rotate(-3f), horizontalArrangement = Arrangement.spacedBy(u * 4)) {
+        for (destination in listOf(Page.Today, Page.Usage)) {
+            val left = destination == Page.Today
+            Box(Modifier.size(u * 100,u * 45).clickable { model.navigate(destination) }, contentAlignment = Alignment.Center) {
+                GoldWing(left)
+                Row(Modifier.offset(u * (if (left) 7 else -7), -u * 7),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 4)) {
+                    Icon(if (left) Icons.Filled.DateRange else Icons.AutoMirrored.Filled.List, null, Modifier.size(u * 15), tint = Color.White)
+                    BoardText(if (left) "今日概览" else "模型用量", u*12)
+                }
+            }
         }
     }
 }
@@ -217,24 +226,31 @@ private fun GoldWing(left: Boolean) {
 /** 左下角只显示已核实的账号，进度线展示当日有效消息中的确认回复比例。 */
 @Composable
 private fun AccountPlate(model: BoardModel, u: Dp) {
-    val today = model.dashboard?.today?.getJSONObject("today")
+    val today = model.homeToday?.getJSONObject("today")
     val received = today?.getLong("received") ?: 0
     val replied = today?.getLong("replied") ?: 0
-    val account = model.botStatus?.onlineQq?.takeIf { model.online && it.isNotBlank() }
+    val bot = model.botStatus?.takeIf { model.online && it.onlineQq.isNotBlank() }
+    val nickname = bot?.onlineNickname?.takeIf { it.isNotBlank() }
     val shape = RoundedCornerShape(u * 6)
     Row(Modifier.offset(u*101,u*285).size(u*178,u*56).rotate(-3f)
         .background(blackGlass,shape).border(u*0.8f,amber.copy(alpha = 0.7f),shape)
-        .clickable { model.navigate(Page.Today) }.padding(u*6), verticalAlignment = Alignment.CenterVertically) {
+        .clickable { model.navigate(Page.Today) }.padding(horizontal = u*6, vertical = u*3), verticalAlignment = Alignment.CenterVertically) {
         Portrait(u*40)
         Spacer(Modifier.width(u*7))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u*1.5f)) {
-            BoardText("账号 · 运行概览",u*9,amber)
-            BoardText(account ?: "未核对在线",u*13)
+        // 预留中文字体上下边距，昵称与 QQ 同时显示时不能截掉末行的回复数。
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u)) {
+            BoardText(nickname ?: bot?.onlineQq ?: "未核对在线", u*13, amber)
+            if (nickname != null) BoardText(bot.onlineQq, u*9)
             Box(Modifier.fillMaxWidth().height(u*2).background(Color.Gray)) {
                 if (received > 0) Box(Modifier.fillMaxWidth((replied.toFloat()/received).coerceIn(0f,1f)).fillMaxHeight().background(amber))
             }
             BoardText(if (today == null) "今日暂无统计" else "确认回复   $replied / $received",u*8)
         }
     }
-    BoardText(if (model.online) "▰  已连接" else "▱  离线",u*9,modifier = Modifier.offset(u*53,u*335))
+    val connection = when {
+        model.online -> "▰  已连接"
+        model.busy -> "▱  连接中"
+        else -> "▱  离线"
+    }
+    BoardText(connection, u*9, modifier = Modifier.offset(u*53,u*335))
 }

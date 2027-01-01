@@ -53,7 +53,7 @@ declare function listTerminalTasksForNotification(matcher: (task: ResourceTask) 
 declare function countResourceTasks(options?: CountTasksOptions): number;
 declare function countResourceTasksByKind(options: CountTasksByKindOptions, matcher?: (task: ResourceTask) => boolean): number;
 declare function findResourceTaskByKindAndChannel(kind: string, channelKey: string, statuses?: string[]): ResourceTask | null;
-declare function getTaskQueueSummary(): Record<string, unknown>;
+declare function getTaskQueueSummary(statuses?: readonly ResourceTaskStatus[]): Record<string, number>;
 declare function claimNextTask(kind: string | string[], workerName: string): ResourceTask | null;
 declare function claimTaskById(taskId: string, workerName: string, kind?: string): ResourceTask | null;
 declare function getResourceTaskByIdForKind(taskId: string, kind: string, statuses?: ResourceTaskStatus[]): ResourceTask | null;

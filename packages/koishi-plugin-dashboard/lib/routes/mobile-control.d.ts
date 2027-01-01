@@ -5,12 +5,13 @@ export declare function hostCpu(): {
     percent: number | null;
     sampledAt: number;
 };
-export declare const connectionEvidence: (now: number, qq?: string) => {
+export declare const connectionEvidence: (now: number, qq?: string, req?: IncomingMessage) => {
     masked: string;
     adapter: string;
     account: string;
     uptimeMs: null;
 } | {
+    nickname?: string | undefined;
     masked: any;
     adapter: any;
     account: any;

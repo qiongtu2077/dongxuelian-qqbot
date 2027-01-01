@@ -33,4 +33,30 @@ class BotStatusTest {
         bot.remove("evidence")
         assertEquals("", BotStatus(bot).onlineQq)
     }
+
+    // --- 在线昵称 --- //
+
+    /** 只显示真实的字符串昵称，旧版回执和空值仍可正常读取 QQ 号。 */
+    @Test fun nicknameFromVerifiedLogin() {
+        val bot = status(true, "connected", "online")
+        val evidence = bot.getJSONObject("evidence")
+        assertEquals("", BotStatus(bot).onlineNickname)
+        evidence.put("nickname", " 莲莲🌙 ")
+        assertEquals("莲莲🌙", BotStatus(bot).onlineNickname)
+        for (value in listOf(JSONObject.NULL, 123, "  ")) {
+            evidence.put("nickname", value)
+            assertEquals("", BotStatus(bot).onlineNickname)
+            assertEquals("230165468", BotStatus(bot).onlineQq)
+        }
+    }
+
+    /** 停机、断连、账号不一致或缺失时，即使回执中有昵称也不展示。 */
+    @Test fun hideStaleNickname() {
+        for (bot in listOf(status(false, "connected", "online"), status(true, "connecting", "online"),
+            status(true, "connected", "mismatch"), status(true, "connected", "offline"),
+            status(true, "connected", "online").apply { remove("qq") })) {
+            bot.getJSONObject("evidence").put("nickname", "上次登录的账号")
+            assertEquals("", BotStatus(bot).onlineNickname)
+        }
+    }
 }

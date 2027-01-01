@@ -1,13 +1,24 @@
 package app.lian.mobile.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as WirePath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
@@ -33,63 +44,147 @@ internal enum class Mark(val outline: String) {
     More("M16 1L29 8V24L16 31L3 24V8Z M7 14V18H11V14Z M14 14V18H18V14Z M21 14V18H25V14Z")
 }
 
-// --- 弧线按钮 --- //
 
-/** 对两列工具和四块主菜单使用相同的透视投影，保留独立的触控和读屏目标。 */
+// --- 共用轨道与导线 --- //
+
+private const val railAngle = -3f
+private const val mainWidth = 86f
+
+/** 横向偏移按同一条抛物线求值，让相邻行在分隔缝两侧延续同一弧度。 */
+private fun bend(y: Float, main: Boolean) = y * y * if (main) .0026f else -.002f
+
+/** 椭圆左半边给定高度的横坐标，和背景的 186 × 166 外环一致。 */
+private fun rimX(y: Float, rear: Offset): Float {
+    val t = (y - 177 - rear.y) / 166f
+    return 390 + rear.x - 186 * sqrt(1f - t * t)
+}
+
+/** 左翼轴心位于 (130,194)，右翼轴心位于 (635,183)，整组倾斜以保持同一行的边线共线。 */
 @Composable
-internal fun OrbitTile(unit: Dp, x: Float, y: Float, skew: Float, label: String, mark: Mark,
-                       main: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+internal fun OrbitRail(unit: Dp, main: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.offset(unit * (if (main) 30 else 535), unit * (if (main) 54 else 63))
+        .size(unit * 200, unit * (if (main) 280 else 240)).rotate(railAngle)) { content() }
+}
+
+/** 四路排线从菜单右缘接入圆环。两端分别沿前景和地形层移动，始终藏在按钮下。 */
+@Composable
+internal fun StationWires(unit: Dp, shift: State<Offset>) {
+    val angle = Math.toRadians(railAngle.toDouble())
+    val sin = sin(angle).toFloat()
+    val cos = cos(angle).toFloat()
+    val wire = remember { WirePath() }
+    Canvas(Modifier.fillMaxSize()) {
+        val scale = unit.toPx()
+        val motion = shift.value
+        val front = Offset(motion.x, motion.y * STATION_DEPTH_Y) * 6f
+        val rear = front * -.5f
+        val line = Stroke(scale * .48f)
+        for (row in -2..1) {
+            val dy = row * 56f
+            val dx = bend(dy, true) + mainWidth / 2 - 1.5f
+            val startX = 130 + dx * cos - dy * sin + front.x
+            val startY = 194 + dx * sin + dy * cos + front.y
+            // 接线端落在半径 186 × 166 的外环上，避开下方的 CPU 读数。
+            val endY = 177 + rear.y + (startY - front.y - 177) * .91f
+            for (i in 0..3) {
+                val stripe = (i - 1.5f) * 1.65f
+                val y = endY + stripe
+                val endX = rimX(y, rear)
+                val handle = (endX - startX) * .46f
+                wire.reset()
+                wire.moveTo(startX * scale, (startY + stripe) * scale)
+                wire.cubicTo((startX + handle) * scale, (startY + stripe) * scale,
+                    (endX - handle) * scale, y * scale, endX * scale, y * scale)
+                drawPath(wire, Color(0xA4EEEDE6), style = line)
+            }
+            drawCircle(Color(0xFFFFE793), 1.15f * scale, Offset(rimX(endY, rear), endY) * scale)
+        }
+    }
+}
+
+// --- 独立触控和图标 --- //
+
+/** 以中间一行为零点。主菜单独占一列，工具按左右两列对称放置。 */
+@Composable
+internal fun OrbitTile(unit: Dp, row: Int, column: Int, label: String, mark: Mark,
+                       enabled: Boolean = true, action: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val glyph = remember(mark) { PathParser.createPathFromPathData(mark.outline).apply { fillType = Path.FillType.EVEN_ODD } }
-    val w = if (main) 86f else 51f
+    val main = column == 0
+    val w = if (main) mainWidth else 51f
     val h = if (main) 50f else 43f
+    val y = row * (if (main) 56f else 48f)
+    val x = 100 + column * 28f
+    // 留出上下边的最大横向差，整个曲面（含倾斜的角）都可触摸。
+    val top = bend(y - h / 2, main)
+    val bottom = bend(y + h / 2, main)
+    val start = minOf(top, bottom, bend(y, main))
+    val span = w + maxOf(top, bottom) - start
+    val shape = remember(row, main) {
+        GenericShape { size, _ ->
+            val sx = size.width / span
+            val a = (top - start) * sx
+            val b = (bottom - start) * sx
+            val mid = (bend(y, main) - start) * sx * 2 - (a + b) / 2
+            val width = w * sx
+            val height = size.height
+            val r = 2.6f * sx
+            val dt = 2f * r / height
+            val upper = a + (mid - a) * dt
+            val lower = b + (mid - b) * dt
+            moveTo(a + r, 0f)
+            lineTo(a + width - r, 0f)
+            quadraticTo(a + width, 0f, upper + width, r)
+            quadraticTo(mid + width, height / 2, lower + width, height - r)
+            quadraticTo(b + width, height, b + width - r, height)
+            lineTo(b + r, height)
+            quadraticTo(b, height, lower, height - r)
+            quadraticTo(mid, height / 2, upper, r)
+            quadraticTo(a, 0f, a + r, 0f)
+            close()
+        }
+    }
     val brush = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    Canvas(Modifier.offset(unit * (x - w/2), unit * (y - h/2)).size(unit * w, unit * h)
-        .semantics { text = AnnotatedString(label) }
+    Canvas(Modifier.offset(unit * (x + start - w/2), unit * ((if (main) 140 else 120) + y - h/2))
+        .size(unit * span, unit * h)
+        .border(unit * .85f, Color.White.copy(alpha = .84f), shape)
+        .clip(shape).semantics { text = AnnotatedString(label) }
         .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = action)) {
         val c = drawContext.canvas.nativeCanvas
         c.save()
-        c.scale(size.width / w, size.height / h)
-        c.rotate(-2.7f, w/2, h/2)
-        c.translate(-skew * h / 2, 0f)
-        c.skew(skew, 0f)
-        // 外轮廓跟随弧线切向，内层高光和暗边保持可辨识。
-        brush.style = Paint.Style.STROKE
-        brush.strokeWidth = 0.75f
-        brush.color = 0x99f4f4ec.toInt()
-        c.drawRoundRect(-1f,-1f,w+1,h+1,3f,3f,brush)
+        c.scale(size.width / span, size.height / h)
+        val base = if (pressed) 0xffffea5a.toInt() else if (enabled) 0xf2fcfbf5.toInt() else 0xb6b5b5b5.toInt()
+        brush.shader = LinearGradient(0f, 0f, span * .25f, h, base,
+            if (pressed) 0xfff7bf15.toInt() else 0xdbb4b4b1.toInt(), Shader.TileMode.CLAMP)
         brush.style = Paint.Style.FILL
         brush.alpha = 255
-        val base = if (pressed) 0xffffde30.toInt() else if (enabled) 0xede8e7e3.toInt() else 0x999b9d9d.toInt()
-        brush.shader = LinearGradient(0f,0f,w,h,base,if (pressed) 0xfff4bb15.toInt() else 0xe5bfbeb9.toInt(),Shader.TileMode.CLAMP)
-        c.drawRoundRect(0f,0f,w,h,2.5f,2.5f,brush)
+        c.drawRect(0f, 0f, span, h, brush)
         brush.shader = null
-        brush.color = 0x22ffffff
-        c.drawRoundRect(3f,3f,w-3,h*0.48f,2f,2f,brush)
-        brush.style = Paint.Style.STROKE
-        brush.color = 0x77232321
-        c.drawRoundRect(1.3f,1.3f,w-1.3f,h-1.3f,2f,2f,brush)
-        c.translate(w/2,h/2)
-        c.skew(-skew * 0.58f,0f)
-        if (mark == Mark.Logs) {
-            brush.color = 0xffffdc12.toInt()
-            brush.strokeWidth = 2.5f
-            c.drawArc(-14f,-21f,14f,7f,180f,85f,false,brush)
-            c.drawArc(-14f,-21f,14f,7f,0f,85f,false,brush)
-        }
+        brush.color = 0x23212328
+        c.drawRect(0f, h - 2f, span, h, brush)
+        // 图标和文字沿各自基线的切线布置，文字本身不再被拉斜。
         val iconSize = if (main) 22f else 18f
         c.save()
-        c.translate(-iconSize/2,-iconSize/2-6.5f)
-        c.scale(iconSize/32,iconSize/32)
+        c.translate(w/2 + bend(y - 6.5f, main) - start, h/2 - 6.5f)
+        if (mark == Mark.Logs) {
+            brush.style = Paint.Style.STROKE
+            brush.color = 0xffffd812.toInt()
+            brush.strokeWidth = 2.2f
+            c.drawArc(-14f, -14f, 14f, 14f, 180f, 85f, false, brush)
+            c.drawArc(-14f, -14f, 14f, 14f, 0f, 85f, false, brush)
+        }
+        c.translate(-iconSize/2, -iconSize/2)
+        c.scale(iconSize/32, iconSize/32)
         brush.style = Paint.Style.FILL
-        brush.color = 0xff252528.toInt()
-        c.drawPath(glyph,brush)
+        brush.color = 0xff242529.toInt()
+        c.drawPath(glyph, brush)
         c.restore()
         brush.textAlign = Paint.Align.CENTER
         brush.textSize = if (main) 11.5f else 9.5f
         brush.typeface = Typeface.DEFAULT_BOLD
-        c.drawText(label,0f,if (main) 17.5f else 15f,brush)
+        c.drawText(label, w/2 + bend(y + (if (main) 12f else 10f), main) - start,
+            h/2 + (if (main) 17f else 14f), brush)
         c.restore()
     }
 }

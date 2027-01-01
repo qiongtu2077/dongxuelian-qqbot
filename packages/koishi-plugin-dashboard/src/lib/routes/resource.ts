@@ -488,6 +488,23 @@ function collectResourceEvents(mods: ResourceModuleSet, limit = RESOURCE_EVENT_L
   return events.slice(0, limit)
 }
 
+// 横屏首页只需要当前容量和待处理数量，不统计各目录体积、读取任务内容或汇总历史事件。
+function buildHomeResourceStatus() {
+  const { hostCpu } = require('./mobile-control') as typeof import('./mobile-control')
+  const snapshot = loadManagementModule('resource.snapshot').readResourceSnapshot()
+  const queue = loadManagementModule('resource.taskStore').getTaskQueueSummary(['pending'])
+  const filesystem = getFilesystemUsage(KOISHI_DIR)
+  return {
+    ok: true,
+    cpu: hostCpu(),
+    serverMode: snapshot.serverMode,
+    memAvailableMb: snapshot.memAvailableMb,
+    memTotalMb: snapshot.memTotalMb,
+    queueLength: queue.pending,
+    disk: { filesystem: filesystem && { availableMb: filesystem.availableMb, usedPercent: filesystem.usedPercent } },
+  }
+}
+
 // 合成资源中心总览状态。
 async function buildResourceStatus(mods: ResourceModuleSet): Promise<Record<string, unknown>> {
   const { hostCpu } = require('./mobile-control') as typeof import('./mobile-control')
@@ -589,9 +606,10 @@ function handleGetResourceMemoryHistory(req: IncomingMessage, res: ServerRespons
   }
 }
 
-// GET /resource/status：返回资源中心总览。
-async function handleGetResourceStatus(req: IncomingMessage, res: ServerResponse) {
+// GET /resource/status：仅显式请求首页视图时返回精简采样，旧版和资源详情仍取完整总览。
+async function handleGetResourceStatus(req: IncomingMessage, res: ServerResponse, pathname: string, url: URL) {
   try {
+    if (url.searchParams.get('view') === 'home') return json(res, buildHomeResourceStatus())
     return json(res, await buildResourceStatus(loadResourceModules()))
   } catch (e) {
     return json(res, { ok: false, message: getErrorMessage(e) }, 500)

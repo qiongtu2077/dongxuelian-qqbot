@@ -1,6 +1,8 @@
 'use strict'
 
 import type { ExecException } from 'child_process'
+import { createHash } from 'node:crypto'
+import { mobileSession } from '../mobile-auth'
 import { loadManagementModule } from 'koishi-plugin-dongxuelian-ai/lib/public/management-runtime'
 const { recordRuntime } = loadManagementModule('diagnostics.runtimeEvents')
 import type { IncomingMessage, ServerResponse } from 'http'
@@ -121,8 +123,8 @@ function readKoishiSelfId(): string {
   }
 }
 
-/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
-function connectionEvidence(now: number, qq = readKoishiSelfId()) {
+/** 只采信存活进程的新鲜心跳，登录昵称仅供已配对的原生设备读取。 */
+function connectionEvidence(now: number, qq = readKoishiSelfId(), req?: IncomingMessage) {
   const unknown = { masked:qq ? '••••'+qq.slice(-3) : '', adapter:'unknown', account:'unknown', uptimeMs:null }
   try {
     const row = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'bot-connection.json'), 'utf8'))
@@ -131,8 +133,14 @@ function connectionEvidence(now: number, qq = readKoishiSelfId()) {
         !['connected','connecting','offline','unknown'].includes(row.adapter) ||
         !['unknown','online','offline','mismatch'].includes(row.account)) return unknown
     process.kill(row.pid,0)
+    // 换号后即使末三位相同，也不能沿用旧账号的在线身份。旧心跳没有摘要，只保留原状态。
+    const verified = !!qq && row.accountHash === createHash('sha256').update(`${row.at}:${qq}`).digest('hex')
+    const account = row.account === 'online' && row.accountHash !== undefined && !verified ? 'mismatch' : row.account
+    // 网页登录和设备 Cookie 均无权获取昵称，响应也不携带校验摘要。
+    const nickname: string = verified && row.adapter === 'connected' && account === 'online' &&
+      typeof row.nickname === 'string' && req && mobileSession(req)?.viaBearer ? row.nickname.trim() : ''
     return { masked:/^••••\d{1,3}$/.test(row.masked) ? row.masked : unknown.masked,
-      adapter:row.adapter, account:row.account, uptimeMs:now-row.startedAt }
+      adapter:row.adapter, account, uptimeMs:now-row.startedAt, ...(nickname ? { nickname } : {}) }
   } catch { return unknown }
 }
 
@@ -157,9 +165,9 @@ function resolveNapcatRestartQq(): string {
 // --- Route Handlers ---
 
 // 同一份账号快照用于在线状态和页面显示，避免重复读取配置。
-function handleGetBotStatus(_req: IncomingMessage, res: ServerResponse): void {
+function handleGetBotStatus(req: IncomingMessage, res: ServerResponse): void {
   const qq = readKoishiSelfId()
-  const evidence = connectionEvidence(Date.now(), qq)
+  const evidence = connectionEvidence(Date.now(), qq, req)
   try {
     let running = 0
     if (process.platform === 'win32') {
@@ -169,7 +177,7 @@ function handleGetBotStatus(_req: IncomingMessage, res: ServerResponse): void {
       running = out.split('\n').filter(Boolean).length
     }
     return json(res, { running: running > 0 || evidence.uptimeMs!==null, workers: running, qq, evidence })
-  } catch { return json(res, { running: evidence.uptimeMs!==null, workers: 0, evidence }) }
+  } catch { return json(res, { running: evidence.uptimeMs!==null, workers: 0, qq, evidence }) }
 }
 
 function handleGetLogging(req: IncomingMessage, res: ServerResponse): void {

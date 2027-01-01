@@ -370,6 +370,30 @@ function testResourceMemoryHistoryIncludesUsedMemory() {
   }
 }
 
+// 首页复用原有鉴权，只取仪表会用到的字段，待处理数按文件计数而不解析任务。
+async function testHomeResourceSnapshot() {
+  // 独立验证普通访问权限，不沿用前一项本地部署器的回环授权。
+  process.env.GLOBAL_LOCAL_MODE = ''
+  resetDataDir()
+  const endpoint = '/dashboard/api/resource/status?view=home'
+  assert.strictEqual((await dispatchJson('GET', endpoint)).statusCode, 401)
+  const waiting = path.join(process.env.DONGXUELIAN_AI_DATA_DIR, 'resource-workers', 'tasks', 'pending', 'agent_task')
+  fs.mkdirSync(waiting, { recursive: true })
+  fs.writeFileSync(path.join(waiting, 'waiting.json'), 'not a task body')
+  const res = await dispatchJson('GET', endpoint, undefined, { authorization: 'Bearer ' + auth.createToken() })
+  assert.strictEqual(res.statusCode, 200)
+  const data = parseJsonResponse(res)
+  assert.deepStrictEqual(Object.keys(data).sort(),
+    ['cpu', 'disk', 'memAvailableMb', 'memTotalMb', 'ok', 'queueLength', 'serverMode'])
+  assert.strictEqual(data.queueLength, 1)
+  assert.strictEqual(typeof data.cpu.sampledAt, 'number')
+  assert.deepStrictEqual(Object.keys(data.disk), ['filesystem'])
+  if (data.disk.filesystem) {
+    assert.deepStrictEqual(Object.keys(data.disk.filesystem).sort(), ['availableMb', 'usedPercent'])
+    assert.strictEqual(typeof data.disk.filesystem.usedPercent, 'number')
+  }
+}
+
 // Verifies opening resource status never writes an extra Dashboard process-metrics sample.
 async function testResourceStatusDoesNotWriteMemorySample() {
   resetDataDir()
@@ -938,6 +962,7 @@ async function run() {
   testResourceDiskUsageShape()
   testResourceMemoryHistoryRequiresAccessOnly()
   testResourceMemoryHistoryIncludesUsedMemory()
+  await testHomeResourceSnapshot()
   await testResourceStatusDoesNotWriteMemorySample()
   await testResourceStatusIncludesServerModeFlags()
   testResourceTaskSummaryWhitelist()

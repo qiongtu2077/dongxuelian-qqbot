@@ -5,6 +5,7 @@
  * 边界: 不注册消息 middleware、不发送消息、不处理聊天/随机/Agent 路由决策。
  * 状态: 仅持有 sensitiveTimer；其他定时器由 startup-schedulers / agent cron 自己持有。
  * ========================================================================== */
+const node_crypto_1 = require("node:crypto");
 const values_1 = require("../core/values");
 const fsSync = require('fs');
 const chat_turn_budget_1 = require("./chat-turn-budget");
@@ -236,27 +237,35 @@ function registerPluginLifecycle(ctx, options = {}) {
             const bots = ctx.bots?.filter(bot => bot.platform === 'onebot') || [];
             const bot = bots.length === 1 ? bots[0] : undefined;
             const status = bot?.status;
+            const selfId = bot?.selfId;
             const adapter = status === 1 ? 'connected' : status === 0 ? 'offline' :
                 status === 2 || status === 4 ? 'connecting' : 'unknown';
             let account = 'unknown';
+            let nickname = '';
             if (adapter === 'connected' && bot?.internal?.getStatus && bot.internal.getLoginInfo) {
                 try {
                     const result = await bot.internal.getStatus();
                     if (result.online === false)
                         account = 'offline';
-                    if (result.online === true && bot.selfId) {
+                    if (result.online === true && selfId) {
                         const login = await bot.internal.getLoginInfo();
-                        account = String(login.user_id) === bot.selfId ? 'online' : 'mismatch';
+                        account = String(login.user_id) === selfId ? 'online' : 'mismatch';
+                        if (account === 'online' && typeof login.nickname === 'string') {
+                            // 保留组合表情，去掉控制字符、换行和会改变界面文字方向的标记。
+                            nickname = login.nickname.replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, ' ').trim();
+                        }
                     }
                 }
                 catch { /* 账号证据缺失不影响适配器状态 */ }
             }
-            if (disposed || bot?.status !== status)
+            if (disposed || bot?.status !== status || bot?.selfId !== selfId)
                 return;
             const file = path.join(DATA_DIR, 'bot-connection.json');
             const at = Date.now();
+            // 以本次采样时间和完整账号生成校验值，换号时即使尾号相同也能识别，不写入明文 QQ。
+            const accountHash = account === 'online' ? (0, node_crypto_1.createHash)('sha256').update(at + ':' + selfId).digest('hex') : undefined;
             const row = { at, pid: process.pid, adapter, account, startedAt: at - Math.round(process.uptime() * 1000),
-                masked: bot?.selfId ? '••••' + bot.selfId.slice(-3) : '' };
+                masked: selfId ? '••••' + selfId.slice(-3) : '', accountHash, nickname: nickname || undefined };
             fsSync.writeFileSync(file + '.' + process.pid, JSON.stringify(row), { mode: 0o600 });
             fsSync.renameSync(file + '.' + process.pid, file);
         }

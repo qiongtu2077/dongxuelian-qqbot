@@ -13,13 +13,14 @@ type RouteHandler = (req: IncomingMessage, res: ServerResponse, pathname: string
 declare function stopKoishiProcesses(): void;
 declare function getLegacyNapcatStatus(): LegacyNapcatStatus;
 declare function readKoishiSelfId(): string;
-/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
-declare function connectionEvidence(now: number, qq?: string): {
+/** 只采信存活进程的新鲜心跳，登录昵称仅供已配对的原生设备读取。 */
+declare function connectionEvidence(now: number, qq?: string, req?: IncomingMessage): {
     masked: string;
     adapter: string;
     account: string;
     uptimeMs: null;
 } | {
+    nickname?: string | undefined;
     masked: any;
     adapter: any;
     account: any;

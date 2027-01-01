@@ -49,7 +49,7 @@ class DeviceFlowTest {
     /** 只等待页面工作完成，失败时不在日志中输出任何配对材料。 */
     private fun settled(): BoardModel {
         val model = ui.runOnIdle { ViewModelProvider(ui.activity)[BoardModel::class.java] }
-        ui.waitUntil(25000) { !model.busy }
+        ui.waitUntil(25000) { !model.busy && !model.homeLoading }
         ui.waitForIdle()
         return model
     }
@@ -272,15 +272,24 @@ class DeviceFlowTest {
         val start = resource.fetchSemanticsNode().boundsInRoot.center.x
         root.performMouseInput { moveTo(centerRight - androidx.compose.ui.geometry.Offset(5f, 0f)) }
         ui.waitForIdle()
-        assertTrue(resource.fetchSemanticsNode().boundsInRoot.center.x > start + 1f)
+        ui.waitUntil(3000) { resource.fetchSemanticsNode().boundsInRoot.center.x > start + 1f }
         resource.performTouchInput { click() }
         assertEquals(Page.Resources, settled().page)
         ui.onNodeWithContentDescription("返回").performClick()
         checkHome()
 
+        // 点击左上倾斜按钮右上角凸出的部分，覆盖旧矩形命中区域之外的可见面板。
+        val console = ui.onNodeWithText("终端控制").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(console.right - console.width * .115f, console.top + console.height * .16f))
+        }
+        assertEquals(Page.Control, settled().page)
+        ui.onNodeWithContentDescription("返回").performClick()
+        checkHome()
+
         // 两侧菜单、账号和底部金色按钮分别进行真实触摸命中测试。
         for ((label, destination) in listOf("群聊与私聊" to Page.Groups, "其他设置" to Page.More,
-            "账号 · 运行概览" to Page.Today, "◈  今日概览" to Page.Today, "▥  模型用量" to Page.Usage)) {
+            "莲莲测试号" to Page.Today, "今日概览" to Page.Today, "模型用量" to Page.Usage)) {
             val item = ui.onNodeWithText(label)
             // 双向滚动容器用真实滑动，验证拖动没有被视差监听拦截。
             if (label == "其他设置" && ui.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) {
@@ -314,21 +323,49 @@ class DeviceFlowTest {
         click("终末地动态视差")
         assertTrue(settled().stationMotion)
         assertTrue(prefs.getBoolean("stationMotion", false))
+        val model = settled()
         click("终末地")
         ui.waitUntil(15000) {
             ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         }
+        // 驱动刻意挂起第一次资源采样。在读数回来前触摸外观入口，再回到首页接收同一份采样。
+        ui.waitUntil(5000) { model.homeLoading && !model.busy }
+        assertNull(model.homeResources)
+        ui.onNodeWithContentDescription("外观与主题").performTouchInput { click() }
+        ui.waitUntil(2000) { model.page == Page.Appearance }
+        assertTrue(model.homeLoading)
+        assertFalse(model.busy)
+        ui.onNodeWithContentDescription("返回").performClick()
         checkHome()
         assertEquals(Appearance.Endfield, settled().appearance)
         assertNotNull(settled().homeResources)
+        assertFalse(model.homeResources!!.data.has("workers"))
+        assertFalse(model.homeResources!!.data.getJSONObject("disk").has("entries"))
         ui.onNodeWithText("62.5%").assertIsDisplayed()
         snapshot("station")
-        for (label in listOf("终端控制", "主机资源", "模型接口", "账号 · 运行概览")) {
+        for (label in listOf("终端控制", "主机资源", "模型接口", "莲莲测试号", "230165468")) {
             ui.onNodeWithText(label).assertIsDisplayed()
         }
         stationClicks()
+    }
+
+    /** 冷启动的身份核验尚未结束时可操作本地设置，登录回执不能盖掉用户所在页面。 */
+    @Test fun stationColdStart() {
+        ui.waitUntil(10000) {
+            ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                ui.onAllNodesWithContentDescription("外观与主题").fetchSemanticsNodes().isNotEmpty()
+        }
+        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[BoardModel::class.java] }
+        assertTrue(model.busy)
+        assertFalse(model.online)
         ui.onNodeWithContentDescription("外观与主题").performTouchInput { click() }
+        ui.waitUntil(1500) { model.page == Page.Appearance }
+        assertTrue(model.busy)
+        ui.onNodeWithText("终末地").assertIsEnabled()
+        // 让回环服务端放行已核验的状态响应，随后检查页面没有被登录回执覆盖。
+        File(ui.activity.filesDir, "station-cold-ready").writeText("ready")
         assertEquals(Page.Appearance, settled().page)
+        assertTrue(model.online)
         click("莲莲")
         ui.waitUntil(15000) {
             ui.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT

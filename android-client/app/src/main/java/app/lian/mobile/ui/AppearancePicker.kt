@@ -102,7 +102,7 @@ fun AppearancePicker(model: BoardModel) {
             val shape = RoundedCornerShape(16.dp)
             Column(Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.surface)
                 .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-                .selectable(selected, enabled = !model.busy, role = Role.RadioButton) { model.chooseAppearance(mode) }
+                .selectable(selected, enabled = model.canChooseAppearance, role = Role.RadioButton) { model.chooseAppearance(mode) }
                 .padding(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(94.dp).clip(RoundedCornerShape(11.dp)).boardBackground(mode),
                     contentAlignment = Alignment.Center) {
@@ -110,8 +110,7 @@ fun AppearancePicker(model: BoardModel) {
                     else {
                         Image(painterResource(R.drawable.station_terrain), null,
                             Modifier.fillMaxSize(), contentScale = ContentScale.FillHeight)
-                        Image(painterResource(R.drawable.station_hardware), null,
-                            Modifier.fillMaxHeight(), contentScale = ContentScale.FillHeight)
+                        StationHardware(0.28.dp, 64.0, 41.0)
                     }
                 }
                 Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {

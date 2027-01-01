@@ -104,17 +104,24 @@ class DeviceClient(private val target: Target, private val signer: DeviceSigner,
         return readSession(result, target, signer.id)
     }
 
+    /** 并行读取只共用一次登录挑战。业务请求不占锁，慢采样不会挡住其他入口。 */
+    @Synchronized
+    private fun activeSession(): Session {
+        if ((session?.expires ?: 0) <= System.currentTimeMillis() + 30_000L) login()
+        return checkNotNull(session)
+    }
+
     /** 主动续期。意外失效时只允许重试一次只读请求，写入不自动重放。 */
     fun call(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): JSONObject {
-        if ((session?.expires ?: 0) <= System.currentTimeMillis() + 30_000L) login()
+        val used = activeSession()
         return try {
-            transport.request(path, body, session!!.token, method)
+            transport.request(path, body, used.token, method)
         } catch (failure: ServiceFailure) {
             if (failure.status != 401) throw failure
-            session = null
+            // 较慢的旧请求可能在其他请求已续期后才收到 401，不能清空新会话。
+            synchronized(this) { if (session === used) session = null }
             if (method != "GET") throw failure
-            login()
-            transport.request(path, token = session!!.token)
+            transport.request(path, token = activeSession().token)
         }
     }
 }

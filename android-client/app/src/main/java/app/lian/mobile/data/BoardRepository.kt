@@ -33,9 +33,11 @@ class BotStatus(bot: JSONObject) {
     // 停机时服务器也可能返回配置号，不能据此认定有账号在线。
     val onlineQq = if (bot.getBoolean("running") && evidence?.optString("adapter") == "connected" &&
         evidence.optString("account") == "online") bot.label("qq", "") else ""
+    // 只认同一份在线回执中的昵称，旧版服务端缺少该字段时留空。
+    val onlineNickname = if (onlineQq.isBlank()) "" else (evidence?.opt("nickname") as? String)?.trim().orEmpty()
 }
 
-/** 单服务器资料与会话。只在串行的后台任务内访问，不保存配对码及管理员密码。 */
+/** 单服务器资料与会话。只有首页的无副作用读取可以并行，变更身份前先等待这些请求退出。 */
 class BoardRepository(private val context: Context) {
     private val store = ConnectionStore(context)
     private var current: DeviceClient? = null
@@ -127,6 +129,9 @@ class BoardRepository(private val context: Context) {
     /** 只允许当前已验证实例管理群和私聊名单。 */
     internal fun participation() = ParticipationApi(api()::participation)
 
+    /** 横屏首页只更新账号证据，不读取或改写维护、协议和版本快照。 */
+    fun accountStatus() = BotStatus(api().call("bot/status"))
+
     /** 进程与协议选择分开读取，进程存在不能证明账号在线。 */
     fun refresh(): BotStatus {
         val service = api()
@@ -151,7 +156,8 @@ class BoardRepository(private val context: Context) {
 
     /** 按真实接口读取内存和排队数，不使用原型占位数字。 */
     fun resources(includeTasks: Boolean = true): ResourceSummary {
-        val data = api().call("resource/status")
+        // 旧控制台忽略 view 参数并返回完整总览，读取的字段保持一致。
+        val data = api().call(if (includeTasks) "resource/status" else "resource/status?view=home")
         // 控制台在尚未采到内存数据时返回 null，队列仍可独立显示。
         val available = if (data.isNull("memAvailableMb")) null else data.getLong("memAvailableMb")
         val total = if (data.isNull("memTotalMb")) null else data.getLong("memTotalMb")
@@ -161,9 +167,12 @@ class BoardRepository(private val context: Context) {
 
     // --- 控制、查询和提醒 --- //
 
+    /** 横屏首页仅使用今日计数，完整运行概览再加载最近动态。 */
+    fun today() = api().call("message-trace/today")
+
     /** 四项指标与下钻共享服务端接收日。 */
     fun dashboard(): Dashboard {
-        val today = api().call("message-trace/today")
+        val today = today()
         val recent = api().call("message-trace/activity?range=today").rows("items")
         return Dashboard(today, recent.take(3))
     }

@@ -23,6 +23,7 @@ interface LifecycleBotLike {
         }>;
         getLoginInfo?: () => Promise<{
             user_id: number;
+            nickname: string;
         }>;
         sendPrivateMsg?: (target: string, segments: unknown) => Promise<unknown> | unknown;
         sendGroupMsg?: (target: string, segments: unknown[]) => Promise<unknown> | unknown;

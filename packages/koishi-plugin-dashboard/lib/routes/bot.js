@@ -1,4 +1,6 @@
 'use strict';
+const node_crypto_1 = require("node:crypto");
+const mobile_auth_1 = require("../mobile-auth");
 const management_runtime_1 = require("koishi-plugin-dongxuelian-ai/lib/public/management-runtime");
 const { recordRuntime } = (0, management_runtime_1.loadManagementModule)('diagnostics.runtimeEvents');
 const fs = require('fs');
@@ -109,8 +111,8 @@ function readKoishiSelfId() {
         return '';
     }
 }
-/** 状态证据过期后不继续显示在线。机器人的当前进程必须仍存在。 */
-function connectionEvidence(now, qq = readKoishiSelfId()) {
+/** 只采信存活进程的新鲜心跳，登录昵称仅供已配对的原生设备读取。 */
+function connectionEvidence(now, qq = readKoishiSelfId(), req) {
     const unknown = { masked: qq ? '••••' + qq.slice(-3) : '', adapter: 'unknown', account: 'unknown', uptimeMs: null };
     try {
         const row = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'bot-connection.json'), 'utf8'));
@@ -120,8 +122,14 @@ function connectionEvidence(now, qq = readKoishiSelfId()) {
             !['unknown', 'online', 'offline', 'mismatch'].includes(row.account))
             return unknown;
         process.kill(row.pid, 0);
+        // 换号后即使末三位相同，也不能沿用旧账号的在线身份。旧心跳没有摘要，只保留原状态。
+        const verified = !!qq && row.accountHash === (0, node_crypto_1.createHash)('sha256').update(`${row.at}:${qq}`).digest('hex');
+        const account = row.account === 'online' && row.accountHash !== undefined && !verified ? 'mismatch' : row.account;
+        // 网页登录和设备 Cookie 均无权获取昵称，响应也不携带校验摘要。
+        const nickname = verified && row.adapter === 'connected' && account === 'online' &&
+            typeof row.nickname === 'string' && req && (0, mobile_auth_1.mobileSession)(req)?.viaBearer ? row.nickname.trim() : '';
         return { masked: /^••••\d{1,3}$/.test(row.masked) ? row.masked : unknown.masked,
-            adapter: row.adapter, account: row.account, uptimeMs: now - row.startedAt };
+            adapter: row.adapter, account, uptimeMs: now - row.startedAt, ...(nickname ? { nickname } : {}) };
     }
     catch {
         return unknown;
@@ -145,9 +153,9 @@ function resolveNapcatRestartQq() {
 }
 // --- Route Handlers ---
 // 同一份账号快照用于在线状态和页面显示，避免重复读取配置。
-function handleGetBotStatus(_req, res) {
+function handleGetBotStatus(req, res) {
     const qq = readKoishiSelfId();
-    const evidence = connectionEvidence(Date.now(), qq);
+    const evidence = connectionEvidence(Date.now(), qq, req);
     try {
         let running = 0;
         if (process.platform === 'win32') {
@@ -160,7 +168,7 @@ function handleGetBotStatus(_req, res) {
         return json(res, { running: running > 0 || evidence.uptimeMs !== null, workers: running, qq, evidence });
     }
     catch {
-        return json(res, { running: evidence.uptimeMs !== null, workers: 0, evidence });
+        return json(res, { running: evidence.uptimeMs !== null, workers: 0, qq, evidence });
     }
 }
 function handleGetLogging(req, res) {

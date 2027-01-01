@@ -203,6 +203,51 @@ async function checkServiceEvidence(request,token) {
   fs.unlinkSync(file)
 }
 
+// --- 在线账号与设备权限 --- //
+
+/** 从真实状态路由检查配对设备可见的昵称，换号、失效和旧心跳都不得沿用。 */
+async function checkAccountNickname(request,token) {
+  const config=join(root,'koishi.yml')
+  const file=join(root,'data','bot-connection.json')
+  const at=Date.now()
+  const qq='123456789'
+  const heartbeat={pid:process.pid,adapter:'connected',account:'online',at,startedAt:at-1500,
+    masked:'••••789',accountHash:hash(`${at}:${qq}`),nickname:'莲莲🌙'}
+  fs.writeFileSync(config,`selfId: '${qq}'\n`)
+  fs.writeFileSync(file,JSON.stringify(heartbeat))
+  try {
+    const online=await request('bot/status',undefined,token)
+    assert.equal(online.qq,qq)
+    assert.equal(online.evidence.nickname,heartbeat.nickname)
+    assert(!JSON.stringify(online).includes(heartbeat.accountHash))
+    // 普通网页凭证、配对设备的 Cookie 和本机免密访问都不能继承原生凭证权限。
+    for(const response of [
+      await request('bot/status',undefined,auth.createToken()),
+      await request('bot/status',undefined,undefined,{headers:{cookie:'lian_device='+token}}),
+      await request('bot/status',undefined,undefined,{local:true}),
+    ]) {
+      assert.equal(response.evidence.account,'online')
+      assert(!('nickname' in response.evidence))
+    }
+    for(const patch of [{accountHash:undefined},{adapter:'offline'},{account:'mismatch'},{account:'offline'},
+      {nickname:'  '},{at:at-80000,startedAt:at-81000,accountHash:hash(`${at-80000}:${qq}`)}]) {
+      fs.writeFileSync(file,JSON.stringify({...heartbeat,...patch}))
+      assert(!('nickname' in (await request('bot/status',undefined,token)).evidence))
+    }
+    // 相同尾号的另一个账号不能借用旧心跳，即使旧进程尚未退出。
+    fs.writeFileSync(file,JSON.stringify(heartbeat))
+    fs.writeFileSync(config,"selfId: '987654789'\n")
+    const changed=await request('bot/status',undefined,token)
+    assert.equal(changed.evidence.account,'mismatch')
+    assert(!('nickname' in changed.evidence))
+  } finally {
+    fs.unlinkSync(file)
+    fs.unlinkSync(config)
+  }
+}
+
+// --- 设备端到端联调 --- //
+
 /** 真实回环入口独立验证网页与手机会话、配对和权限撤销。 */
 async function main(){
   let secure,local
@@ -326,6 +371,7 @@ async function main(){
     assert.equal(verified.token,undefined)
     await checkControls(request,session.token,competing.find(row=>row.status===200).token)
     await checkServiceEvidence(request,session.token)
+    await checkAccountNickname(request,session.token)
     assert.equal((await request('mobile/policy',{maxDevices:10},session.token,{method:'PUT'})).status,200)
     assert(state.readMobileRegistry().audits.some(row=>row.event==='device.policy' && row.actorId===key.id))
     assert.equal((await request('mobile/devices',undefined,session.token)).devices.length,2)
@@ -357,6 +403,7 @@ async function main(){
     assert.equal(await stream.closed,'closed')
     assert.equal((await request('participation',undefined,tools.token)).status,401)
     assert.equal((await request('logging',undefined,session.token)).status,401)
+    assert.equal((await request('bot/status',undefined,session.token)).status,401)
     assert.equal((await request('message-trace/reminders',undefined,session.token)).status,401)
     assert.equal((await request('mobile/challenge',{instanceId:initial.instanceId,deviceId:key.id})).status,401)
     assert.equal((await request('mobile/pair',pairingProof(pair,key))).status,401)

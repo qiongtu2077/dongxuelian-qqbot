@@ -6,7 +6,7 @@
  */
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const { generateKeyPairSync, X509Certificate } = require('node:crypto')
+const { createHash, generateKeyPairSync, X509Certificate } = require('node:crypto')
 const {setTimeout:wait}=require('node:timers/promises')
 const { execFile, execFileSync } = require('node:child_process')
 const { once } = require('node:events')
@@ -20,6 +20,7 @@ const app = 'app.lian.mobile.debug'
 const permission='android.permission.POST_NOTIFICATIONS'
 const runner = app + '.test/androidx.test.runner.AndroidJUnitRunner'
 const fixtureFile = 'files/fixture.json'
+const coldReadyFile = 'files/station-cold-ready'
 const profile = 'no_backup/lianboard/connection.v1'
 const screens = ['start','home','control','resources','usage','offline','blossom','station']
 
@@ -145,6 +146,11 @@ async function localServer(root) {
       res.writeHead(200,{'Content-Type':'application/json'})
       return res.end(JSON.stringify(info))
     }
+    // 首页采样独立于本地导航。留出横屏切换和触摸的时间，避免测试只覆盖到热缓存。
+    if (faults.slowResource && url.pathname.endsWith('/resource/status') && url.searchParams.get('view') === 'home') {
+      faults.slowResource = false
+      await wait(4000)
+    }
     if (faults.missingStatus && url.pathname.endsWith('/bot/status')) {
       res.writeHead(404)
       return res.end('{}')
@@ -168,8 +174,18 @@ async function localServer(root) {
     }
     // 令切网恢复时的一次读操作明显变慢，仍须复用既有身份。
     if (faults.slowStatus && url.pathname.endsWith('/bot/status')) {
+      const delay = faults.slowStatus
       faults.slowStatus = false
-      await wait(1200)
+      await wait(delay)
+      // 冷启动与屏幕旋转耗时因设备而异。仪器确认已点进外观页后再返回，预留 HTTPS 超时余量。
+      if (faults.coldStart) {
+        const deadline = Date.now() + 4500
+        while (Date.now() < deadline) {
+          const state = await adb('shell',`run-as ${app} sh -c 'if test -e ${coldReadyFile}; then echo ready; fi'`)
+          if (state === 'ready') break
+          await wait(100)
+        }
+      }
     }
     if (!rejectCrossSiteRequest(req,res) && !dispatch(req,res,url.pathname,url)) {res.writeHead(404);res.end('{}')}
   })
@@ -251,7 +267,7 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   faults.missingStatus = false
   const start = requests.length
   faults.expireSession = true
-  faults.slowStatus = true
+  faults.slowStatus = 1200
   await scenario('networkRecovery')
   assert.equal(faults.slowStatus,false,'弱网场景未经过延迟响应')
   assert.equal(requests.slice(start).filter(path=>path.endsWith('/authenticate')).length,3,'冷启动、401 续期、恢复网络各登录一次')
@@ -259,10 +275,25 @@ async function exercise(root,server,requests,ports,faults,runtime,granted) {
   // 只在验证在线界面时写入本进程的模拟心跳，移除后仍有配置号但不再展示。
   const heartbeat=join(root,'data','bot-connection.json')
   const startedAt=Date.now()
-  for(const name of ['themeModes','channelSettings','resumeAndNavigate','consoleFlow']) {
+  for(const name of ['themeModes','stationColdStart','channelSettings','resumeAndNavigate','consoleFlow']) {
+    faults.coldStart = name === 'stationColdStart'
+    if (faults.coldStart) {
+      await adb('shell','run-as',app,'rm','-f',coldReadyFile)
+      faults.slowStatus = 4000
+    }
+    faults.slowResource = name === 'themeModes'
+    const start = requests.length
+    const at = Date.now()
     fs.writeFileSync(heartbeat,JSON.stringify({pid:process.pid,adapter:'connected',account:'online',
-      at:Date.now(),startedAt,masked:'••••468'}))
+      at,startedAt,masked:'••••468',nickname:'莲莲测试号',
+      accountHash:createHash('sha256').update(`${at}:230165468`).digest('hex')}))
     await scenario(name)
+    if (name === 'stationColdStart') assert.equal(faults.slowStatus,false,'冷启动须重新检查机器人状态')
+    if (name === 'themeModes') {
+      assert.equal(faults.slowResource,false,'横屏首页未请求资源采样')
+      assert.equal(requests.slice(start).filter(path=>path.endsWith('/resource/status')).length,2,
+        '首屏和资源详情应各请求一次，短时间内来回切换不能重复采样')
+    }
   }
   fs.unlinkSync(heartbeat)
   // 服务端真实落盘，单群设置与私聊允许名单互不干扰。
@@ -360,7 +391,7 @@ async function main() {
         await adb('reverse','--remove','tcp:'+target)
       }
     }
-    await adb('shell','run-as',app,'rm','-f',fixtureFile,...screens.map(name=>'files/ui-'+name+'.png'))
+    await adb('shell','run-as',app,'rm','-f',fixtureFile,coldReadyFile,...screens.map(name=>'files/ui-'+name+'.png'))
     // 开始前已拒绝任何带原资料的设备，只清除本轮测试产生的连接记录。
     await adb('shell','run-as',app,'rm','-f',profile)
   }

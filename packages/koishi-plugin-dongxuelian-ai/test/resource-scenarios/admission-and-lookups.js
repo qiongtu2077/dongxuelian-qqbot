@@ -241,6 +241,7 @@ function run() {
   const summary = taskStore.getTaskQueueSummary()
 
   console.log(JSON.stringify({
+    home: taskStore.getTaskQueueSummary(['pending']),
     pending: Number(summary.pending || 0),
     claiming: Number(summary.claiming || 0),
     running: Number(summary.running || 0),
@@ -280,6 +281,9 @@ try {
   check('D.35 queue summary should not read task JSON files when only counting status totals',
     summary.readJsonCount === 0,
     JSON.stringify(summary))
+  check('D.35 首页仅读取待处理状态且与总览计数一致',
+    Object.keys(summary.home).length === 1 && summary.home.pending === summary.pending,
+    JSON.stringify(summary.home))
 }
 
 // === Scenario 47: 阶段 D.41 countResourceTasks(kind) 不应为了计数读取无关任务 JSON ===

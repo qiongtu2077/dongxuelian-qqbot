@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.lian.mobile.HomeReads.Part
 import app.lian.mobile.auth.*
 import app.lian.mobile.auth.Target
 import app.lian.mobile.data.*
@@ -38,10 +39,17 @@ enum class Prompt { Command, Unbind, Clear, Revoke, Debug }
 
 val mainPages = listOf(Page.Home, Page.Control, Page.Logs, Page.Resources, Page.More)
 
-/** 单一前台操作与页面栈，网络请求不在主线程执行，敏感数据不进入可保存的界面状态。 */
+/** 前台操作串行，横屏首页读数独立更新。敏感数据不进入可保存的界面状态。 */
 class BoardModel(application: Application) : AndroidViewModel(application) {
     val updates = Updates(application, viewModelScope)
     private val repo = BoardRepository(application)
+    private val homeReads = HomeReads(viewModelScope, ::homeFailure)
+    val homeLoading get() = homeReads.loading
+    val resourceLoading get() = homeReads.resourceLoading
+    val homeFailed get() = homeReads.failed
+    private var restoring by mutableStateOf(false)
+    val canChooseAppearance get() = !busy || restoring
+    private val stationHome get() = page == Page.Home && appearance == Appearance.Endfield
     var tool by mutableStateOf(Tool.Models)
         private set
 
@@ -118,6 +126,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         private set
     var homeResources by mutableStateOf<ResourceSummary?>(null)
         private set
+    var homeToday by mutableStateOf<JSONObject?>(null)
+        private set
     var groupDetail by mutableStateOf<GroupProfile?>(null)
         private set
     var privateAccounts by mutableStateOf<List<String>?>(null)
@@ -140,7 +150,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             if (repo.profile != null) {
                 profile = repo.profile
                 root(Page.Home)
-                if (!networkLost) connect()
+                if (!networkLost) {
+                    // 只放行本地设置。身份和完整状态核验结束前，远程入口仍不可用。
+                    restoring = true
+                    try { connect() } finally { restoring = false }
+                }
             }
         }
     }
@@ -155,17 +169,23 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 进入一级或详情页面，按需读取当前栏数据。 */
     fun navigate(destination: Page) {
-        if (busy || prompt != null) return
+        if (prompt != null) return
+        if (busy && !(restoring && destination in listOf(Page.Home, Page.Appearance, Page.More,
+                Page.About, Page.Licenses, Page.Server, Page.AlertsPage))) return
+        // 本地设置页与首页共用同一批读数。网页工具单独建立会话，其他远程页由 runAction 接管。
+        if (destination == Page.Tools) homeReads.cancel()
         notice = ""
         if (destination in mainPages) root(destination)
         else { stack.add(Destination(page,query)); page = destination }
-        if (online && destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage,
+        if (!online) return
+        if (stationHome) refreshStation()
+        else if (destination in listOf(Page.Logs, Page.Resources, Page.Groups, Page.Devices, Page.Usage,
                 Page.Home, Page.Control, Page.Today, Page.GroupDetail, Page.PrivateDetail)) refresh()
     }
 
     /** 离开确认页时销毁未提交配对信息。 */
     fun back() {
-        if (busy) return
+        if (busy && !restoring) return
         if (page == Page.GroupDetail) groupDetail = null
         if (page == Page.PrivateDetail) privateAccounts = null
         if (page == Page.Verify) clearChallenge()
@@ -178,13 +198,15 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             traces = null
         }
         if (online && page == Page.Logs && traces == null) refresh()
-        if (online && page == Page.Home && (dashboard == null || appearance == Appearance.Endfield)) refresh()
+        if (online && stationHome) refreshStation()
+        else if (online && page == Page.Home && dashboard == null) refresh()
         if (online && page == Page.Groups) refresh()
     }
 
     /** 存储纯界面偏好，不存放任何身份材料。 */
     fun chooseAppearance(value: Appearance) {
-        if (busy || value == appearance) return
+        if (!canChooseAppearance || value == appearance) return
+        if (appearance == Appearance.Endfield) homeReads.cancel()
         appearance = value
         prefs.edit().putString("theme", value.name).apply()
         if (value == Appearance.Endfield || value == Appearance.Lian) {
@@ -207,7 +229,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             refreshWhenIdle = true
             return
         }
-        if (!online) retry() else refresh()
+        when {
+            !online -> retry()
+            stationHome -> refreshStation()
+            !homeLoading -> refresh()
+        }
     }
 
     /** 网络事件只标记失联，不清除尚未完成配对的设备密钥。 */
@@ -230,7 +256,9 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 会话或实例变化时清空管理员界面、筛选条件与待确认命令。 */
     private fun clearProtected() {
+        homeReads.cancel(clear = true)
         homeResources = null
+        homeToday = null
         groupDetail = null
         privateAccounts = null
         editingGroup = ""
@@ -293,6 +321,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
 
     /** 冷启动与断网恢复均只登录原实例，遇到换证进入单独的核对页面。 */
     private suspend fun connect(next: Candidate? = null) {
+        homeReads.awaitIdle()
         try {
             withContext(Dispatchers.IO) { repo.reconnect(next) }
         } catch (_: CertificateChanged) {
@@ -307,10 +336,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 登录后优先展示首页，再更新可用快照。 */
     private suspend fun ready() {
         profile = repo.profile
-        root(Page.Home)
+        // 冷启动已经打开首页，状态回执不能把用户从本地设置强制拉回去。
+        if (!restoring) root(Page.Home)
         // 身份确认后还需读取当前实例的状态，失败时不可用旧快照发起控制操作。
         offline()
-        botStatus = withContext(Dispatchers.IO) { repo.refresh() }
+        readStatus()
         online = !networkLost
         profile = repo.profile
         val saved = checkNotNull(profile).connection
@@ -325,22 +355,48 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         } else if (online) {
             // 签名登录后直接展示概览，更新检查仍只读取清单。
             updates.checkNow(false)
-            loadOverview()
+            if (stationHome) refreshStation() else if (page == Page.Home) loadOverview()
         }
     }
 
     /** 主动重连不会重复配对或执行上次未确认的写入。 */
     fun retry() = runAction { connect() }
 
-    // --- 页面数据和管理操作 --- //
+    // --- 首页与运行概览 --- //
 
-    /** 横屏首页只取资源摘要，不为仪表下载任务详情。 */
-    private suspend fun loadOverview() {
-        if (appearance == Appearance.Endfield && page == Page.Home) {
-            homeResources = withContext(Dispatchers.IO) { repo.resources(includeTasks = false) }
-        }
-        dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+    /** 账号、今日统计和资源各自更新。自动返回首页复用近期采样，显式刷新仍可立即重读。 */
+    private fun refreshStation(force: Boolean = false) {
+        homeReads.load(Part.Resources, force, { repo.resources(includeTasks = false) }) { homeResources = it }
+        homeReads.load(Part.Today, force, repo::today) { homeToday = it }
+        homeReads.load(Part.Account, force, repo::accountStatus) { botStatus = it }
     }
+
+    /** 普通采样故障只提示重试。身份、证书等错误仍进入原来的串行处理，防止清除身份与写入并行。 */
+    private fun homeFailure(error: Exception) {
+        val securityFailure = when (error) {
+            is SSLException, is GeneralSecurityException, is CertificateChanged -> true
+            is ServiceFailure -> error.status == 401 || error.status == 403 || error.code in setOf(
+                "DEVICE_REVOKED", "ADMIN_REQUIRED", "CLIENT_UPGRADE_REQUIRED", "INSTANCE_MISMATCH", "IDENTITY_MISMATCH"
+            )
+            else -> false
+        }
+        if (securityFailure) runAction { throw error }
+    }
+
+    /** 完整状态只在登录或需要维护、协议和版本的页面读取。 */
+    private suspend fun readStatus() {
+        botStatus = withContext(Dispatchers.IO) { repo.refresh() }
+        homeReads.received(Part.Account)
+    }
+
+    /** 完整运行概览也提供首页所需的今日数据。 */
+    private suspend fun loadOverview() {
+        dashboard = withContext(Dispatchers.IO) { repo.dashboard() }
+        homeToday = dashboard?.today
+        homeReads.received(Part.Today)
+    }
+
+    // --- 页面数据和管理操作 --- //
 
     /** 使用当前设备会话加载所在页面。 */
     private suspend fun loadPage() {
@@ -349,7 +405,11 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                 val previous = if (polling && query.section == Section.Raw) traces?.result else null
                 traces = withContext(Dispatchers.IO) { repo.logs(query, previous) }
             }
-            Page.Resources -> resources = withContext(Dispatchers.IO) { repo.resources() }
+            Page.Resources -> {
+                resources = withContext(Dispatchers.IO) { repo.resources() }
+                homeResources = resources?.copy(tasks = emptyList())
+                homeReads.received(Part.Resources)
+            }
             Page.Detail -> selected?.let { steps = withContext(Dispatchers.IO) { repo.timeline(it.id) } }
             Page.Incident -> incident = withContext(Dispatchers.IO) { repo.incident(incidentId, 1) }
             Page.Groups -> readControls()
@@ -361,7 +421,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
             Page.Devices -> devices = withContext(Dispatchers.IO) { repo.devices() }
             Page.Usage -> usage = withContext(Dispatchers.IO) { repo.usage(capability,usagePeriod) }
             Page.Control, Page.Home, Page.Today -> {
-                botStatus = withContext(Dispatchers.IO) { repo.refresh() }
+                readStatus()
                 if (page != Page.Control) loadOverview()
                 if (page == Page.Control) readControls()
             }
@@ -370,7 +430,13 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 显式刷新，不对处于离线或确认中的控制动作发起重试。 */
-    fun refresh() = runAction { if (online) loadPage() }
+    fun refresh() {
+        if (busy || !online) return
+        if (stationHome) {
+            notice = ""
+            refreshStation(force = true)
+        } else runAction { loadPage() }
+    }
 
     /** 前台轮询不弹出复核框，也不替换正在翻页或填写的筛选条件。 */
     fun tick() {
@@ -378,10 +444,16 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
         val reload = page == Page.Home || page == Page.Control || (page == Page.Logs && query.section == Section.Raw && rawAuto)
         val checking = operationId.isNotBlank() && page in listOf(Page.Control, Page.Groups, Page.PrivateDetail)
         if (!reload && !checking && !alertsEnabled) return
+        if (stationHome) {
+            // 定时器与手动刷新、页面返回共用有效期。通知签收不会阻塞菜单。
+            refreshStation()
+            if (alertsEnabled) homeReads.load(Part.Reminders, true, repo::reminders) {}
+            return
+        }
         polling = true
         runAction {
-            if (alertsEnabled) withContext(Dispatchers.IO) { repo.reminders() }
-            if (reload) loadPage() else if (checking) readControls()
+            if (alertsEnabled && !homeReads.pollingAlerts) withContext(Dispatchers.IO) { repo.reminders() }
+            if (reload && online) loadPage() else if (checking && online) readControls()
         }
     }
 
@@ -544,7 +616,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                     operationId = body.getString("id")
                     controls = withContext(Dispatchers.IO) { repo.control(body, operationId) }
                     if (controls?.optJSONObject("operation")?.getString("state") != "running") operationId = ""
-                    botStatus = withContext(Dispatchers.IO) { repo.refresh() }
+                    readStatus()
                 }
                 Prompt.Revoke -> if (online) devices = withContext(Dispatchers.IO) { repo.devices(revokeId) }
                 Prompt.Debug -> if (online) {
@@ -554,6 +626,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
                 }
                 Prompt.Unbind, Prompt.Clear -> {
                     if (action == Prompt.Unbind && !online) return@runAction
+                    homeReads.awaitIdle()
                     withContext(Dispatchers.IO) { if (action == Prompt.Unbind) repo.unbind() else repo.clearLocal() }
                     reset()
                 }
@@ -587,6 +660,7 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     /** 单一任务保证写入顺序，并避免旋转、重复轻点造成重复配对。 */
     private fun runAction(work: suspend () -> Unit) {
         if (busy) return
+        homeReads.cancel()
         busy = true
         if (!polling) notice = ""
         viewModelScope.launch {
@@ -625,6 +699,8 @@ class BoardModel(application: Application) : AndroidViewModel(application) {
     private suspend fun serverFailure(error: ServiceFailure) {
         when (error.code) {
             "DEVICE_REVOKED" -> {
+                offline()
+                homeReads.awaitIdle()
                 withContext(Dispatchers.IO) { repo.clearLocal() }
                 reset()
                 notice = "设备未登记或授权已撤销，请重新配对。"
